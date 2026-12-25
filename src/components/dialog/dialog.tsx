@@ -1,13 +1,16 @@
 // The Dialog of the language (contract: ir/contracts/dialog.json). It stops the task to confirm an action that the user
 // cannot undo. Base UI (the alert dialog) gives the behavior and the accessibility: the modal state, the focus trap, the
 // inert page, the scroll lock, and Escape. The tokens and the geometry of the contract give the look (dialog.variants.ts,
-// components.css). In a window less than 768 px wide, the same component is a modal bottom sheet, with no drag.
+// components.css). In a window less than 768 px wide, the same component is a modal bottom sheet. A drag down closes it.
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { type MouseEvent, type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type MouseEvent, type ReactElement, type ReactNode, type Ref, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { DialogContent } from './dialog.content'
 import { useReturnFocus } from './dialog.focus'
 import { dialogContainer, dialogScrim, dialogViewport, type DialogVariant } from './dialog.variants'
+import { useCloseDrag } from '../bottom-sheet/bottom-sheet.close'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { giveRef } from '@monorithm/react/lib/give-ref'
+import { useBack } from '@monorithm/react/hooks/use-back'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 
@@ -58,13 +61,6 @@ function axesOf(el: Element | null): Axes {
     dir: dir === 'rtl' || dir === 'ltr' ? dir : undefined,
   }
 }
-
-/** The CloseWatcher of the browser: Back on a phone, and Escape (dialog/phone-close). */
-interface Watcher {
-  onclose: (() => void) | null
-  destroy(): void
-}
-const closeWatcher = (): (new () => Watcher) | undefined => (globalThis as { CloseWatcher?: new () => Watcher }).CloseWatcher
 
 export function Dialog({
   variant = 'confirm',
@@ -122,12 +118,43 @@ export function Dialog({
     },
     [announce, controlled, onOpenChange],
   )
-  const setOpenRef = useRef(setOpen)
+
+  // dialog/phone-close: a drag down closes the sheet with no change. The moment close comes at the release.
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  const scrimRef = useRef<HTMLDivElement>(null)
+  const closing = useRef(false)
+  const drag = useCloseDrag({
+    open,
+    sheet,
+    surface: surfaceRef,
+    scrim: scrimRef,
+    onRelease: () => {
+      closing.current = true
+      announce(false)
+    },
+    onClose: () => setOpen(false),
+    onStay: () => {
+      closing.current = false
+      shown.current = true
+    },
+  })
+  const setSurface = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return
+      surfaceRef.current = el
+      const takeBack = giveRef(ref, el)
+      return () => {
+        surfaceRef.current = null
+        takeBack()
+      }
+    },
+    [ref],
+  )
 
   useLayoutEffect(() => {
     openRef.current = open
-    setOpenRef.current = setOpen
-    announce(open)
+    if (!open) closing.current = false
+    if (!closing.current) announce(open)
   })
 
   // dialog/return-focus, dialog/return-menu, and dialog/lost-origin.
@@ -136,20 +163,14 @@ export function Dialog({
     if (open) setAxes(axesOf(opener.current))
   }, [open, opener])
 
-  // dialog/phone-close: Back closes the dialog with no change. The CloseWatcher of the browser gets Back.
-  useEffect(() => {
-    const Closer = closeWatcher()
-    if (!open || !Closer) return
-    const watcher = new Closer()
-    watcher.onclose = () => setOpenRef.current(false)
-    return () => watcher.destroy()
-  }, [open])
+  // dialog/phone-close: Back closes the dialog with no change.
+  useBack(open, () => setOpen(false))
 
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => setOpen(next)}>
       {trigger ? <AlertDialog.Trigger ref={triggerRef} render={trigger} /> : null}
       <AlertDialog.Portal {...axes}>
-        <AlertDialog.Backdrop data-part="scrim" className={dialogScrim} />
+        <AlertDialog.Backdrop ref={scrimRef} data-part="scrim" className={dialogScrim} />
         <AlertDialog.Viewport
           ref={viewportRef}
           data-part="viewport"
@@ -161,7 +182,8 @@ export function Dialog({
         >
           <AlertDialog.Popup
             {...data}
-            ref={ref}
+            {...drag}
+            ref={setSurface}
             // With no id from the app, the container keeps the id of Base UI: the trigger names it in aria-controls.
             {...(id === undefined ? null : { id })}
             data-mono="dialog"
