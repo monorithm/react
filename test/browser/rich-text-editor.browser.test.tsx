@@ -167,6 +167,59 @@ describe.concurrent('Rich text editor in Chrome', () => {
     await page.locator('[data-part="screen"] [data-part="text"]').focus()
     await page.keyboard.press('Escape')
     expect(await stops('Shift+Tab', 5)).toEqual(['done', 'cancel', 'button bold', 'text', 'done'])
+    // A press on the title puts the focus on the editor itself.
+    await page.locator('[data-part="screen"] [data-part="title"]').click()
+    expect(await stops('Shift+Tab', 3)).toEqual(['button bold', 'text', 'done'])
+  })
+
+  it('rich-text-editor/typing: on a slow device, the text after a typed mark does not have its format', async () => {
+    const page = await client.open({ only: ['main'] })
+    await text(page).click()
+    await page.keyboard.press(isMac ? 'Meta+a' : 'Control+a')
+    await page.keyboard.press('Backspace')
+    /** The event for the new caret comes one second after the change. */
+    const late = () =>
+      page.evaluate(() => {
+        const event = new Event('selectionchange')
+        Object.defineProperty(event, 'timeStamp', { value: performance.now() + 1000 })
+        document.dispatchEvent(event)
+      })
+    for (const typed of ['*a*', ' b `c`', ' d **e**', ' f']) {
+      await page.keyboard.type(typed)
+      await late()
+      await vi.waitFor(async () => expect(await page.locator('#main [data-part="toolbar"] [aria-pressed="true"]').count()).toBe(0), SLOW)
+    }
+    expect(await value(page)).toBe('*a* b `c` d **e** f')
+    // Each press on a format changes the format of the caret at the same place.
+    for (const format of ['i', 'b', 'i']) {
+      await page.keyboard.press(`${command}+${format}`)
+      await late()
+    }
+    await page.keyboard.type('g')
+    expect(await value(page)).toBe('*a* b `c` d **e** f**g**')
+    // A caret that moves takes the format of its new place.
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowRight')
+    await late()
+    await page.keyboard.type('h')
+    expect(await value(page)).toBe('*a* b `c` d **e** f**gh**')
+    // Undo brings back the format of the caret.
+    await page.keyboard.press(`${command}+b`)
+    await page.keyboard.type('i')
+    await page.keyboard.press(`${command}+z`)
+    await late()
+    await page.keyboard.type('j')
+    expect(await value(page)).toBe('*a* b `c` d **e** f**gh**j')
+    // A selection that closes gives the format of the letters before the caret. The bold of "k" is not the same in each browser.
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.type(' *k*')
+    await wait(page, 250)
+    for (const pressed of ['Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowRight']) {
+      await page.keyboard.press(pressed)
+      await late()
+    }
+    await page.keyboard.type('l')
+    expect(await value(page)).toMatch(/\*kl\*/)
   })
 
   it('rich-text-editor/keys: the keys of the computer set the formats, and typed marks and undo work in the real text', async () => {

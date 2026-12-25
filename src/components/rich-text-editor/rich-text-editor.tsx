@@ -277,6 +277,8 @@ export function RichTextEditor(props: RichTextEditorProps) {
               data-part="open"
               aria-label={messages.edit(label)}
               aria-haspopup="dialog"
+              // rich-text-editor/limit: on a phone, this button is the control of the field, and a form reads its state.
+              aria-invalid={message || (limit !== undefined && length > limit) ? true : undefined}
               aria-disabled={disabled || undefined}
               onClick={openScreen}
               className={openButton}

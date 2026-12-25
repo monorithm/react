@@ -810,6 +810,16 @@ describe('Rich text editor', () => {
       expect(calls.filter((call) => call === 'blur')).toEqual([])
     })
 
+    it('rich-text-editor/limit: on a phone, a field with an error or with a text over its limit is not valid, thus a form stops', () => {
+      const field = (limit: number, error?: string) => <RichTextEditor label="Description" limit={limit} error={error} defaultValue="**abcd**" />
+      const { rerender } = render(field(3))
+      expect(edit().getAttribute('aria-invalid')).toBe('true')
+      rerender(field(4))
+      expect(edit().hasAttribute('aria-invalid')).toBe(false)
+      rerender(field(4, 'Too short.'))
+      expect(edit().getAttribute('aria-invalid')).toBe('true')
+    })
+
     it('rich-text-editor/screen-focus: at the two ends, Tab goes to the other end at once', async () => {
       const { user } = await open()
       const phoneField = edit()
