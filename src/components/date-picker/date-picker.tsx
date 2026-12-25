@@ -4,14 +4,17 @@
 import { Field } from '@base-ui/react/field'
 import { Popover as Base } from '@base-ui/react/popover'
 import { type KeyboardEvent, useId, useRef, useState } from 'react'
+import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconCalendar, IconChevron } from '@monorithm/react/icons'
+import { dataOf, useFieldFocus, useOpenList } from '../combobox/combobox.control'
+import { useTextError } from '../combobox/combobox.error'
 import { type ComboboxFieldProps, ComboboxFrame } from '../combobox/combobox.field'
 import { axesOf, NO_AXES } from '../combobox/combobox.popup'
 import { useSystemPicker } from '../select/select.native'
 import { Calendar, viewOf } from './date-picker.calendar'
 import { clampDay, currentDay } from './date-picker.iso'
-import type { Weekday } from './date-picker.locale'
+import type { DatePickerWeekday } from './date-picker.locale'
 import { DatePickerNative } from './date-picker.native'
 import { CalendarPopup } from './date-picker.popup'
 import { type DatePickerMessages, useDatePicker } from './date-picker.state'
@@ -20,8 +23,9 @@ import { calendarPadding, datePickerBox, datePickerButton, datePickerIcon, dateP
 export interface DatePickerProps extends ComboboxFieldProps {
   /** The date in ISO 8601: "2026-10-27". null is no date (date-picker/value). */
   value?: string | null
+  /** The first date. A reset of the form brings it back (date-picker/reset). */
   defaultValue?: string | null
-  /** Called at the change of the date. null: the field is empty, or its text is not a permitted date. */
+  /** Called at the change of the date. null: the field is empty, or its text is not a permitted date. A reset has no moment. */
   onValueChange?: (value: string | null) => void
   /** The first permitted day, in ISO 8601 (date-picker/limits). */
   min?: string
@@ -34,11 +38,13 @@ export interface DatePickerProps extends ComboboxFieldProps {
   /** The calendar of Intl, for example "persian". The default is the Gregorian calendar (date-picker/other-calendar). */
   calendar?: string
   /** The first day of the week: 1 is Monday, and 7 is Sunday. The default is the first day of the locale. */
-  firstDay?: Weekday
+  firstDay?: DatePickerWeekday
   /** The current day in ISO 8601. The default is the day on the clock of the user. */
   today?: string
   /** The text of an empty field. The default is the date sequence of the locale: DD/MM/YYYY (date-picker/format). */
   placeholder?: string
+  /** The autofill value, for example "bday". The default is "off" (date-picker/autofill). */
+  autoComplete?: string
   /**
    * true: a native input that opens the date picker of the system. false: the calendar of the language. With no value, the
    * field uses the native input on a phone and on a tablet: a device with touch as the primary input and no hover
@@ -54,18 +60,21 @@ export function DatePicker({ native, ...props }: DatePickerProps) {
 }
 
 function DatePickerField(props: DatePickerProps) {
-  const { disabled, required, name, form, id } = props
-  const { formats, messages, limits, selected, commit, problem, placeholder } = useDatePicker(props)
+  const { disabled, name, form } = props
   const emit = useMoment('date-picker')
   const labelId = useId()
   const triggerId = useId()
   const box = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLElement>(null)
+  const setInput = useControlRef(input, props.ref)
+  const focus = useFieldFocus({ ...props, control: input })
+  const { formats, messages, limits, selected, commit, problem, placeholder } = useDatePicker(props, focus.root, () => {
+    setText(null)
+    textError.clear()
+  })
 
   // The typed text. null: the field shows the date with the month as a word (date-picker/format).
   const [text, setText] = useState<string | null>(null)
-  // The user moved away from a text that is not a permitted date (date-picker/not-permitted).
-  const [left, setLeft] = useState(false)
   const typed = (value: string) => {
     const iso = formats.parse(value)
     return value.trim() !== '' && problem(iso) === undefined ? iso : null
@@ -76,35 +85,37 @@ function DatePickerField(props: DatePickerProps) {
     setSeen(selected)
     if (text !== null && typed(text) !== selected) setText(null)
   }
-  const wrong = text !== null && text.trim() !== '' && typed(text) === null
-  const error = props.error ?? (wrong && left ? problem(formats.parse(text)) : undefined)
+  // date-picker/not-permitted: the text has no date. The error shows after the user moves away, and when the form sends.
+  const wrong = !disabled && text !== null && text.trim() !== '' && typed(text) === null
+  const textError = useTextError({ root: focus.root, input, wrong, form })
+  // The error of the app is about the date that it got. It is not about a text with no date.
+  const error = disabled ? undefined : textError.shown ? problem(formats.parse(text ?? '')) : wrong ? undefined : props.error
   /** The user ends the typing: a date shows with the month as a word, and a wrong text stays with its error. */
   const settle = () => {
-    if (wrong) setLeft(true)
+    // A text that is not a date stays while the field is disabled.
+    if (disabled) return
+    if (wrong) textError.examine()
     else setText(null)
   }
 
-  const [open, setOpen] = useState(false)
   const [axes, setAxes] = useState(NO_AXES)
   const [today, setToday] = useState('')
   const [view, setView] = useState('')
-  const change = (next: boolean) => {
-    if (next === open || (next && disabled)) return
+  const [open, change] = useOpenList(disabled, (next) => {
     if (next) {
       const now = props.today ?? currentDay()
-      setAxes(axesOf(box.current))
+      setAxes(axesOf(box.current, input.current))
       setToday(now)
       setView(viewOf(formats, selected ?? clampDay(now, limits), 1))
     }
     // date-picker/moment: open at the first frame of the entrance, close at the first frame of the exit.
     emit(next ? 'open' : 'close')
-    setOpen(next)
-  }
+  })
   const select = (day: string) => {
     emit('select')
     commit(day)
     setText(null)
-    setLeft(false)
+    textError.clear()
     change(false)
   }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -116,7 +127,7 @@ function DatePickerField(props: DatePickerProps) {
   }
 
   return (
-    <ComboboxFrame {...props} mono="date-picker" vars={datePickerVars} labelId={labelId} error={error}>
+    <ComboboxFrame {...props} mono="date-picker" vars={datePickerVars} labelId={labelId} focus={focus} error={error}>
       <div
         ref={box}
         data-part="box"
@@ -134,12 +145,16 @@ function DatePickerField(props: DatePickerProps) {
           <IconCalendar />
         </span>
         <Field.Control
-          ref={input}
+          {...dataOf(props)}
+          ref={setInput}
           type="text"
-          id={id}
+          id={props.id}
           data-part="input"
-          autoComplete="off"
-          required={required}
+          readOnly={focus.held}
+          aria-disabled={focus.held || undefined}
+          aria-describedby={props['aria-describedby']}
+          aria-required={props.required || undefined}
+          autoComplete={props.autoComplete ?? 'off'}
           placeholder={placeholder}
           lang={formats.lang}
           dir={formats.dir}
@@ -147,7 +162,7 @@ function DatePickerField(props: DatePickerProps) {
           onChange={(event) => {
             const next = event.currentTarget.value
             setText(next)
-            setLeft(false)
+            textError.clear()
             // date-picker/value: the date is always the date of the text. A text that is not a date gives no date.
             commit(typed(next))
           }}
@@ -156,10 +171,10 @@ function DatePickerField(props: DatePickerProps) {
           className={datePickerInput}
         />
         <Base.Root open={open} onOpenChange={change} triggerId={triggerId}>
-          <Base.Trigger id={triggerId} disabled={disabled} data-part="open" aria-label={messages.open} className={datePickerButton}>
+          <Base.Trigger id={triggerId} disabled={focus.off} aria-disabled={focus.held || undefined} data-part="open" aria-label={messages.open} className={datePickerButton}>
             <IconChevron />
           </Base.Trigger>
-          <CalendarPopup axes={axes} anchor={box} labelledBy={labelId}>
+          <CalendarPopup axes={axes} focus={focus} anchor={box} labelledBy={labelId}>
             <Calendar
               formats={formats}
               dir={props.locale === undefined ? axes.dir : formats.dir}

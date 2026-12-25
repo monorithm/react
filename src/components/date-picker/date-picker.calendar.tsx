@@ -2,10 +2,11 @@
 // swipe. The date picker gives one day. The date range picker gives a first day and a last day. The owner keeps the
 // months in view, because a preset can change them.
 import { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { IconChevron } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { IconButton } from '../icon-button/icon-button'
-import { addDays, clampDay, type DateLimits, isPermitted } from './date-picker.iso'
+import { addDays, clampDay, type DateLimits, daysIn, FIRST_DATE, isPermitted, LAST_DATE } from './date-picker.iso'
 import type { DateFormats } from './date-picker.locale'
 import {
   calendarCell,
@@ -69,11 +70,10 @@ export function Calendar(props: CalendarProps) {
     if (active !== start && active !== end) setActive(null)
   }
 
-  const first = formats.startOfMonth(view)
+  const first = clampDay(formats.startOfMonth(view), { max: viewOf(formats, LAST_DATE, months) })
   const starts = months === 2 ? [first, formats.addMonths(first, 1)] : [first]
-  /** The first day after the months in view. */
-  const after = formats.addMonths(first, months)
-  const inView = (day: string | null): day is string => day !== null && day >= first && day < after
+  const last = formats.endOfMonth(starts.at(-1) ?? first)
+  const inView = (day: string | null): day is string => day !== null && day >= first && day <= last
   // date-picker/focus-day: the selected day, or today. If they are not in view, the first permitted day.
   const tabDay = [active, start, end, clampDay(today, limits), clampDay(first, limits)].find(inView) ?? first
 
@@ -84,16 +84,18 @@ export function Calendar(props: CalendarProps) {
     moved.current = false
     focusDay(root.current)?.focus()
   })
+  // After a swipe, the day with the focus is not there: the day of the new month in the Tab order gets the focus.
+  useKeptFocus(root, () => focusDay(root.current))
   const move = (to: string) => {
     const day = clampDay(to, limits)
     moved.current = true
     setActive(day)
     if (day < first) onViewChange(formats.startOfMonth(day))
-    else if (day >= after) onViewChange(viewOf(formats, day, months))
+    else if (day > last) onViewChange(viewOf(formats, day, months))
   }
 
-  const hasPrevious = !(limits.min && first <= limits.min)
-  const hasNext = !(limits.max && after > limits.max)
+  const hasPrevious = first > (limits.min || FIRST_DATE)
+  const hasNext = last < (limits.max || LAST_DATE)
   const turn = (step: 1 | -1) => {
     if (step === 1 ? hasNext : hasPrevious) onViewChange(formats.addMonths(first, step))
   }
@@ -109,8 +111,8 @@ export function Calendar(props: CalendarProps) {
       ArrowRight: () => addDays(day, ahead),
       ArrowUp: () => addDays(day, -7),
       ArrowDown: () => addDays(day, 7),
-      Home: () => formats.startOfWeek(day),
-      End: () => addDays(formats.startOfWeek(day), 6),
+      Home: () => addDays(day, -formats.dayOfWeek(day)),
+      End: () => addDays(day, 6 - formats.dayOfWeek(day)),
       PageUp: () => formats.addMonths(day, event.shiftKey ? -12 : -1),
       PageDown: () => formats.addMonths(day, event.shiftKey ? 12 : 1),
     }
@@ -175,7 +177,7 @@ export function Calendar(props: CalendarProps) {
               />
             ) : null}
           </div>
-          <Month {...props} month={month} tabDay={tabDay} labelledBy={`${titleId}-${index}`} onPress={setActive} onSelect={onSelect} />
+          <Month key={month} {...props} month={month} tabDay={tabDay} labelledBy={`${titleId}-${index}`} onPress={setActive} onSelect={onSelect} />
         </div>
       ))}
     </div>
@@ -192,9 +194,8 @@ interface MonthProps extends CalendarProps {
 
 /** The grid of one month (date-picker/role). The days of the other months do not show. */
 function Month({ formats, month, start, end, today, limits, tabDay, labelledBy, onPress, onSelect, messages }: MonthProps) {
-  const after = formats.addMonths(month, 1)
-  const weeks: string[] = []
-  for (let week = formats.startOfWeek(month); week < after; week = addDays(week, 7)) weeks.push(week)
+  const days = daysIn(month, formats.endOfMonth(month))
+  const before = formats.dayOfWeek(month)
   const band = (day: string) => {
     if (!start || !end || start === end || day < start || day > end) return undefined
     return day === start ? 'start' : day === end ? 'end' : 'middle'
@@ -208,16 +209,18 @@ function Month({ formats, month, start, end, today, limits, tabDay, labelledBy, 
           </span>
         ))}
       </div>
-      {weeks.map((week) => (
+      {Array.from({ length: Math.ceil((before + days) / 7) }, (_, week) => (
         <div key={week} role="row" className={calendarWeek}>
-          {Array.from({ length: 7 }, (_, i) => addDays(week, i)).map((day) => {
-            if (day < month || day >= after) return <div key={day} role="gridcell" />
+          {Array.from({ length: 7 }, (_, column) => {
+            const index = week * 7 + column - before
+            if (index < 0 || index >= days) return <div key={column} role="gridcell" />
+            const day = addDays(month, index)
             const selected = day === start || day === end
             const permitted = isPermitted(day, limits)
             const current = day === today
             const name = formats.fullDate(day)
             return (
-              <div key={day} role="gridcell" data-band={band(day)} className={calendarCell}>
+              <div key={column} role="gridcell" data-band={band(day)} className={calendarCell}>
                 <button
                   type="button"
                   data-part="day"

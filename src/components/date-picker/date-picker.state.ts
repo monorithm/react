@@ -1,17 +1,18 @@
 // The state of the date picker (contract: ir/contracts/date-picker.json): the date, its limits, and the text of an error.
 // The field with the calendar and the field with the picker of the system use it.
-import { useMemo, useState } from 'react'
+import { type RefObject, useMemo } from 'react'
+import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import type { DatePickerProps } from './date-picker'
 import { type CalendarMessages, calendarMessages } from './date-picker.calendar'
 import { type DateLimits, isDate, isPermitted } from './date-picker.iso'
-import { type DateFormats, dateFormats, type DateLetters, type Weekday } from './date-picker.locale'
+import { type DateFormats, dateFormats, type DatePickerLetters, type DatePickerWeekday } from './date-picker.locale'
 
 /** The texts of the date picker. Each one has a default in English. */
 export interface DatePickerMessages extends CalendarMessages {
   /** The name of the button that opens the calendar. The default is "Open the calendar". */
   open: string
   /** The letters of the date sequence: DD, MM, and YYYY. */
-  letters: DateLetters
+  letters: DatePickerLetters
   /** The error of a text that is not a date. */
   notDate: (sequence: string) => string
   /** The error of a date before the first permitted day. */
@@ -47,20 +48,28 @@ export interface DatePickerState {
 }
 
 /** The formats of a locale. The locale can be a new array or a new object at each render. */
-export function useDateFormats(locale: Intl.LocalesArgument | undefined, calendar: string | undefined, firstDay: Weekday | undefined): DateFormats {
+export function useDateFormats(locale: Intl.LocalesArgument | undefined, calendar: string | undefined, firstDay: DatePickerWeekday | undefined): DateFormats {
   // The key is the text of the locale. Thus a new array with the same locales makes no new formatters.
   const key = locale === undefined ? undefined : String(locale)
   return useMemo(() => dateFormats(locale, calendar, firstDay), [key, calendar, firstDay])
 }
 
-export function useDatePicker(props: DatePickerProps): DatePickerState {
-  const { value, defaultValue, onValueChange, min, max, isDateUnavailable } = props
+/** A text that is not a date in ISO 8601 is no value (date-picker/value). */
+const read = (value: string | null | undefined) => (value === undefined ? undefined : isDate(value) ? value : null)
+
+/** root: an element of the field that is always in the document. onReset: removes the typed text at a reset of the form. */
+export function useDatePicker(props: DatePickerProps, root: RefObject<Element | null>, onReset: () => void): DatePickerState {
+  const { min, max, isDateUnavailable } = props
   const formats = useDateFormats(props.locale, props.calendar, props.firstDay)
   const messages = { ...defaults, ...props.messages }
-  const [own, setOwn] = useState(defaultValue ?? null)
-  const given = value === undefined ? own : value
-  // A text that is not a date in ISO 8601 is no value.
-  const selected = isDate(given) ? given : null
+  const [selected, set] = useFieldValue<string | null>(root, {
+    value: read(props.value),
+    defaultValue: read(props.defaultValue),
+    empty: null,
+    onChange: props.onValueChange,
+    form: props.form,
+    onReset,
+  })
   const limits = { min, max, isDateUnavailable }
   const sequence = formats.pattern(messages.letters)
   return {
@@ -70,8 +79,7 @@ export function useDatePicker(props: DatePickerProps): DatePickerState {
     selected,
     commit: (next) => {
       if (next === selected) return false
-      setOwn(next)
-      onValueChange?.(next)
+      set(next)
       return true
     },
     problem: (iso) => {

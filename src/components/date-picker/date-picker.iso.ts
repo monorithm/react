@@ -4,6 +4,9 @@
 
 const DAY = 86_400_000
 const ISO = /^\d{4}-\d{2}-\d{2}$/
+/** The first and the last date with four digits for the year. The math stops there: it never gives a different text. */
+export const FIRST_DATE = '0000-01-01'
+export const LAST_DATE = '9999-12-31'
 
 /** The number of days from 1970-01-01 to the date. NaN if the text is not a date, for example 2026-02-30. */
 export function toDays(iso: string): number {
@@ -17,9 +20,11 @@ export const isDate = (iso: string | null | undefined): iso is string => typeof 
 /** The date object for the formatter of the platform. The formatter must use the time zone UTC. */
 export const toDate = (iso: string): Date => new Date(toDays(iso) * DAY)
 
-const fromDays = (days: number): string => new Date(days * DAY).toISOString().slice(0, 10)
-
-export const addDays = (iso: string, days: number): string => fromDays(toDays(iso) + days)
+/** The date after a number of days. At the two ends of the range, it is the first or the last date. */
+export function addDays(iso: string, days: number): string {
+  const day = Math.min(Math.max(toDays(iso) + days, toDays(FIRST_DATE)), toDays(LAST_DATE))
+  return new Date(day * DAY).toISOString().slice(0, 10)
+}
 
 /** The number of days in a range. The first day and the last day are part of the range. */
 export const daysIn = (start: string, end: string): number => toDays(end) - toDays(start) + 1
