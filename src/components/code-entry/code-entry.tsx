@@ -52,9 +52,11 @@ export interface CodeEntryProps {
   /**
    * Called when the last empty box gets its digit, or at a paste or an autofill of the full code, with the code in Latin
    * digits (code-entry/auto-send). The app examines the code: return true when it is correct and false when it is not
-   * correct (code-entry/result). Until the result comes, the component gives no code to the app (code-entry/send-once).
+   * correct (code-entry/result). Return undefined when there is no result, for example because the user went to a different
+   * step. Until the result comes, the component gives no code to the app. If the user changes the code during this time,
+   * the app gets the new full code after a result that is not true (code-entry/send-once).
    */
-  onComplete?: (code: string) => boolean | Promise<boolean>
+  onComplete?: (code: string) => boolean | undefined | Promise<boolean | undefined>
   /**
    * The error text: how to correct the code, for example "Type the code again, or get a new code" (code-entry/error-text).
    * Give it after the app refuses a code (code-entry/error-time). When the user changes a digit, the error goes away. It
@@ -98,6 +100,9 @@ const toBoxes = (value: string, length: number): string[] => {
 /** The value of the boxes: a space for an empty box before a digit, and no empty boxes at the end. */
 const toValue = (boxes: string[]): string => boxes.map((digit) => digit || ' ').join('').trimEnd()
 
+/** True when each box has a digit. */
+const isFull = (value: string, length: number): boolean => value.length === length && !value.includes(' ')
+
 /** Some keyboards of Android show each text as a composition. Thus on Android, each change of the text applies. */
 const composes = () => typeof navigator === 'undefined' || !/android/i.test(navigator.userAgent)
 
@@ -130,6 +135,9 @@ export function CodeEntry({
   const helpId = useId()
   const row = useRef<HTMLDivElement>(null)
   const inputs = useRef<(HTMLInputElement | null)[]>([])
+  // code-entry/send-once: the code that the app examines, and the digits after the last change of the user.
+  const waiting = useRef<string | null>(null)
+  const digits = useRef('')
   const [current, setCurrent] = useFieldValue(row, {
     value,
     defaultValue,
@@ -137,7 +145,10 @@ export function CodeEntry({
     onChange: onValueChange,
     form,
     // code-entry/reset: the error goes away, also when the digits do not change.
-    onReset: () => setDismissed(true),
+    onReset: () => {
+      setDismissed(true)
+      digits.current = ''
+    },
   })
   const boxes = toBoxes(current, length)
   // The box with the focus, or null when the focus is out of the group.
@@ -153,17 +164,13 @@ export function CodeEntry({
     setErrorText(error)
     setDismissed(false)
   }
-  const invalid = Boolean(error) && !dismissed
+  // code-entry/send-once: true from the time the app gets a code until its result comes. The error text of the app is then
+  // about a code that the user can have changed. Thus the error waits for the result.
+  const [examined, setExamined] = useState(false)
+  const invalid = Boolean(error) && !dismissed && !examined
   // code-entry/help and code-entry/disabled: the cause replaces the help text, and the error replaces the two.
   const text = invalid ? undefined : disabled && disabledReason ? disabledReason : help
 
-  // code-entry/send-once: true from the time the app gets a code until its result comes.
-  const waiting = useRef(false)
-  // The result comes later: it reads the state and the emit function of that time.
-  const latest = useRef({ disabled, emit })
-  useEffect(() => {
-    latest.current = { disabled, emit }
-  })
 
   const focusBox = (index: number) => {
     const box = inputs.current[Math.max(0, Math.min(index, length - 1))]
@@ -173,25 +180,39 @@ export function CodeEntry({
 
   /** Gives the code to the app and waits for the result of the app (code-entry/auto-send, code-entry/result). */
   const give = (code: string) => {
-    if (!onComplete || waiting.current) return
-    waiting.current = true
+    if (!onComplete || waiting.current !== null) return
+    waiting.current = code
     setDismissed(true)
-    void new Promise<boolean>((resolve) => resolve(onComplete(code)))
+    setExamined(true)
+    let accepted = false
+    void new Promise<boolean | undefined>((resolve) => resolve(onComplete(code)))
       .then((correct) => {
-        if (typeof correct !== 'boolean') return
+        accepted = correct === true
+        // code-entry/error-time: a refused code that the user changed during the check shows no error.
+        if (typeof correct !== 'boolean' || (!correct && digits.current !== code)) return
         // code-entry/moment: success or error at the result of the app. A disabled code entry emits no moment.
         if (!latest.current.disabled) latest.current.emit(correct ? 'success' : 'error')
-        if (!correct) setDismissed(false)
+        setDismissed(correct)
       })
       .finally(() => {
-        waiting.current = false
+        waiting.current = null
+        setExamined(false)
+        // code-entry/send-once: a full code that came during the check goes to the app now.
+        const next = digits.current
+        if (!accepted && next !== code && isFull(next, length) && !latest.current.disabled) latest.current.give(next)
       })
   }
+  // The result comes later: it reads the state and the functions of that time.
+  const latest = useRef({ disabled, emit, give })
+  useEffect(() => {
+    latest.current = { disabled, emit, give }
+  })
 
   /** Applies an input of the user. A full code goes to the app; a paste of the full code goes again (code-entry/auto-send). */
   const update = (next: string[], focusIndex: number, fullCode: boolean) => {
     const before = toValue(boxes)
     const after = toValue(next)
+    digits.current = after
     if (after !== before) {
       setDismissed(true)
       setCurrent(after)

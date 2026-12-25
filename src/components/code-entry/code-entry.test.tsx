@@ -319,6 +319,78 @@ describe('CodeEntry', () => {
     expect(onComplete).toHaveBeenCalledTimes(2)
   })
 
+  it('code-entry/send-once: a full code that comes during the check goes to the app after the result, and no error shows for the code before it', async () => {
+    const user = userEvent.setup()
+    const results: ((correct: boolean) => void)[] = []
+    const moments: string[] = []
+    function Check() {
+      const [error, setError] = useState<string>()
+      return (
+        <MomentProvider onMoment={(e) => void moments.push(e.moment)}>
+          <CodeEntry
+            label="One-time code"
+            error={error}
+            onComplete={(code) =>
+              new Promise<boolean>((resolve) => {
+                given.push(code)
+                results.push((correct) => {
+                  setError(correct ? undefined : REFUSED)
+                  resolve(correct)
+                })
+              })
+            }
+          />
+        </MomentProvider>
+      )
+    }
+    const given: string[] = []
+    render(<Check />)
+    await user.click(box(1))
+    await user.keyboard('123455{Backspace}6')
+    expect(given).toEqual(['123455'])
+    await act(async () => results[0]?.(false))
+    expect(given).toEqual(['123455', '123456'])
+    expect([screen.queryByText(REFUSED), box(1).getAttribute('aria-invalid'), moments]).toEqual([null, null, []])
+    // The app refuses the second code too: now the error is about the code that shows.
+    await act(async () => results[1]?.(false))
+    expect(screen.getByText(REFUSED)).toBeTruthy()
+    expect([given.length, moments]).toEqual([2, ['error']])
+    // A paste during the check. After a correct code, the app gets no other code.
+    await user.paste('111111')
+    await user.paste('222222')
+    await act(async () => results[2]?.(true))
+    expect([given.slice(2), moments]).toEqual([['111111'], ['error', 'success']])
+  })
+
+  it('code-entry/send-once: a code that is not full after the check does not go to the app', async () => {
+    const user = userEvent.setup()
+    let result: (correct: boolean) => void = () => {}
+    const onComplete = vi.fn(() => new Promise<boolean>((resolve) => (result = resolve)))
+    render(<CodeEntry label="One-time code" error={REFUSED} onComplete={onComplete} />)
+    await user.click(box(1))
+    await user.keyboard('123455{Backspace}')
+    await act(async () => result(false))
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(REFUSED)).toBeNull()
+  })
+
+  it('code-entry/result: with no result, no error and no moment come, and the app gets the next code', async () => {
+    const user = userEvent.setup()
+    const onMoment = vi.fn()
+    const onComplete = vi.fn(() => undefined)
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <CodeEntry label="One-time code" onComplete={onComplete} />
+      </MomentProvider>,
+    )
+    await user.click(box(1))
+    await user.paste('123455')
+    await user.keyboard('{Backspace}6')
+    expect(onComplete.mock.calls).toEqual([['123455'], ['123456']])
+    expect(onMoment).not.toHaveBeenCalled()
+    expect(box(1).getAttribute('aria-invalid')).toBeNull()
+  })
+
   it('code-entry/result: the app examines the code; the component gives each full code and refuses none', async () => {
     const user = userEvent.setup()
     render(<App />)
