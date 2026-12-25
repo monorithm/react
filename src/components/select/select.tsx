@@ -6,9 +6,9 @@ import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Select as Base } from '@base-ui/react/select'
 import { type FocusEvent, type ReactNode, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
-import { type OverlayLayer, overlayLayer } from '@monorithm/react/lib/overlay-layer'
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { NO_AXES, offsetOf, useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { IconChevron } from '@monorithm/react/icons'
 import { SelectLabelText, SelectMessage } from './select.field'
 import { type SelectModeProps, SelectNative, useSystemPicker } from './select.native'
@@ -94,37 +94,12 @@ export function Select({ native, value, defaultValue, onValueChange, onFocus, on
   return <Mode {...props} state={state} emit={emit} />
 }
 
-/** The axes of the trigger, for the list in the portal: the list is not inside the elements of the trigger. */
-interface Context {
-  theme?: string
-  density?: string
-  motion?: string
-  lang?: string
-  dir: 'ltr' | 'rtl'
+/** The place of the list: what it gets from its trigger one time, when it opens. */
+interface Place {
   /** The gap between the trigger and the list, from the geometry: --mono-select-list-gap (select/list). */
   gap: number
-  /** The layer of the list: above the surface that holds the trigger (select/layer). */
-  layer: OverlayLayer
   /** The id of the trigger. A dialog that a selection opens gives the focus back to the trigger. */
   trigger?: string
-}
-
-const NO_CONTEXT: Context = { dir: 'ltr', gap: 0, layer: overlayLayer(null) }
-
-function contextOf(trigger: HTMLElement | null): Context {
-  if (!trigger) return NO_CONTEXT
-  const axis = (name: string) => trigger.closest(`[${name}]`)?.getAttribute(name) ?? undefined
-  const gap = Number.parseFloat(getComputedStyle(trigger).getPropertyValue('--mono-select-list-gap'))
-  return {
-    theme: axis('data-theme'),
-    density: axis('data-density'),
-    motion: axis('data-motion'),
-    lang: axis('lang'),
-    dir: axis('dir') === 'rtl' ? 'rtl' : 'ltr',
-    gap: Number.isFinite(gap) ? gap : 0,
-    layer: overlayLayer(trigger),
-    trigger: trigger.id,
-  }
 }
 
 // A key that types a character: typeahead (select/typeahead). Space opens the list.
@@ -164,7 +139,7 @@ function SelectListbox({
   const [open, setOpenState] = useState(defaultOpen === true && !disabled)
   const isOpen = useRef(open)
   const pendingKey = useRef<string | null>(null)
-  const [context, setContext] = useState<Context>(NO_CONTEXT)
+  const [place, setPlace] = useState<Place>({ gap: 0 })
 
   const setOpen = (next: boolean) => {
     // select/disabled: the list of a disabled select does not open. select/moment: thus it emits no moment.
@@ -177,9 +152,11 @@ function SelectListbox({
     onOpenChange?.(next)
   }
 
-  // The list in the portal gets the axes of the trigger before the first frame.
+  // The list is in a portal: it gets the axes and the layer of the trigger (select/layer).
+  const axes = useOverlayAxes(open, () => state.control.current)
   useLayoutEffect(() => {
-    if (open) setContext(contextOf(state.control.current))
+    const trigger = open ? state.control.current : null
+    if (trigger) setPlace({ gap: offsetOf(trigger, '--mono-select-list-gap'), trigger: trigger.id })
   }, [open, state.control])
 
   // select/field-focus: the list is a part of the field until it is out of view, or until the native select replaces it.
@@ -258,24 +235,24 @@ function SelectListbox({
         </Base.Trigger>
         <SelectMessage help={help} error={error} id={messageId} />
         {/* select/direction: the list opens from the start corner of the trigger. In right-to-left, the right corner. */}
-        <DirectionProvider direction={context.dir}>
+        <DirectionProvider direction={axes.dir}>
           <Base.Portal>
-            {context.layer === NO_CONTEXT.layer ? null : <Base.Backdrop data-part="backdrop" className={cx(selectBackdrop, context.layer)} />}
+            {axes.layer === NO_AXES.layer ? null : <Base.Backdrop data-part="backdrop" className={cx(selectBackdrop, axes.layer)} />}
             <Base.Positioner
               data-mono="select"
-              data-theme={context.theme}
-              data-density={context.density}
-              data-motion={context.motion}
-              lang={context.lang}
-              dir={context.dir}
+              data-theme={axes.theme}
+              data-density={axes.density}
+              data-motion={axes.motion}
+              lang={axes.lang}
+              dir={axes.dir}
               // select/list: 4 px below the trigger, or 4 px above it if it does not fit below.
               side="bottom"
               align="start"
-              sideOffset={context.gap}
+              sideOffset={place.gap}
               alignItemWithTrigger={false}
-              className={cx(selectPositioner, context.layer)}
+              className={cx(selectPositioner, axes.layer)}
             >
-              <Base.Popup ref={focus.popup} data-part="list" data-trigger={context.trigger} onBlur={focus.leave} className={selectPopup}>
+              <Base.Popup ref={focus.popup} data-part="list" data-trigger={place.trigger} onBlur={focus.leave} className={selectPopup}>
                 <Base.List className={selectList}>
                   {options.map((option) => (
                     <SelectItem key={option.value} option={option} />
