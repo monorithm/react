@@ -63,6 +63,10 @@
       "types": "./dist/charts.d.ts",
       "import": "./dist/charts.js"
     },
+    "./rich-text": {
+      "types": "./dist/rich-text.d.ts",
+      "import": "./dist/rich-text.js"
+    },
     "./media": {
       "types": "./dist/media.d.ts",
       "import": "./dist/media.js"
