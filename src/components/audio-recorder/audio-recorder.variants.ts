@@ -1,30 +1,43 @@
 // The look of the Audio recorder (contract: ir/contracts/audio-recorder.json). The tokens and the geometry of the
 // contract (--mono-audio-recorder-*, components.css) give each value. The states set local custom properties, and one
 // class for each property reads them. Thus two classes never set the same property.
+import { CONTROL_EDGE, EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 export type RecorderForm = 'hold' | 'toggle'
 
 /**
- * The row. At rest it is only as wide as the microphone, at the end side. With a recording or a text it has the full
- * width. The padding is the same in each state, thus the microphone does not move (audio-recorder/density).
+ * The row. At rest with no field, it is only as wide as the microphone, at the end side. With a field, a recording, or a
+ * text it has the full width. The padding is the same in each state, thus the microphone does not move in the row
+ * (audio-recorder/density).
  */
 export const container = [
   'relative ms-auto flex min-w-0 max-w-full flex-wrap items-center text-start',
   'py-(--mono-audio-recorder-container-padding) ps-(--mono-audio-recorder-container-padding-start) pe-(--mono-audio-recorder-container-padding)',
   'w-[var(--recorder-width,fit-content)] data-[wide]:[--recorder-width:100%]',
-  'bg-[color:var(--recorder-fill,transparent)]',
+  'bg-[color:var(--recorder-row,var(--recorder-fill,transparent))]',
   'data-[state=recording]:[--recorder-fill:var(--mono-color-role-raised)] data-[state=hint]:[--recorder-fill:var(--mono-color-role-raised)]',
   'data-[state=error]:[--recorder-fill:var(--mono-color-role-danger-soft)] data-[state=error]:[--recorder-text:var(--mono-color-role-danger-text)]',
 ].join(' ')
 
-/** The two forms. The hold form has the height of the microphone in each state, also when the two controls show. */
+/** audio-recorder/forced-colors: the browser removes the fill of the row. An edge then shows the row. */
+export const filled = EDGE
+
+/** With a field in the row, the fill of a hint and of a problem is on the text only: the field has no problem. */
+export const withField = 'data-[state=hint]:[--recorder-row:transparent] data-[state=error]:[--recorder-row:transparent]'
+/** The field takes the space that the microphone does not use. */
+export const fieldPlace = 'min-w-0 flex-1'
+
+/**
+ * The two forms. The hold form has the height of the microphone in each state, also when the two controls show. With a field,
+ * --recorder-rest is the height of the row at rest: a recording keeps it (audio-recorder/density).
+ */
 export const forms: Record<RecorderForm, string> = {
   hold: [
     'gap-(--mono-audio-recorder-container-hold-gap) rounded-(--mono-audio-recorder-container-hold-radius)',
-    'min-h-[calc(var(--mono-audio-recorder-microphone-size)+2*var(--mono-audio-recorder-container-padding))]',
+    'min-h-[max(var(--recorder-rest,0px),calc(var(--mono-audio-recorder-microphone-size)+2*var(--mono-audio-recorder-container-padding)))]',
   ].join(' '),
-  toggle: 'gap-(--mono-audio-recorder-container-toggle-gap) rounded-mono-lg',
+  toggle: 'min-h-[var(--recorder-rest,0px)] gap-(--mono-audio-recorder-container-toggle-gap) rounded-mono-lg',
 }
 
 /**
@@ -52,6 +65,9 @@ export const microphone = [
   '[transition-property:background-color,color,box-shadow,scale] ease-(--mono-easing-standard)',
   '[transition-duration:var(--mono-duration-fast),var(--mono-duration-fast),var(--mono-duration-fast),var(--mono-duration-press)]',
   FOCUS,
+  // audio-recorder/forced-colors: the system colors show the circle, and that the microphone records.
+  CONTROL_EDGE,
+  'forced-colors:data-[state=recording]:bg-[Highlight] forced-colors:data-[state=recording]:text-[HighlightText]',
 ].join(' ')
 export const microphoneIcon = 'inline-flex size-(--mono-audio-recorder-microphone-icon) [&>svg]:size-full'
 
@@ -59,6 +75,7 @@ export const microphoneIcon = 'inline-flex size-(--mono-audio-recorder-microphon
 export const dot = [
   'size-(--mono-audio-recorder-dot-size) shrink-0 rounded-mono-full',
   'bg-[color:var(--dot-fill,var(--mono-color-role-danger))] data-[stopped]:[--dot-fill:var(--mono-color-role-fg-faint)]',
+  'forced-colors:bg-[CanvasText] forced-colors:data-[stopped]:bg-[GrayText]',
 ].join(' ')
 
 /** audio-recorder/time: the code font with figures of the same width. */
@@ -75,9 +92,12 @@ export const slideText = [
 export const slideIcon = 'size-(--mono-audio-recorder-slide-icon) shrink-0 rotate-180'
 export const slideArmed = 'min-w-0 text-mono-danger-text'
 
-/** The text in the row: the hint, or the problem and the next step. */
-export const message = 'min-w-0 flex-1 text-mono-small text-[color:var(--recorder-text,var(--mono-color-role-fg-muted))] wrap-anywhere'
+/** The text: the hint, or the problem and the next step. */
+export const message = 'min-w-0 text-mono-small text-[color:var(--recorder-text,var(--mono-color-role-fg-muted))] wrap-anywhere'
+export const messageInRow = 'flex-1'
+/** audio-recorder/error: with a field, the text is on its own line above the row. */
+export const messageAbove = 'basis-full rounded-mono-md bg-[color:var(--recorder-fill)] p-(--mono-space-2)'
 /** The text of a recording that stopped. In a small space, the controls go below it. */
 export const stoppedText = 'min-w-0 text-mono-small text-mono-fg-muted wrap-anywhere'
-/** The two controls stay together at the end side. */
-export const controls = 'ms-auto inline-flex min-w-0 items-center gap-(--mono-audio-recorder-container-toggle-gap)'
+/** The two controls stay together at the end side. In a narrow row with a large text, they are one below the other. */
+export const controls = 'ms-auto inline-flex min-w-0 flex-wrap items-center justify-end gap-(--mono-audio-recorder-container-toggle-gap)'

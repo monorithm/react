@@ -9,6 +9,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { takePlayback } from '../audio-player/audio-player.exclusive'
 import { AudioRecorder, type AudioRecorderProps } from './audio-recorder'
 import { reasonOf } from './audio-recorder.media'
@@ -119,7 +120,7 @@ describe('AudioRecorder', () => {
     const tested = new Set(
       [
         'role', 'permission', 'microphone-off', 'hold', 'slide-cancel', 'short', 'toggle', 'keyboard', 'interrupted', 'limit', 'error', 'playback', 'time',
-        'density', 'motion', 'moment',
+        'density', 'motion', 'moment', 'forced-colors',
       ].map((c) => `audio-recorder/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -430,6 +431,43 @@ describe('AudioRecorder', () => {
     expect([reasonOf(new DOMException('', 'SecurityError')), reasonOf(new Error('x')), reasonOf(null)]).toEqual(['denied', 'failed', 'failed'])
   })
 
+  it('audio-recorder/error: with a message field, the text is above the row, and the field and the microphone stay', async () => {
+    ask.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
+    setup({ mode: 'toggle', field: <input aria-label="Message" defaultValue="Hello, my draft" /> })
+    const parts = () => [...root().children].map((el) => el.getAttribute('data-part') ?? (el.contains(mic()) ? 'microphone' : null))
+    expect([parts(), root().dataset.wide]).toEqual([['field', 'microphone', 'announcer'], ''])
+    await startToggle()
+    expect(parts()).toEqual(['message', 'field', 'microphone', 'announcer'])
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Message' }).value).toBe('Hello, my draft')
+    // The text has its own line and its own fill. The field has no problem, thus the row has no fill.
+    expect([part('message')?.className.includes('basis-full'), part('message')?.className.includes('bg-[color:var(--recorder-fill)]')]).toEqual([true, true])
+    expect(root().className).toContain('data-[state=error]:[--recorder-row:transparent]')
+  })
+
+  it('audio-recorder/hold: a message field goes away during a recording, keeps its content, and gives its focus to the microphone', async () => {
+    setup({ mode: 'hold', field: <input aria-label="Message" /> })
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Message' })
+    fireEvent.change(field, { target: { value: 'Hello' } })
+    act(() => field.focus())
+    await press()
+    expect([root().dataset.state, screen.queryByRole('textbox'), document.activeElement]).toEqual(['recording', null, mic()])
+    await advance(1000)
+    await letGo()
+    expect([root().dataset.state, screen.getByRole<HTMLInputElement>('textbox').value]).toEqual(['idle', 'Hello'])
+  })
+
+  it('audio-recorder/keyboard: a key that repeats in the message field writes text, and on the microphone it does nothing', () => {
+    setup({ mode: 'toggle', field: <textarea aria-label="Message" /> })
+    const repeated = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Enter', repeat: true })
+    // The result is false when the recorder stops the key.
+    expect([repeated(screen.getByRole('textbox')), repeated(mic())]).toEqual([true, false])
+  })
+
+  it('audio-recorder/role: a field that is empty is no part of the row, and a translation that is missing keeps the English text', () => {
+    setup({ mode: 'toggle', field: false, messages: { record: undefined } })
+    expect([part('field'), root().dataset.wide, mic() !== null]).toEqual([null, undefined, true])
+  })
+
   it('audio-recorder/playback: the item that plays stops when the recording starts, not at a failure', async () => {
     const media = { paused: false, pause: vi.fn() }
     takePlayback(media as unknown as HTMLMediaElement)
@@ -471,9 +509,8 @@ describe('AudioRecorder', () => {
     expect(microphoneClass).toContain('[[data-motion=reduced]_&]:[--mic-press:1]')
   })
 
-  it('audio-recorder/moment: press, threshold, send, and error, and no direct haptic', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('audio-recorder/moment: press, threshold, send, and error, with no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     const { events, moments } = setup({ mode: 'hold' })
     await press(300)
     await advance(1000)
@@ -485,6 +522,6 @@ describe('AudioRecorder', () => {
     ask.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
     await press(300)
     expect(moments().slice(4)).toEqual(['press', 'error'])
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 })

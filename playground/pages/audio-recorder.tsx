@@ -33,17 +33,16 @@ function Sample({ text, ...props }: Omit<AudioRecorderProps, 'onSend'> & { text:
   )
 }
 
-/**
- * A message field with the recorder at its end side. The field goes away during a recording. The row can wrap, thus a
- * problem or a hint goes below the field and does not cover the text of the user.
- */
-function Composer() {
-  const [recording, setRecording] = useState(false)
-  const end = () => setRecording(false)
+/** A message field in the row of the recorder. It goes away during a recording, and it keeps the text of the user. */
+function Composer({ mode }: { mode: AudioRecorderProps['mode'] }) {
   return (
-    <div className="flex flex-wrap items-center gap-(--mono-space-2) rounded-mono-lg bg-mono-surface p-(--mono-space-2)">
-      {recording ? null : <input aria-label="Message" placeholder="Write a message" className="min-w-0 flex-1 bg-transparent px-(--mono-space-2) text-mono-body text-mono-fg outline-none" />}
-      <AudioRecorder onStart={() => setRecording(true)} onSend={end} onCancel={end} onError={end} />
+    <div className="rounded-mono-lg bg-mono-surface forced-colors:border">
+      <AudioRecorder
+        mode={mode}
+        label="Message"
+        field={<input aria-label="Message" placeholder="Write a message" className="block w-full bg-transparent py-(--mono-space-2) text-mono-body text-mono-fg outline-none" />}
+        onSend={() => {}}
+      />
     </div>
   )
 }
@@ -60,8 +59,9 @@ export default function AudioRecorderPage() {
       <Section title="Maximum length: 5 seconds" column>
         <Sample mode="toggle" maxDuration={5} text="At 5 seconds the recording stops and waits." />
       </Section>
-      <Section title="In a message field, in the form of this device" column>
-        <Composer />
+      <Section title="With a message field: on a phone, and on the web" column>
+        <Composer mode="hold" />
+        <Composer mode="toggle" />
       </Section>
     </>
   )
