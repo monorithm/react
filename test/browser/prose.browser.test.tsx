@@ -19,6 +19,7 @@ beforeAll(async () => {
       rtl: cell('data-density="pointer" dir="rtl"'),
       elements: cell(),
       long: cell(),
+      numbers: cell(),
     },
     `
 import { Prose } from '@monorithm/react/components/prose/prose'
@@ -28,6 +29,7 @@ const arabic = '\\u062d\\u0642\\u064a\\u0628\\u0629\\n\\n- \\u062e\\u0641\\u064a
 const cells = {
   pointer: <Prose markdown={text} />, touch: <Prose markdown={text} />, light: <Prose markdown={text} />, rtl: <Prose markdown={arabic} />,
   elements: <Prose><p>One <b>bold</b></p><ul><li>a</li><li>b<ul><li>c</li></ul></li></ul><pre><code>code</code></pre></Prose>,
+  numbers: <Prose markdown={'2026. One\\n2027. Two\\n      1. a\\n      2. b\\n\\nText\\n\\n98. One\\n99. Two'} />,
   long: <Prose markdown={'w'.repeat(200) + '\\n\\n' + tick.repeat(3) + '\\n' + 'x '.repeat(200) + '\\n' + tick.repeat(3)} />,
 }
 `,
@@ -94,6 +96,25 @@ describe.concurrent('Prose in Chrome', () => {
     })
     expect(await style(page, '#pointer ul > li', 'color', '::marker')).toBe(muted)
     expect(await style(page, '#pointer ol > li', 'color', '::marker')).toBe(muted)
+  })
+
+  it('prose/list: a list with long numbers has a wider indent, and the full number shows', async () => {
+    const page = await client.open()
+    const indents = await page.locator('#numbers ol').evaluateAll((lists) => lists.map((l) => Number.parseFloat(getComputedStyle(l).paddingInlineStart)))
+    const number = await page.locator('#numbers ol li').first().evaluate((li) => {
+      const probe = li.ownerDocument.createElement('span')
+      probe.style.cssText = 'position:absolute;white-space:pre'
+      probe.textContent = '2027. '
+      li.append(probe)
+      const { width } = probe.getBoundingClientRect()
+      probe.remove()
+      return width
+    })
+    const [years, nested, short] = indents
+    expect(years).toBeGreaterThanOrEqual(number)
+    expect(years).toBeLessThan(number + 12)
+    // The list of the second level and a list with two digits keep the indent of 24 px.
+    expect([nested, short]).toEqual([24, 24])
   })
 
   it('prose/quote: a rule of 2 px at the start side, and the text 14 px from it', async () => {

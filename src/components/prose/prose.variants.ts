@@ -16,6 +16,15 @@ export const proseParts = {
   nested: 'mono-prose-nested',
 } as const
 
+/**
+ * prose/list: the space for the numbers of a list, for the custom property --prose-number-space of the ol. The indent has
+ * sufficient space for two digits. Longer numbers get the width of their digits, the point, and the gap.
+ */
+export function numberSpace(start: number, count: number): string | undefined {
+  const digits = String(start + count - 1).length
+  return digits > 2 ? `${digits + 1}ch` : undefined
+}
+
 export const prose = [
   // prose/size, prose/wrap: the text.
   'min-w-0 text-start text-mono-prose font-mono-regular text-mono-fg [overflow-wrap:anywhere]',
@@ -23,7 +32,7 @@ export const prose = [
   '[&>*+*]:mt-(--mono-space-prose-gap)',
   '[&_li+li]:mt-(--mono-space-1) [&_li>:is(ul,ol)]:mt-[var(--prose-sub-gap,var(--mono-space-1))]',
   // prose/list: a filled bullet, and an open circle in a list of the second level.
-  '[&_:is(ul,ol)]:ps-(--mono-space-prose-indent) [&_ol]:list-decimal',
+  '[&_:is(ul,ol)]:ps-[max(var(--mono-space-prose-indent),var(--prose-number-space,0px))] [&_ol]:list-decimal [&_li]:[--prose-number-space:0px]',
   '[&_ul]:[list-style-type:var(--prose-bullet,disc)] [&_li]:[--prose-bullet:circle]',
   '[&_li]:marker:text-mono-fg-muted [&_li]:marker:font-mono-regular [&_li]:marker:tabular-nums',
   '[&_.mono-prose-nested]:list-none [&_.mono-prose-nested]:[--prose-sub-gap:0px]',
@@ -31,7 +40,7 @@ export const prose = [
   '[&_blockquote]:border-s-(length:--mono-prose-quote-rule) [&_blockquote]:border-mono-line-strong',
   '[&_blockquote]:ps-(--mono-prose-quote-padding) [&_blockquote]:text-mono-fg-2',
   // prose/code: the lines do not wrap, and the block scrolls.
-  '[&_:is(pre,.mono-prose-code-block)]:block [&_:is(pre,.mono-prose-code-block)]:overflow-x-auto [&_:is(pre,.mono-prose-code-block)]:overscroll-x-contain',
+  '[&_:is(pre,.mono-prose-code-block)]:relative [&_:is(pre,.mono-prose-code-block)]:block [&_:is(pre,.mono-prose-code-block)]:overflow-x-auto [&_:is(pre,.mono-prose-code-block)]:overscroll-x-contain',
   '[&_:is(pre,.mono-prose-code-block)]:whitespace-pre [&_:is(pre,.mono-prose-code-block)]:[overflow-wrap:normal]',
   '[&_:is(pre,.mono-prose-code-block)]:rounded-mono-md [&_:is(pre,.mono-prose-code-block)]:bg-mono-selected',
   '[&_:is(pre,.mono-prose-code-block)]:px-(--mono-prose-code-padding-inline) [&_:is(pre,.mono-prose-code-block)]:py-(--mono-prose-code-padding-block)',
@@ -41,6 +50,7 @@ export const prose = [
   '[&_code:not(pre_*,.mono-prose-code-block)]:rounded-mono-xs [&_code:not(pre_*,.mono-prose-code-block)]:bg-mono-selected',
   '[&_code:not(pre_*,.mono-prose-code-block)]:px-(--mono-prose-inline-code-padding-inline) [&_code:not(pre_*,.mono-prose-code-block)]:py-(--mono-prose-inline-code-padding-block)',
   '[&_code:not(pre_*,.mono-prose-code-block)]:font-mono-code [&_code:not(pre_*,.mono-prose-code-block)]:text-(length:--mono-prose-inline-code-size)',
+  '[&_code:not(pre_*,.mono-prose-code-block)]:tracking-(--mono-letter-spacing-code)',
   // The line has the height of the text. If not, the font of the code makes it 1 px higher.
   '[&_code:not(pre_*,.mono-prose-code-block)]:leading-none [&_code:not(pre_*,.mono-prose-code-block)]:[box-decoration-break:clone]',
   // prose/bold and the other text formats.
