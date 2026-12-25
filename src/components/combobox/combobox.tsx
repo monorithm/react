@@ -4,8 +4,11 @@
 // At a width of less than 768 px, the field opens a full-screen search (combobox.popup.tsx).
 import { Combobox as Base } from '@base-ui/react/combobox'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
+import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron, IconClose, IconSearch } from '@monorithm/react/icons'
+import { type ComboboxKeyEvent, dataOf, holdEnter, useFieldFocus, useOpenList } from './combobox.control'
 import { ComboboxFrame, type ComboboxFieldProps } from './combobox.field'
 import { ComboboxOptions } from './combobox.options'
 import { axesOf, type ComboboxContainer, ComboboxPopup, ComboboxSearchBar, NO_AXES, useComboboxContainer } from './combobox.popup'
@@ -38,10 +41,16 @@ export interface ComboboxSourceProps {
 }
 
 export interface ComboboxProps extends ComboboxFieldProps, ComboboxSourceProps {
-  /** The value of the selected option, or null for no selection. */
+  /**
+   * The value of the selected option, or null for no selection. Give its option in `options` or in `suggestions`, also with
+   * `search`: the field shows the name of the option. A value with no option stays, and the field shows the value.
+   */
   value?: string | null
+  /** The first value. A reset of the form brings it back (combobox/reset). */
   defaultValue?: string | null
-  /** Called at the change of the value, with the option. The moment select comes first (combobox/moment). */
+  /** The autofill value, for example "country" or "address-level1". */
+  autoComplete?: string
+  /** Called at the change of the value, with the option. The moment select comes first (combobox/moment). A reset has no moment. */
   onValueChange?: (value: string | null, option: ComboboxOption | null) => void
 }
 
@@ -50,30 +59,49 @@ export const optionLabel = (option: ComboboxOption) => option?.label ?? ''
 export const optionValue = (option: ComboboxOption) => option?.value ?? ''
 
 export function Combobox(props: ComboboxProps) {
-  const { options, suggestions, value: valueProp, defaultValue = null, onValueChange, disabled, placeholder, onOpenChange } = props
+  const { options, suggestions, onValueChange, disabled, placeholder, onOpenChange } = props
+  const required = props.required || undefined
   const messages = { ...comboboxMessages, ...props.messages }
   const emit = useMoment('combobox')
   const labelId = useId()
   const container = useComboboxContainer(props.container)
   const screen = container === 'screen'
   const box = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
+  // The control is the input of the box, or the button that opens the full-screen search. The search has its own input.
+  const control = useRef<HTMLElement>(null)
+  const setControl = useControlRef(control, props.ref)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const focus = useFieldFocus({ ...props, control })
   const [axes, setAxes] = useState(NO_AXES)
+  const [open, toggle] = useOpenList(disabled, (next) => {
+    if (next) setAxes(axesOf(box.current, control.current))
+    emit(next ? 'open' : 'close')
+    onOpenChange?.(next)
+  })
   // The text that the user typed since the list opened. At rest it is empty, and the list shows all the options.
   const [query, setQuery] = useState('')
   const content = useComboboxContent({ ...props, query, open })
 
-  // The selected option. The field keeps the last one: the results of a search can be without it.
-  const [inner, setInner] = useState<string | null>(defaultValue)
-  const value = valueProp !== undefined ? valueProp : inner
+  /** The option of a value. combobox/value: a value with no option stays, and the field shows the value. */
+  const optionOf = (key: string | null, first: readonly ComboboxOption[] = []): ComboboxOption | null => {
+    if (key === null) return null
+    const known = [...first, ...(options ?? []), ...(suggestions ?? []).flatMap((group) => group.options)].find((option) => option.value === key)
+    return known ?? (key === '' ? null : { value: key, label: key })
+  }
+  const [value, setValue] = useFieldValue<string | null>(focus.root, {
+    value: props.value,
+    defaultValue: props.defaultValue,
+    empty: null,
+    onChange: (next) => onValueChange?.(next, optionOf(next, content.options)),
+    form: props.form,
+    onReset: () => {
+      setText(rest)
+      setQuery('')
+    },
+  })
+  // The field keeps the last option that the user selected: the results of a search can be without it.
   const [picked, setPicked] = useState<ComboboxOption | null>(null)
-  const selected = useMemo(() => {
-    if (value === null) return null
-    if (picked?.value === value) return picked
-    return [...(options ?? []), ...(suggestions ?? []).flatMap((group) => group.options)].find((option) => option.value === value) ?? null
-  }, [value, picked, options, suggestions])
+  const selected = useMemo(() => (picked && picked.value === value ? picked : optionOf(value)), [value, picked, options, suggestions])
 
   // combobox/value: at rest, the input shows the name of the selected option. The full-screen search starts empty.
   const rest = screen ? '' : (selected?.label ?? '')
@@ -85,47 +113,32 @@ export function Combobox(props: ComboboxProps) {
   const change = (next: ComboboxOption | null) => {
     if ((next?.value ?? null) === value) return
     setPicked(next)
-    setInner(next?.value ?? null)
     emit('select')
-    onValueChange?.(next?.value ?? null, next)
+    setValue(next?.value ?? null)
   }
   const clear = () => {
     setText('')
     setQuery('')
     change(null)
-    ;(screen ? triggerRef : inputRef).current?.focus()
-  }
-  /** combobox/list-error: Enter in the input also tries again. */
-  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Enter' || !open || !content.failed) return
-    ;(event as unknown as { preventBaseUIHandler: () => void }).preventBaseUIHandler()
-    event.preventDefault()
-    content.retry()
+    control.current?.focus()
   }
 
-  const toggle = (next: boolean) => {
-    if (next === open) return
-    if (next) setAxes(axesOf(box.current))
-    setOpen(next)
-    emit(next ? 'open' : 'close')
-    onOpenChange?.(next)
-  }
   /** combobox/screen: a key that types opens the full-screen search with that character. It never selects an option. */
-  const onTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement> & { preventBaseUIHandler: () => void }) => {
+  const onTriggerKeyDown = (event: ComboboxKeyEvent<HTMLButtonElement>) => {
     if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey) return
     event.preventBaseUIHandler()
     event.preventDefault()
-    if (open) return
+    if (open || disabled) return
     setText(event.key)
     setQuery(event.key)
     toggle(true)
   }
 
   const list = (
-    <ComboboxOptions content={content} query={query} messages={messages} labelledBy={labelId} screen={screen} inputRef={inputRef} />
+    <ComboboxOptions content={content} query={query} messages={messages} labelledBy={labelId} screen={screen} inputRef={screen ? searchRef : control} />
   )
   return (
-    <ComboboxFrame {...props} mono="combobox" labelId={labelId} help={selected?.path ?? props.help}>
+    <ComboboxFrame {...props} mono="combobox" labelId={labelId} focus={focus} help={selected?.path ?? props.help}>
       <Base.Root<ComboboxOption, false, ComboboxOption>
         // The two containers have different parts: a new root for each one.
         key={container}
@@ -136,10 +149,11 @@ export function Combobox(props: ComboboxProps) {
         isItemEqualToValue={sameOption}
         itemToStringLabel={optionLabel}
         itemToStringValue={optionValue}
-        name={props.name}
+        name={focus.held ? undefined : props.name}
+        autoComplete={props.autoComplete}
         form={props.form}
-        required={props.required}
-        disabled={disabled}
+        disabled={focus.off}
+        readOnly={focus.held}
         modal={screen}
         autoHighlight
         loopFocus={false}
@@ -155,18 +169,45 @@ export function Combobox(props: ComboboxProps) {
           if (details.reason === 'input-change') setQuery(next)
           else if (details.reason === 'escape-key') setQuery('')
         }}
-        onValueChange={change}
+        onValueChange={(next, details) => {
+          // combobox/autofill: an autofill of the browser also cannot select a locked option.
+          if (next?.locked === undefined) change(next)
+          else details.cancel()
+        }}
       >
-        <Base.InputGroup ref={box} data-part="box" aria-labelledby={labelId} className={comboboxBox}>
+        <Base.InputGroup ref={box} data-part="box" data-disabled={disabled ? '' : undefined} aria-labelledby={labelId} className={comboboxBox}>
           <span aria-hidden="true" data-part="search-icon" className={comboboxSearchIcon}>
             <IconSearch />
           </span>
           {screen ? (
-            <Base.Trigger ref={triggerRef} data-part="trigger" onKeyDown={onTriggerKeyDown} className={comboboxTrigger}>
+            <Base.Trigger
+              {...dataOf(props)}
+              ref={setControl}
+              data-part="trigger"
+              aria-disabled={focus.held || undefined}
+              aria-describedby={props['aria-describedby']}
+              aria-required={required}
+              onKeyDown={onTriggerKeyDown}
+              className={comboboxTrigger}
+            >
               {selected?.label ?? placeholder ?? '\u00a0'}
             </Base.Trigger>
           ) : (
-            <Base.Input ref={inputRef} data-part="input" placeholder={placeholder} onKeyDown={onKeyDown} className={comboboxInput} />
+            <Base.Input
+              {...dataOf(props)}
+              ref={setControl}
+              data-part="input"
+              aria-disabled={focus.held || undefined}
+              aria-describedby={props['aria-describedby']}
+              aria-required={required}
+              placeholder={placeholder}
+              onKeyDown={(event) => holdEnter(event, open, content)}
+              // combobox/value: the name comes back also when the app keeps the value after a press on the clear button.
+              onBlur={() => {
+                if (!open) setText(rest)
+              }}
+              className={comboboxInput}
+            />
           )}
           {!disabled && (screen ? selected !== null : text !== '') ? (
             <button
@@ -188,18 +229,18 @@ export function Combobox(props: ComboboxProps) {
               <IconChevron />
             </span>
           ) : (
-            <Base.Trigger data-part="open" aria-label={messages.open} aria-labelledby={undefined} className={comboboxButton}>
+            <Base.Trigger data-part="open" disabled={disabled} aria-label={messages.open} aria-labelledby={undefined} className={comboboxButton}>
               <IconChevron />
             </Base.Trigger>
           )}
         </Base.InputGroup>
-        <ComboboxPopup axes={axes} container={container} labelledBy={screen ? labelId : undefined} inputRef={screen ? inputRef : undefined}>
+        <ComboboxPopup focus={focus} axes={axes} container={container} labelledBy={screen ? labelId : undefined} inputRef={screen ? searchRef : undefined}>
           {screen ? (
             <ComboboxSearchBar
-              inputRef={inputRef}
+              inputRef={searchRef}
               labelledBy={labelId}
               placeholder={placeholder}
-              onKeyDown={onKeyDown}
+              onKeyDown={(event) => holdEnter(event, open, content)}
               close={messages.close}
               onClose={() => toggle(false)}
             />

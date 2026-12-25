@@ -48,7 +48,8 @@ export interface ComboboxOptionsProps {
   mark?: ReactNode
   /** The selected option has no check at the end side: the mark shows the state. */
   noCheck?: boolean
-  inputRef: RefObject<HTMLInputElement | null>
+  /** The input of the list. It gets the focus again after a press on the button that tries again. */
+  inputRef: RefObject<HTMLElement | null>
 }
 
 export function ComboboxOptions(props: ComboboxOptionsProps) {
@@ -133,6 +134,15 @@ export function ComboboxOptions(props: ComboboxOptionsProps) {
 }
 
 function Item({ option, query, mark, noCheck }: { option: ComboboxOption; query: string; mark?: ReactNode; noCheck?: boolean }) {
+  const name = matchParts(option.label, query).map((part, index) =>
+    part.hit ? (
+      <b key={index} data-part="match" className={comboboxHit}>
+        {part.text}
+      </b>
+    ) : (
+      part.text
+    ),
+  )
   return (
     <Base.Item
       value={option}
@@ -143,16 +153,9 @@ function Item({ option, query, mark, noCheck }: { option: ComboboxOption; query:
     >
       {mark}
       <div className={comboboxOptionText}>
-        <div data-part="name" lang={option.lang} dir={option.lang === undefined ? undefined : 'auto'} className={comboboxName}>
-          {matchParts(option.label, query).map((part, index) =>
-            part.hit ? (
-              <b key={index} data-part="match" className={comboboxHit}>
-                {part.text}
-              </b>
-            ) : (
-              part.text
-            ),
-          )}
+        {/* The language is on the block: it selects the line height of the script (text/scripts). The bdi keeps the direction. */}
+        <div data-part="name" lang={option.lang} className={comboboxName}>
+          {option.lang === undefined ? name : <bdi>{name}</bdi>}
         </div>
         {option.path ? (
           <div data-part="path" className={comboboxPath}>

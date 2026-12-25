@@ -2,11 +2,14 @@
 // width of less than 768 px. The portal gets the axes of the field.
 import { Combobox as Base } from '@base-ui/react/combobox'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { type CSSProperties, type ReactNode, type RefObject, useSyncExternalStore } from 'react'
+import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useRef } from 'react'
+import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { IconBack, IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
-import { tokens } from '@monorithm/react/tokens/values'
+import { type OverlayLayer, overlayLayer } from '@monorithm/react/lib/overlay-layer'
+import { type ComboboxKeyEvent, type FieldFocus, FieldList } from './combobox.control'
 import {
+  comboboxBackdrop,
   comboboxBox,
   comboboxButton,
   comboboxInput,
@@ -23,23 +26,9 @@ import {
 /** The container of the list. */
 export type ComboboxContainer = 'popover' | 'screen'
 
-/** The media of the full-screen search: a width of less than 768 px (combobox/screen). */
-export const SCREEN_MEDIA = `(width < ${tokens['breakpoint.tablet'].value.value}px)`
-
-const media = (): MediaQueryList | undefined =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(SCREEN_MEDIA) : undefined
-function subscribe(onChange: () => void): () => void {
-  const query = media()
-  query?.addEventListener('change', onChange)
-  return () => query?.removeEventListener('change', onChange)
-}
-/** The container for the width of the window. The server and the first render of the client give the popover. */
+/** The container for the width of the window (combobox/screen). The server and the hydration give the popover. */
 export function useComboboxContainer(container?: ComboboxContainer): ComboboxContainer {
-  const narrow = useSyncExternalStore(
-    subscribe,
-    () => media()?.matches === true,
-    () => false,
-  )
+  const narrow = useMediaQuery(media.belowTablet)
   return container ?? (narrow ? 'screen' : 'popover')
 }
 
@@ -48,17 +37,56 @@ export interface ComboboxAxes {
   theme?: string
   density?: string
   motion?: string
+  lang?: string
   dir: 'ltr' | 'rtl'
+  /** The layer of the list: above the page, or above the dialog or the sheet that has the field. */
+  layer: OverlayLayer
+  /** The id of the control. A dialog that a selection opens gives the focus back to the control. */
+  trigger?: string
+  /** The clip path of the page around the box of the field (backdropOf). */
+  around?: string
 }
 
-export const NO_AXES: ComboboxAxes = { dir: 'ltr' }
+export const NO_AXES: ComboboxAxes = { dir: 'ltr', layer: overlayLayer(null) }
 
-/** Read the axes at the press that opens the list. Thus the first frame has them, and reduced motion has no move. */
-export function axesOf(element: HTMLElement | null): ComboboxAxes {
+/**
+ * Read the axes at the press that opens the list. Thus the first frame has them, and reduced motion has no move. The control
+ * is the element of the field that takes the focus.
+ */
+export function axesOf(element: HTMLElement | null, control: HTMLElement | null = element): ComboboxAxes {
   if (!element) return NO_AXES
   const axis = (name: string) => element.closest(`[${name}]`)?.getAttribute(name) ?? undefined
-  return { theme: axis('data-theme'), density: axis('data-density'), motion: axis('data-motion'), dir: axis('dir') === 'rtl' ? 'rtl' : 'ltr' }
+  return {
+    theme: axis('data-theme'),
+    density: axis('data-density'),
+    motion: axis('data-motion'),
+    lang: axis('lang'),
+    dir: axis('dir') === 'rtl' ? 'rtl' : 'ltr',
+    layer: overlayLayer(element),
+    trigger: control?.id || undefined,
+    around: aroundOf(element.getBoundingClientRect()),
+  }
 }
+
+const aroundOf = ({ left, top, right, bottom }: DOMRect) => {
+  const points = [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]].map(([x, y]) => `${x}px ${y}px`)
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${points.join(', ')})`
+}
+
+/**
+ * The properties of the area below a list that opens from a sheet or a dialog (combobox/layer). The user does not see it. A
+ * press on it closes only the list: without it, the press also closes the sheet. The box of the field is not in the area,
+ * and the focus stays in the field.
+ */
+export const backdropOf = (axes: ComboboxAxes) =>
+  axes.layer === NO_AXES.layer
+    ? null
+    : {
+        'data-part': 'backdrop',
+        className: cx(comboboxBackdrop, axes.layer),
+        style: { clipPath: axes.around },
+        onMouseDown: (event: MouseEvent) => event.preventDefault(),
+      }
 
 const FULL: CSSProperties = { position: 'fixed', inset: 0, transform: 'none', width: '100%', height: '100dvh' }
 
@@ -76,37 +104,56 @@ export interface ComboboxPopupProps {
   inputRef?: RefObject<HTMLInputElement | null>
   /** The element that gets the focus when the container closes. With no value, or with null, the trigger gets it. */
   finalFocus?: () => HTMLElement | null
+  /** The focus of the field: the list is a part of the field (combobox/field-focus). */
+  focus: FieldFocus
+  /** The container is not a child of the root of the field: it gives its focus events to the field. */
+  outside?: boolean
   children: ReactNode
 }
 
+/** The user moved the focus to a different control of the page: the container does not take it back. */
+const isElsewhere = (popup: HTMLElement | null): boolean => {
+  const now = popup?.ownerDocument.activeElement
+  return now != null && now !== popup?.ownerDocument.body && !popup?.contains(now)
+}
+
 export function ComboboxPopup(props: ComboboxPopupProps) {
-  const { axes, container, labelledBy, label, width = comboboxPopupWidth, mono, inputRef, finalFocus, children } = props
+  const { axes, container, labelledBy, label, width = comboboxPopupWidth, mono, inputRef, finalFocus, focus, outside, children } = props
   const screen = container === 'screen'
+  const popup = useRef<HTMLDivElement>(null)
+  const backdrop = screen ? null : backdropOf(axes)
   return (
     <DirectionProvider direction={axes.dir}>
       <Base.Portal>
+        {backdrop && <Base.Backdrop {...backdrop} />}
         <Base.Positioner
           data-mono="combobox"
           data-theme={axes.theme}
           // combobox/screen: the full-screen search is for a phone, thus it has the touch density.
           data-density={screen ? 'touch' : axes.density}
           data-motion={axes.motion}
+          lang={axes.lang}
           dir={axes.dir}
           // combobox/list: below the box, or above it if there is more space there. The classes give the gap of 4 px.
           side="bottom"
           align="start"
           style={screen ? FULL : undefined}
-          className={screen ? comboboxScreenPositioner : comboboxPositioner}
+          className={screen ? comboboxScreenPositioner : cx(axes.layer, comboboxPositioner)}
         >
           <Base.Popup
+            ref={popup}
             data-mono={mono}
             data-part={screen ? 'screen' : 'list'}
+            data-trigger={axes.trigger}
             aria-label={label}
             aria-labelledby={labelledBy}
             initialFocus={inputRef}
-            finalFocus={finalFocus ? () => finalFocus() ?? true : undefined}
+            finalFocus={finalFocus ? () => !isElsewhere(popup.current) && (finalFocus() ?? true) : undefined}
+            onFocus={outside ? focus.onFocus : undefined}
+            onBlur={outside ? focus.onBlur : undefined}
             className={screen ? comboboxScreen : cx(comboboxPopup, width)}
           >
+            <FieldList focus={focus} />
             {children}
           </Base.Popup>
         </Base.Positioner>
@@ -121,7 +168,7 @@ export interface ComboboxSearchBarProps {
   labelledBy?: string
   label?: string
   placeholder?: string
-  onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void
+  onKeyDown?: (event: ComboboxKeyEvent) => void
   /** With a name, the bar has a button at the start side that closes the search. */
   close?: string
   onClose?: () => void
