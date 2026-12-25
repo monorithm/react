@@ -4,8 +4,8 @@ import { fold, words } from '../combobox/combobox.match'
 import { allCountries, callingCode, isCountry, mainCountry, toLatin } from './phone-field.number'
 
 /** The countries as options, with the names and the sequence of the locale (phone-field/list). */
-export function countryOptions(countries: readonly string[] | undefined, locale?: string): readonly ComboboxOption[] {
-  const names = new Intl.DisplayNames(locale === undefined ? undefined : [locale], { type: 'region' })
+export function countryOptions(countries: readonly string[] | undefined, locale?: Intl.LocalesArgument): readonly ComboboxOption[] {
+  const names = new Intl.DisplayNames(locale, { type: 'region' })
   const sequence = new Intl.Collator(locale)
   return (countries?.filter(isCountry) ?? allCountries())
     .map((region) => ({ value: region, label: names.of(region) ?? region, detail: `+${callingCode(region)}` }))

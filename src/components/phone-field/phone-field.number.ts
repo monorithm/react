@@ -39,10 +39,10 @@ export const mainCountry = (code: string): string | undefined => {
   return isCountry(region) ? region : undefined
 }
 
-/** The region of a locale: "DE" for "de". */
-export function localeCountry(locale?: string): string {
-  const tag = locale ?? new Intl.DateTimeFormat().resolvedOptions().locale
-  const region = new Intl.Locale(tag).maximize().region
+/** The region of a locale, or of the first locale of a list: "DE" for "de". */
+export function localeCountry(locale?: Intl.LocalesArgument): string {
+  const [first = new Intl.DateTimeFormat().resolvedOptions().locale] = [locale].flat()
+  const region = new Intl.Locale(first).maximize().region
   return isCountry(region) ? region : 'US'
 }
 
@@ -99,7 +99,7 @@ export function digitCounts(country: string): { min: number; max: number } {
  * The text of an E.164 number for a reader: the national format in the country of the locale, and the international format
  * in the other countries. A text that is not a phone number comes back with no change.
  */
-export function formatPhone(value: string, locale?: string): string {
+export function formatPhone(value: string, locale?: Intl.LocalesArgument): string {
   const number = parsePhone(value)
   if (!number) return value
   return number.country === localeCountry(locale) ? number.formatNational() : number.formatInternational()
