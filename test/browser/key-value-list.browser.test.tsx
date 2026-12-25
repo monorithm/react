@@ -12,7 +12,7 @@ let page: Page
 const html = renderToStaticMarkup(
   <KeyValueList
     items={[
-      { label: 'Customer', value: 'Ama Mensah' },
+      { label: 'Customer', value: 'Alex Kim' },
       { label: 'Address', value: 'A long address with many words that do not fit on one line of the list' },
       { label: 'Reference', value: 'x'.repeat(80) },
       { label: 'Note' },
