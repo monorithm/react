@@ -6,6 +6,7 @@ import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconFullscreen } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { ImageFrame } from '../image-frame/image-frame'
 import { edgeRing, MediaButton, mediaPill } from '../image-frame/image-frame.on-media'
 import { frameRatios, type ImageFrameRatio } from '../image-frame/image-frame.variants'
@@ -65,7 +66,7 @@ export function Gallery({
   ...data
 }: GalleryProps) {
   const emit = useMoment('gallery')
-  const messages = { ...ENGLISH, ...own }
+  const messages = withMessages(ENGLISH, own)
   const [inner, setInner] = useState(defaultIndex)
   const count = photos.length
   const index = Math.min(Math.max(given ?? inner, 0), Math.max(count - 1, 0))
