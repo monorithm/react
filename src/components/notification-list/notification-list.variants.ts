@@ -4,11 +4,17 @@
 import { FOCUS } from '@monorithm/react/lib/row'
 import type { NotificationListTone } from './notification-list.types'
 
-/** The count, at the top end corner of the bell (notification-list/count-look). The button is its positioned box. */
-export const bellCount = [
-  'absolute bottom-1/2 inset-s-[calc(50%_+_var(--mono-notification-list-count-offset))]',
-  'shadow-[0_0_0_var(--mono-notification-list-count-ring)_var(--mono-color-role-bg)]',
+/**
+ * The place of the count, at the top end corner of the bell (notification-list/count-look). The button is its positioned box.
+ * The empty box before the count is as wide as the first half of the bell. It becomes smaller for a wide count: thus the count
+ * does not go more than --mono-notification-list-count-overhang out of the bell, and it does not make the page wider.
+ */
+export const bellCountPlace = [
+  'pointer-events-none absolute bottom-1/2 inset-s-0 -inset-e-(--mono-notification-list-count-overhang) flex',
+  "before:shrink before:content-['']",
+  'before:basis-[calc((100%-var(--mono-notification-list-count-overhang))/2+var(--mono-notification-list-count-offset))]',
 ].join(' ')
+export const bellCount = 'shrink-0 shadow-[0_0_0_var(--mono-notification-list-count-ring)_var(--mono-color-role-bg)]'
 
 export const bellNumber = 'before:content-[attr(data-count)]'
 
@@ -24,7 +30,7 @@ export const content = 'flex min-h-0 flex-auto flex-col'
 /** The full screen of a small window (notification-list/phone). It only fades (notification-list/motion-reduced). */
 export const screenRoot = [
   'fixed inset-0 z-(--mono-layer-dialog) flex h-dvh flex-col bg-mono-bg text-start text-mono-body text-mono-fg outline-none',
-  'pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]',
+  'pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)]',
   // notification-list/motion: in for 150 ms with ease-out, out for 100 ms with ease-in.
   '[transition-property:opacity] [transition-duration:var(--mono-duration-fast)] [transition-timing-function:var(--mono-easing-out)]',
   'data-[ending-style]:[transition-duration:var(--mono-duration-press)] data-[ending-style]:[transition-timing-function:var(--mono-easing-in)]',
@@ -38,7 +44,11 @@ export const header = [
   'ps-(--mono-notification-list-header-padding-start) pe-(--mono-notification-list-header-padding-end)',
 ].join(' ')
 export const title = 'm-0 min-w-0 flex-auto text-mono-title-3 font-mono-strong text-mono-fg-strong wrap-anywhere'
-export const actions = 'ms-auto inline-flex items-center gap-(--mono-notification-list-header-gap)'
+/** The action becomes narrower than its text, and the text goes to more lines: the close button stays in the window (notification-list/phone). */
+export const actions = [
+  'ms-auto inline-flex max-w-full min-w-0 items-center gap-(--mono-notification-list-header-gap)',
+  '[&>[data-mono=button]]:min-w-0 [&>[data-mono=button]]:shrink',
+].join(' ')
 export const filterRow = 'flex shrink-0 px-(--mono-notification-list-filter-padding-inline) pb-(--mono-notification-list-filter-padding-bottom)'
 
 /** The area that scrolls, with a line above it (notification-list/scroll). */
@@ -97,7 +107,7 @@ export const itemText = 'text-mono-small text-mono-fg-2'
 /** The state of the row sets the color of the time (notification-list/hover). */
 export const itemTime = 'text-mono-caption text-[color:var(--nt-time-down,var(--nt-time-over,var(--mono-color-role-fg-muted)))] tabular-nums'
 /** A read notification keeps the space of the dot (notification-list/look). */
-export const dot = 'mt-(--mono-notification-list-dot-top) size-(--mono-notification-list-dot-size) shrink-0 rounded-mono-full bg-mono-accent'
+export const dot = 'mt-(--mono-notification-list-dot-top) size-(--mono-notification-list-dot-size) shrink-0 rounded-mono-full bg-mono-accent forced-colors:bg-[LinkText]'
 
 export const footer = 'shrink-0 border-t-(length:--mono-notification-list-line-width) border-solid border-mono-line-subtle p-(--mono-notification-list-footer-padding)'
 export const seeAll = [

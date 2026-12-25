@@ -4,6 +4,7 @@
 import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { IconBell, IconSuccess } from '@monorithm/react/icons'
+import { opensElsewhere } from '@monorithm/react/lib/opens-elsewhere'
 import { countText } from '../badge/badge.count'
 import { Button } from '../button/button'
 import { EmptyState } from '../empty-state/empty-state'
@@ -37,10 +38,14 @@ interface ContentProps extends Pick<NotificationListContentProps, 'onItemOpen' |
   onLeave?: () => void
 }
 
-/** A press that opens a different tab or window. The user stays on this page. */
-const opensNewTab = (event: MouseEvent<HTMLElement>) => event.currentTarget.tagName === 'A' && (event.metaKey || event.ctrlKey || event.shiftKey)
-
 const NONE: ReadonlySet<string> = new Set()
+
+/**
+ * notification-list/direction: in a text of a right-to-left script, the number and its plus sign go from left to right, as in
+ * the bell. The label of a segment is a text, thus the two signs of Unicode do it.
+ */
+const withCount = (label: string, count: string) =>
+  count && /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(label) ? label.replace(count, `\u2066${count}\u2069`) : label
 
 /**
  * notification-list/focus-stays: the notification with the focus can go away. The focus then goes to the same
@@ -77,7 +82,7 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
   const open = (item: NotificationListItem, event: MouseEvent<HTMLElement>) => {
     setOpened((before) => new Set([...before, item.id]))
     onItemOpen(item, event)
-    if (!opensNewTab(event)) onLeave?.()
+    if (!opensElsewhere(event)) onLeave?.()
   }
   const changeFilter = (next: string) => {
     setFilter(next as NotificationListFilter)
@@ -90,6 +95,7 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
   }
 
   const shown = groups && shownGroups(groups, filter, opened)
+  const count = unread > 0 ? countText(unread, COUNT_MAX, locale) : ''
   return (
     <div ref={area} data-part="content" className={look.content}>
       <div data-part="header" className={look.header}>
@@ -117,7 +123,7 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
           label={messages.filter}
           segments={[
             { value: 'all', label: messages.all },
-            { value: 'unread', label: messages.unreadFilter(unread > 0 ? countText(unread, COUNT_MAX, locale) : '') },
+            { value: 'unread', label: withCount(messages.unreadFilter(count), count) },
           ]}
           value={filter}
           onValueChange={changeFilter}
@@ -129,7 +135,10 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
         {!shown ? (
           <Skeleton label={messages.loading} loading shapes={<Shapes />} />
         ) : shown.length === 0 ? (
-          filter === 'unread' ? (
+          filter === 'unread' && unread > 0 ? (
+            // The app has only a part of the list, and the unread notifications are in the other part.
+            <EmptyState icon={<IconBell />} title={messages.partTitle} text={messages.partText} headingLevel={level} />
+          ) : filter === 'unread' ? (
             <EmptyState icon={<IconSuccess />} title={messages.readTitle} text={messages.readText} headingLevel={level} />
           ) : (
             <EmptyState icon={<IconBell />} title={messages.noneTitle} text={messages.noneText} headingLevel={level} />
@@ -160,7 +169,7 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
             render={seeAll.render}
             onClick={(event) => {
               seeAll.onClick?.(event)
-              if (!opensNewTab(event)) onLeave?.()
+              if (!opensElsewhere(event)) onLeave?.()
             }}
             className={look.seeAll}
           >

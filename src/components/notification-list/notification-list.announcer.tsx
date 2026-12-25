@@ -9,8 +9,14 @@ import type { NotificationListGroup, NotificationListItem } from './notification
  */
 const told = new Set<string>()
 
-/** A region that the page hides does not speak, for example a bell for a different width. It leaves the arrival to the others. */
-const speaks = (region: Element | null) => region?.checkVisibility?.() ?? true
+/**
+ * A region that the page hides does not speak, for example a bell for a different width. While a full screen is open, only its
+ * region speaks: a screen reader can ignore a region that is out of a modal dialog. The others leave the arrival to it.
+ */
+function speaks(region: Element | null): boolean {
+  const screen = region?.ownerDocument.querySelector('[data-mono="notification-list"][data-part="screen"][data-open]')
+  return (region?.checkVisibility?.() ?? true) && (!screen || screen.contains(region))
+}
 
 /** What the live region knows: the ids, and the time of the newest notification. */
 interface Known {
@@ -29,20 +35,19 @@ export function findArrivals(items: readonly NotificationListItem[], known: Know
   // notification-list/arrival: the first list of the page tells nothing.
   if (!known) return { arrivals: [], known: next }
   const last = items.findLastIndex((item) => known.ids.has(item.id))
-  // notification-list/arrival-older: the app got more of the list. It adds these notifications at the end, and they are
-  // older than the newest one.
-  const isOlder = (item: NotificationListItem, index: number) => index > last && timeOf(item) < known.newest
+  // notification-list/arrival-older: the app got more of the list. It adds these notifications at the end, and they are not
+  // newer than the newest one. A machine value can have only a day, or no date.
+  const isOlder = (item: NotificationListItem, index: number) =>
+    index > last && (timeOf(item) <= known.newest || (last >= 0 && Number.isNaN(timeOf(item))))
   return { arrivals: items.filter((item, index) => item.unread && !known.ids.has(item.id) && !isOlder(item, index)), known: next }
 }
 
 export interface NotificationAnnouncerProps {
   groups: readonly NotificationListGroup[] | undefined
   text: (items: readonly NotificationListItem[]) => string
-  /** A different live region speaks, for example the one in the open dialog. */
-  silent?: boolean
 }
 
-export function NotificationAnnouncer({ groups, text, silent = false }: NotificationAnnouncerProps) {
+export function NotificationAnnouncer({ groups, text }: NotificationAnnouncerProps) {
   const emit = useMoment('notification-list')
   const region = useRef<HTMLSpanElement>(null)
   const known = useRef<Known>(undefined)
@@ -52,7 +57,7 @@ export function NotificationAnnouncer({ groups, text, silent = false }: Notifica
     const found = findArrivals(list.flatMap((group) => group.items), known.current)
     known.current = found.known
     const arrivals = found.arrivals.filter((item) => !told.has(item.id))
-    if (arrivals.length === 0 || silent || !speaks(region.current)) return
+    if (arrivals.length === 0 || !speaks(region.current)) return
     for (const item of arrivals) told.add(item.id)
     // notification-list/moment-notify: one time for the notifications that arrive together.
     emit('notify')
