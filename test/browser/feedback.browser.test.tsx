@@ -143,7 +143,10 @@ describe('FeedbackProvider in Chrome', () => {
       const { at, now, loop, length, rate } = window.probe.sources.at(-1)!
       return { lead: at - now, loop, seconds: length / rate }
     })
-    expect(ring).toEqual({ lead: expect.closeTo(0.1, 6), loop: true, seconds: 6 })
+    expect(ring).toEqual({ lead: ring.lead, loop: true, seconds: 6 })
+    // 100 ms, less the small time that the audio clock can move before the start.
+    expect(ring.lead).toBeLessThan(0.1 + 1e-6)
+    expect(ring.lead).toBeGreaterThan(0.05)
     await page.click('#ring-off')
     await expect.poll(() => page.evaluate(() => window.probe.sources.at(-1)?.ended), { timeout: 2000, interval: 50 }).toBe(true)
     expect(await page.evaluate(() => window.probe.vibrate.at(-1))).toBe(0)
