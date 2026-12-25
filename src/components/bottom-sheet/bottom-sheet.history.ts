@@ -7,6 +7,8 @@ import { useEffect, useRef } from 'react'
 const KEY = 'monoBottomSheet'
 /** The longest wait for the popstate of a history.back(), in ms. */
 const SETTLE = 500
+/** The wait before a sheet that closed removes its entry, in ms. */
+const LEAVE = 50
 
 const entryOf = (state: unknown): unknown => (state && typeof state === 'object' ? (state as Record<string, unknown>)[KEY] : undefined)
 
@@ -27,30 +29,46 @@ const listeners = new Set<() => void>()
 const waiting: (() => void)[] = []
 let backInProgress = false
 let installed = false
-/** The scroll mode of the app, while the entry below a sheet does not bring back its position. */
-let appMode: ScrollRestoration | undefined
+/**
+ * The key of the scroll mode of the app, in the state of the entry below a sheet, while that entry has the mode manual. Each
+ * entry keeps its own mode, also after a reload and after a visit to a different page.
+ */
+const MODE = 'monoScrollMode'
+const stateOf = (): Record<string, unknown> => {
+  const state: unknown = window.history.state
+  return state && typeof state === 'object' ? (state as Record<string, unknown>) : {}
+}
 
 /**
  * Adds the entry of a sheet. The page next to a side sheet can scroll, thus the entry below must not bring back the
  * position that the page had when the sheet opened. The mode is a property of one entry: the new entry has the mode of the
  * app, and it brings back the position after a visit to a different page.
  */
-function push(entry: unknown): void {
+function push(token: string): void {
   const { history } = window
-  appMode ??= history.scrollRestoration
+  const { [MODE]: kept, ...state } = stateOf()
+  const mode = (kept ?? history.scrollRestoration) as ScrollRestoration
+  history.replaceState({ ...state, [MODE]: mode }, '')
   history.scrollRestoration = 'manual'
-  history.pushState(entry, '')
-  history.scrollRestoration = appMode
+  history.pushState({ ...state, [KEY]: token }, '')
+  history.scrollRestoration = mode
 }
 
-/** The page is at an entry below a sheet. The browser reads the mode after the popstate, thus the change comes later. */
-function giveModeBack(): void {
-  setTimeout(() => {
-    if (!appMode) return
-    window.history.scrollRestoration = appMode
-    if (entryOf(window.history.state) === undefined) appMode = undefined
-  })
+/**
+ * Gives the mode back to the current entry. `marked` is the mode of the entry of the last popstate: when the app added a page
+ * before this call, the new entry has a copy of the mode manual.
+ */
+function giveModeBack(marked?: unknown): void {
+  const { history } = window
+  const { [MODE]: mode, ...state } = stateOf()
+  if (mode) {
+    history.scrollRestoration = mode as ScrollRestoration
+    history.replaceState(Object.keys(state).length ? state : null, '')
+  } else if (marked && entryOf(state) === undefined) history.scrollRestoration = marked as ScrollRestoration
 }
+
+/** The page can go away before a timer, for example at the end of a test in jsdom. */
+const later = (run: () => void, wait = 0): void => void setTimeout(() => typeof window !== 'undefined' && run(), wait)
 
 function settle(): void {
   backInProgress = false
@@ -66,13 +84,24 @@ function install(): void {
   if (installed) return
   installed = true
   window.addEventListener('popstate', () => {
-    giveModeBack()
     const own = backInProgress
-    if (!own) for (const listener of [...listeners]) listener()
-    // A sheet that closes below a newer entry cannot remove its entry: a second sheet is open, or the user went to a
-    // different page from the sheet. The next Back to that entry goes past it.
-    if (isOld()) goBack()
-    else if (own) settle()
+    const marked = stateOf()[MODE]
+    // The browser reads the mode after the popstate, thus the change comes later. The app can go to a different page in the
+    // listeners, thus the mode comes first.
+    later(() => {
+      giveModeBack(marked)
+      if (!own) for (const listener of [...listeners]) listener()
+      // A sheet that closes below a newer entry cannot remove its entry: a second sheet is open, or the user went to a
+      // different page from the sheet. The next Back to that entry goes past it.
+      if (isOld()) goBack()
+      else if (own) settle()
+    })
+  })
+  // One time for each document: after a reload, or after a Back from a different document, the page can be at an entry of
+  // the document before. The mode of that entry comes back, and the page goes past the entry of a sheet that is not open.
+  later(() => {
+    giveModeBack()
+    if (isOld() && !backInProgress) goBack()
   })
 }
 
@@ -80,9 +109,9 @@ function install(): void {
 export function useBackEntry(active: boolean, token: string, onBack: () => void): void {
   const back = useRef(onBack)
   back.current = onBack
+  useEffect(install, [])
   useEffect(() => {
     if (!active || typeof window === 'undefined') return
-    install()
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const onPop = () => {
@@ -99,7 +128,7 @@ export function useBackEntry(active: boolean, token: string, onBack: () => void)
       // A sheet that opens in the render that closes a different sheet takes its entry.
       if (isOld()) window.history.replaceState(entry, '')
       // A second run of the effect (React strict mode) keeps the entry of the first run.
-      else if (entryOf(state) !== token) push(entry)
+      else if (entryOf(state) !== token) push(token)
       listeners.add(onPop)
     }
     const begin = () => {
@@ -114,10 +143,11 @@ export function useBackEntry(active: boolean, token: string, onBack: () => void)
       clearTimeout(timer)
       listeners.delete(onPop)
       open.delete(token)
-      // After the effect of a new run, the entry stays. Else the sheet closed in a different way: remove the entry.
-      queueMicrotask(() => {
+      // After the effect of a new run, the entry stays. Else the sheet closed in a different way: remove the entry. The short
+      // wait lets the app add its next page first: a push between the back and its popstate brings the user back to this page.
+      later(() => {
         if (!open.has(token) && entryOf(window.history.state) === token) goBack()
-      })
+      }, LEAVE)
     }
   }, [active, token])
 }

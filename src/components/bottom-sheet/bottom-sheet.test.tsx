@@ -159,7 +159,7 @@ describe('BottomSheet', () => {
       'bottom-sheet/motion', 'bottom-sheet/scrim', 'bottom-sheet/handoff', 'bottom-sheet/scroll-at-full',
       'bottom-sheet/handoff-top', 'bottom-sheet/handoff-scrolled', 'bottom-sheet/content-fling', 'bottom-sheet/carousel',
       'bottom-sheet/wheel', 'bottom-sheet/input-focus', 'bottom-sheet/footer', 'bottom-sheet/keyboard-order',
-      'bottom-sheet/width', 'bottom-sheet/density', 'bottom-sheet/direction', 'bottom-sheet/motion-reduced',
+      'bottom-sheet/width', 'bottom-sheet/density', 'bottom-sheet/direction', 'bottom-sheet/axes', 'bottom-sheet/motion-reduced',
       'bottom-sheet/release-reduced', 'bottom-sheet/moment-drag-start', 'bottom-sheet/moment-threshold', 'bottom-sheet/moment-snap',
       'bottom-sheet/moment-snap-other', 'bottom-sheet/moment-open-close', 'bottom-sheet/no-direct-feedback',
       'bottom-sheet/disabled', 'bottom-sheet/forced-colors', 'bottom-sheet/surfaces', 'bottom-sheet/phone', 'bottom-sheet/tablet', 'bottom-sheet/desktop',
@@ -549,6 +549,19 @@ describe('BottomSheet', () => {
     )
     const portal = dialog().parentElement as HTMLElement
     expect([portal.dataset.density, portal.dataset.theme, portal.getAttribute('dir'), portal.dataset.motion]).toEqual(['touch', 'light', 'rtl', 'reduced'])
+  })
+
+  it('bottom-sheet/axes: the open sheet follows the axes of its place, for example a theme switch in the sheet', async () => {
+    const page = (theme: string, density: string, dir: string) => (
+      <div data-theme={theme} data-density={density} dir={dir}>
+        <Comments defaultOpen />
+      </div>
+    )
+    const { rerender } = render(page('light', 'pointer', 'ltr'))
+    const portal = dialog().parentElement as HTMLElement
+    expect([portal.dataset.theme, portal.dataset.density, portal.dir]).toEqual(['light', 'pointer', 'ltr'])
+    rerender(page('dark', 'touch', 'rtl'))
+    await waitFor(() => expect([portal.dataset.theme, portal.dataset.density, portal.dir]).toEqual(['dark', 'touch', 'rtl']))
   })
 
   it('bottom-sheet/direction: the title comes first in the DOM, thus at the start side; the drag does not mirror', () => {

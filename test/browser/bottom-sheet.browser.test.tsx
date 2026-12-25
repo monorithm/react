@@ -354,7 +354,8 @@ describe('Bottom sheet in Chrome: the live page', () => {
       cdp.send('Input.dispatchMouseEvent', { type, x, y: y - Math.min(i, 8) * 12, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, timestamp: start + i * 0.008 })
     await send('mousePressed', 0)
     for (let i = 1; i <= 8; i++) await send('mouseMoved', i)
-    const release = await page.evaluate(() => performance.now())
+    // The time of the release comes from the page: the way of the event to a slow computer does not count.
+    await page.evaluate(() => addEventListener('pointerup', () => (document.body.dataset.released = String(performance.now())), { once: true, capture: true }))
     await send('mouseReleased', 9)
     // During the spring, the sheet is between the release position and Full.
     await page.waitForTimeout(60)
@@ -366,7 +367,9 @@ describe('Bottom sheet in Chrome: the live page', () => {
     const list = await moments()
     expect(list.map((m) => m.moment)).toEqual(['open', 'drag-start', 'snap'])
     // The contact of a move of this length with the fling velocity is less than the settle time.
-    expect((list[2]?.t ?? 0) - release).toBeLessThan(372 + 50)
+    const released = Number(await page.evaluate(() => document.body.dataset.released))
+    expect((list[2]?.t ?? 0) - released).toBeGreaterThan(0)
+    expect((list[2]?.t ?? 0) - released).toBeLessThan(372 + 50)
   })
 
   it('bottom-sheet/rubber-band: past Full, the sheet moves one third of the pointer distance, then goes back to Full', async () => {
@@ -540,18 +543,22 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
       expect((at?.y ?? 0) + (at?.height ?? 0)).toBeLessThanOrEqual((await part('footer')).top)
       return sheet.getAttribute('data-snap')
     }
+    // The first row that is not above the footer. The test finds it before the focus moves the sheet and its rows.
     const footer = (await part('footer')).top
+    const bottomOf = async (n: number) => {
+      const at = await phone.getByRole('button', { name: `Row ${n}`, exact: true }).boundingBox()
+      return (at?.y ?? 0) + (at?.height ?? 0)
+    }
+    let row = 1
+    while (row < 40 && (await bottomOf(row)) <= footer) row += 1
+    expect(row).toBeGreaterThan(2)
     // The close button, then the rows.
     await phone.keyboard.press('Tab')
-    let row = 0
-    for (; row < 40; ) {
+    for (let n = 1; n < row; n++) {
       await phone.keyboard.press('Tab')
-      row += 1
-      const bottom = (await phone.getByRole('button', { name: `Row ${row}`, exact: true }).boundingBox()) ?? { y: 0, height: 0 }
-      if (bottom.y + bottom.height > footer) break
-      expect(await sheet.getAttribute('data-snap')).toBe('half')
+      expect(await sheet.getAttribute('data-snap'), `Row ${n}`).toBe('half')
     }
-    expect(row).toBeGreaterThan(2)
+    await phone.keyboard.press('Tab')
     expect(await inView(`Row ${row}`)).toBe('full')
     // The last row is out of view also at Full: the content scrolls to it.
     await phone.getByRole('button', { name: 'Send' }).focus()
@@ -644,6 +651,102 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     await page.evaluate(() => (scrollTo(0, 900), history.pushState({}, ''), scrollTo(0, 0)))
     await page.goBack()
     await expect.poll(at).toEqual([900, 'auto', Number(entries) + 1])
+  })
+
+  /** A page with a side sheet, and an app with more pages: each one is an entry of the history with its own scroll position. */
+  async function sideApp() {
+    const page = await client.open({ width: 1024, height: 600 })
+    await page.evaluate(() => (document.body.style.minHeight = '3000px'))
+    return {
+      page,
+      at: () => page.evaluate(() => [scrollY, history.scrollRestoration, (history.state as { page?: string } | null)?.page ?? 'list']),
+      openSide: async () => {
+        await page.getByRole('button', { name: 'Side', exact: true }).click()
+        await page.getByRole('dialog').waitFor()
+      },
+      /** The app goes to a different page from the position y. */
+      visit: (y: number) => page.evaluate((top) => (scrollTo(0, top), history.pushState({ page: 'next' }, ''), scrollTo(0, 0)), y),
+    }
+  }
+
+  it('bottom-sheet/web-back: after a visit to a page from an open sheet, the browser still brings back each position', async () => {
+    const { page, at, openSide, visit } = await sideApp()
+    await openSide()
+    // A link in the sheet to a part of the address (#next): the browser adds the entry and sends a popstate. The sheet closes
+    // with the page of the list.
+    await page.evaluate(() => (scrollTo(0, 30), (location.hash = 'next')))
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    // One Back goes past the entry of the sheet.
+    await page.goBack()
+    await expect.poll(at).toEqual([30, 'auto', 'list'])
+    for (const y of [800, 700]) {
+      await visit(y)
+      await page.goBack()
+      await expect.poll(at).toEqual([y, 'auto', 'list'])
+    }
+  })
+
+  it('bottom-sheet/web-back: a page that the app opens immediately after the close stays, and Back gives the position', async () => {
+    for (const way of ['timer', 'microtask'] as const) {
+      const { page, at, openSide } = await sideApp()
+      await openSide()
+      await page.evaluate((when) => {
+        scrollTo(0, 40)
+        const next = () => (history.pushState({ page: 'next' }, ''), scrollTo(0, 0))
+        document.querySelector<HTMLElement>('[role="dialog"] [data-mono="icon-button"]')!.click()
+        if (when === 'timer') setTimeout(next)
+        else queueMicrotask(next)
+      }, way)
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await page.waitForTimeout(300)
+      expect([way, ...(await at())]).toEqual([way, 0, 'auto', 'next'])
+      await page.goBack()
+      await expect.poll(at, { message: way }).toEqual([40, 'auto', 'list'])
+    }
+  })
+
+  it('bottom-sheet/web-back: each page keeps its own scroll mode', async () => {
+    const { page, at, openSide, visit } = await sideApp()
+    await openSide()
+    await visit(30)
+    await page.keyboard.press('Escape')
+    // This page brings back its position itself.
+    await page.evaluate(() => (history.scrollRestoration = 'manual'))
+    await page.evaluate(() => (history.pushState({ page: 'third' }, ''), (history.scrollRestoration = 'auto')))
+    await page.goBack()
+    await page.waitForTimeout(100)
+    expect((await at()).slice(1)).toEqual(['manual', 'next'])
+  })
+
+  it('bottom-sheet/web-back: after a reload with an open sheet, one Back goes to the page before, and the mode is auto', async () => {
+    const { page: first } = await sideApp()
+    // The page comes from an address, because a page with no address cannot load again. The script runs after the body.
+    const script = await first.evaluate(() => {
+      // The app is the largest script. It must not run in the head, where the body is not there.
+      const app = [...document.scripts].reduce((a, b) => (b.text.length > a.text.length ? b : a))
+      app.remove()
+      return app.text
+    })
+    const html = await first.content()
+    await first.close()
+    const page = await client.browser.newPage({ viewport: { width: 1024, height: 600 } })
+    await page.route('http://sheet.test/**', (route) => route.fulfill({ contentType: 'text/html', body: html }))
+    await page.goto('http://sheet.test/')
+    await page.addScriptTag({ content: script })
+    const at = () => page.evaluate(() => [scrollY, history.scrollRestoration, (history.state as { page?: string } | null)?.page ?? 'start'])
+    await page.evaluate(() => history.pushState({ page: 'list' }, ''))
+    await page.getByRole('button', { name: 'Side', exact: true }).click()
+    await page.getByRole('dialog').waitFor()
+    await page.reload()
+    await page.addScriptTag({ content: script })
+    // The page is at its own entry again, not at the entry of the sheet that is not open now.
+    await expect.poll(() => page.evaluate(() => JSON.stringify(history.state))).toBe('{"page":"list"}')
+    await page.evaluate(() => (scrollTo(0, 900), history.pushState({ page: 'next' }, ''), scrollTo(0, 0)))
+    await page.goBack()
+    await expect.poll(at).toEqual([900, 'auto', 'list'])
+    await page.goBack()
+    await expect.poll(async () => (await at())[2]).toBe('start')
   })
 
   it('bottom-sheet/carousel: a vertical pan of the content stays with the sheet; a horizontal pan and a zoom stay with the browser', async () => {

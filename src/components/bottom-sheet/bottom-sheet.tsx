@@ -36,6 +36,7 @@ import { giveRef } from '@monorithm/react/lib/give-ref'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { IconClose } from '@monorithm/react/icons'
 
 export type { BottomSheetSnap } from './bottom-sheet.snap'
@@ -419,20 +420,6 @@ function useSheet(o: SheetOptions) {
   }
 }
 
-interface Axes {
-  'data-theme'?: string
-  'data-density'?: string
-  'data-motion'?: string
-  lang?: string
-  dir?: string
-}
-
-/** The axes of the place of the sheet, for the portal: the portal is not inside the elements of that place. */
-function axesOf(el: Element | null): Axes {
-  const axis = (name: string) => el?.closest(`[${name}]`)?.getAttribute(name) ?? undefined
-  return { 'data-theme': axis('data-theme'), 'data-density': axis('data-density'), 'data-motion': axis('data-motion'), lang: axis('lang'), dir: axis('dir') }
-}
-
 /** The number of modal sheets on the page, for the token of the history entry. */
 let entries = 0
 
@@ -485,10 +472,8 @@ function ModalSheet({
   }, [open, emit])
 
   const anchor = useRef<HTMLSpanElement>(null)
-  const [axes, setAxes] = useState<Axes>({})
-  useLayoutEffect(() => {
-    if (open) setAxes(axesOf(anchor.current))
-  }, [open])
+  // bottom-sheet/axes: the portal is not in the place of the sheet, thus it copies the axes of that place.
+  const axes = useOverlayAxes(open, () => anchor.current)
 
   const side = useSide(ownLayout)
   const layout = side ? 'side' : 'bottom'
@@ -523,7 +508,14 @@ function ModalSheet({
     <Dialog.Root open={open} onOpenChange={(next) => setOpen(next)} modal={!side} disablePointerDismissal={side}>
       {trigger ? <Dialog.Trigger ref={triggerRef} render={trigger} /> : null}
       <span ref={anchor} hidden />
-      <Dialog.Portal container={portalContainer ?? undefined} {...axes}>
+      <Dialog.Portal
+        container={portalContainer ?? undefined}
+        data-theme={axes.theme}
+        data-density={axes.density}
+        data-motion={axes.motion}
+        lang={axes.lang}
+        dir={axes.dir}
+      >
         {side ? null : <Dialog.Backdrop ref={sheet.scrimRef} data-part="scrim" className={sheetScrim} />}
         <Dialog.Popup
           {...native}
