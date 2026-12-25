@@ -66,6 +66,14 @@ npmScopes:
 <body class="bg-mono-bg font-mono-text text-mono-body text-mono-fg antialiased">
 ```
 
+   The text follows the text size that the user sets in the browser, because its sizes are in `rem`. Do not set a font size on the `html` element.
+
+   For a phone, add this element to the `head`. The page then goes to the edges of the screen, and the keyboard makes it smaller. Thus the button at the bottom of a sheet stays above the keyboard:
+
+```html
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+```
+
 6. Use a component. Put one `FeedbackProvider` at the root of the app: it plays the haptics and the sounds of the moments. The haptics are on, and the sound is off until you set `sound` to `alerts` or `all`. An app that has its own feedback uses `MomentProvider` in its place:
 
 ```tsx
@@ -80,6 +88,22 @@ import { Button, FeedbackProvider, Switch } from '@monorithm/react'
 The build has one file for each module. A module that uses a hook or a handler starts with `'use client'`, thus a server component of React can import the package. The helpers with no state, for example `formatMinor` and `dataTableView`, and the icons also run on the server.
 
 The axes of the language: `data-theme` (`dark`, `light`) and `data-density` (`pointer`, `touch`) on an element apply to the elements in it. With no attribute, the system setting applies. `data-motion="reduced"` stops the motion, as the reduced-motion setting of the system does.
+
+Two options of the system need no attribute. With the option for more contrast, the text and the lines get stronger colors. With a contrast theme of Windows, the components use the colors of that theme.
+
+The utility `mono-grid` gives a page the columns of the language: 4 on a phone, 8 from 768 px, and 12 from 1024 px. Give each part its columns with Tailwind, for example `col-span-4 mono-desktop:col-span-3`.
+
+From a window width of 768 px, a `BottomSheet` is next to the content and does not cover it. `AppShell` and the toasts leave its space free. In a page with no `AppShell`, put `pe-[var(--bottom-sheet-side,0px)]` on the element that contains the content.
+
+A photo can move from a card to the page that the card opens. Give the two images the same `transitionName`, then start a view transition. A router with view transitions can also start it:
+
+```tsx
+<ImageFrame alt={name} ratio="square" src={small} transitionName={id} />     // on the card
+<ImageFrame alt={name} src={large} thumbnail={small} transitionName={id} />  // on the page
+
+if (document.startViewTransition) document.startViewTransition(() => flushSync(() => setOpen(id)))
+else setOpen(id)
+```
 
 ## How the package gets the language
 
