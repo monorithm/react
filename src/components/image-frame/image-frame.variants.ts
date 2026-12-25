@@ -1,5 +1,6 @@
 // The look of the Image frame (contract: ir/contracts/image-frame.json). The tokens and the geometry of the contract
 // (--mono-image-frame-*, components.css) give each value.
+import { CONTROL_EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 export type ImageFrameRatio = 'square' | 'portrait' | 'story' | 'wide'
@@ -29,6 +30,12 @@ export const frame = [
   // image-frame/retry: after a press with the keyboard, the frame shows the focus ring until the image loads.
   FOCUS,
 ].join(' ')
+
+/** image-frame/forced-colors: the browser removes the fill and the ring. An edge then shows a frame with a message and no image. */
+export const frameEmpty = CONTROL_EDGE
+
+/** image-frame/shared-element: a shared photo below data-motion=reduced does not move (image-frame.shared.tsx). */
+export const frameShared = '[[data-motion=reduced]_&]:[--shared-still:mono-shared-still]'
 
 /** image-frame/fill: the image fills the frame, keeps its proportions, and has no mirror in right-to-left. */
 const fill = 'absolute inset-0 block size-full object-cover'

@@ -15,11 +15,17 @@ import { buttonBase } from '../button/button.variants'
 const RING =
   '[--mono-color-role-ring:var(--media-button-ring,var(--mono-color-media-fg))] focus-visible:shadow-[0_0_0_var(--mono-focus-ring-offset)_var(--media-button-gap,var(--mono-color-media-shade))]'
 
+/**
+ * With forced colors, the parts on a picture keep their colors: the theme of the system does not change a picture, and it
+ * removes the scrim and the ring.
+ */
+const ON_PICTURE = 'forced-colors:forced-color-adjust-none'
+
 const looks = {
   /** A dark circle below the icon, thus the icon is visible on each picture. */
-  round: '[--btn-fill:var(--mono-color-media-scrim)] [--btn-fill-hover:var(--mono-color-media-shade)] rounded-mono-full',
+  round: `[--btn-fill:var(--mono-color-media-scrim)] [--btn-fill-hover:var(--mono-color-media-shade)] rounded-mono-full ${ON_PICTURE}`,
   /** A control in a bar that has its own shade. */
-  flat: '[--btn-fill-hover:var(--mono-color-media-hover)] [--btn-fill-pressed:var(--mono-color-media-selected)] rounded-mono-md aria-pressed:[--btn-fill:var(--mono-color-media-selected)]',
+  flat: `[--btn-fill-hover:var(--mono-color-media-hover)] [--btn-fill-pressed:var(--mono-color-media-selected)] rounded-mono-md aria-pressed:[--btn-fill:var(--mono-color-media-selected)] ${ON_PICTURE}`,
   /**
    * An icon with no fill at rest. The parent gives the scrim. When the control is next to the picture and not on it, the
    * parent gives the colors of the page: --media-button-color, -hover, -pressed, -ring, and -gap. A control that is not
@@ -82,8 +88,9 @@ export const edgeRing = [
   'pointer-events-none absolute inset-0 rounded-[inherit] [display:var(--edge-ring,none)]',
   'shadow-[inset_0_0_0_calc(var(--mono-focus-ring-width)+2*var(--mono-focus-ring-offset))_var(--mono-color-media-shade)]',
   'outline-solid outline-(length:--mono-focus-ring-width) outline-mono-media-fg -outline-offset-[calc(var(--mono-focus-ring-width)+var(--mono-focus-ring-offset))]',
+  ON_PICTURE,
 ].join(' ')
 
 /** A label on a picture. The parent gives the sizes from its geometry: --media-pill-height and --media-pill-padding. */
 export const mediaPill =
-  'inline-flex h-(--media-pill-height) items-center whitespace-nowrap rounded-mono-full bg-mono-media-scrim px-(--media-pill-padding) font-mono-strong text-mono-micro text-mono-media-fg tabular-nums'
+  'inline-flex min-h-(--media-pill-height) items-center whitespace-nowrap rounded-mono-full bg-mono-media-scrim px-(--media-pill-padding) font-mono-strong text-mono-micro text-mono-media-fg tabular-nums'

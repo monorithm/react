@@ -2,11 +2,14 @@
 // the fade, and the small frame are in the browser test.
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { tokens } from '@monorithm/react/tokens/values'
 import { ImageFrame } from './image-frame'
+import { SHARED_RULES, sharedName } from './image-frame.shared'
 import { frameActionIcon, frameActionLabel, frameWide } from './image-frame.variants'
 
 const contract = loadContract('image-frame')
@@ -16,7 +19,7 @@ const part = (container: HTMLElement, name: string) => container.querySelector(`
 describe('ImageFrame', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
-      ['ratio', 'no-shift', 'fill', 'radius', 'loading', 'thumbnail', 'lazy', 'source', 'failed', 'retry', 'processing', 'name', 'motion', 'density', 'no-direct-feedback'].map(
+      ['ratio', 'no-shift', 'fill', 'radius', 'loading', 'thumbnail', 'lazy', 'source', 'failed', 'retry', 'processing', 'name', 'motion', 'shared-element', 'density', 'no-direct-feedback', 'forced-colors'].map(
         (c) => `image-frame/${c}`,
       ),
     )
@@ -61,6 +64,16 @@ describe('ImageFrame', () => {
     fireEvent.load(part(container, 'image') as HTMLElement)
     expect(frameOf(container).dataset.state).toBe('loaded')
     expect(part(container, 'shape')).toBeNull()
+  })
+
+  it('image-frame/loading: the shimmer of the shape stops after 5 s (measured in Chrome)', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" />)
+    const shape = part(container, 'shape') as HTMLElement
+    expect(contract.tokens['shape.shimmer.limit']).toBe('duration.shimmer-limit')
+    expect(tokens['duration.shimmer-limit'].value.value).toBe(5000)
+    expect(Number(shape.style.getPropertyValue('--progress-shimmer-count')) * tokens['duration.shimmer'].value.value).toBeCloseTo(5000)
+    // The region that loads the photos tells the status. A photo has no text for it.
+    expect(frameOf(container).textContent).toBe('')
   })
 
   it('image-frame/loading: an image that ended its load before the events also calls the app, one time', async () => {
@@ -241,6 +254,56 @@ describe('ImageFrame', () => {
     expect(image).toContain('motion-reduce:transition-none')
     expect(image).toContain('[[data-motion=reduced]_&]:transition-none')
     expect(part(container, 'thumbnail')?.className).toContain('motion-reduce:data-[covered]:delay-0')
+  })
+
+  it('image-frame/shared-element: the frame gives the name and the class to the browser, and with no name it gives nothing', () => {
+    const markup = (name?: string, radius?: 'none') => renderToStaticMarkup(<ImageFrame alt="Blue bag" src="bag.jpg" transitionName={name} radius={radius} />)
+    expect(markup('bag-1')).toContain('style="view-transition-name:mono-bag-1;view-transition-class:mono-shared mono-shared-lg var(--shared-still,)"')
+    expect(markup('bag-1', 'none')).toContain('view-transition-class:mono-shared mono-shared-none')
+    for (const name of [undefined, '']) expect(markup(name)).not.toMatch(/data-mono="image-frame"[^>]* style=|view-transition|mono-shared/)
+    // The browser makes the same name as the server.
+    const { container, rerender } = render(<ImageFrame alt="Blue bag" src="bag.jpg" transitionName="bag-1" />)
+    expect(frameOf(container).style.viewTransitionName).toBe('mono-bag-1')
+    rerender(<ImageFrame alt="Blue bag" src="bag.jpg" />)
+    expect(frameOf(container).style.viewTransitionName).toBe('')
+  })
+
+  it('image-frame/shared-element: CSS permits the name of each id, and two ids do not get the same name', () => {
+    const ids = ['42', '-1', 'none', 'auto', 'blue bag', 'bag/blue', 'bag_2f_blue', 'bag_blue', 'bag.blue', 'caf\u00e9', '\u{1f45c}']
+    const names = ids.map(sharedName)
+    for (const name of names) expect(name).toMatch(/^mono-[a-zA-Z0-9_-]+$/)
+    expect(new Set(names).size).toBe(ids.length)
+    expect(sharedName('42/blue bag')).toBe('mono-42_2f_blue_20_bag')
+  })
+
+  it('image-frame/shared-element: the rules use the tokens of the contract (measured in Chrome)', () => {
+    const { 'shared.duration': duration, 'shared.easing': easing, 'shared.reduced.fade': fade } = contract.tokens
+    expect([duration, easing, fade]).toEqual(['duration.page', 'easing.in-out', 'duration.fast'])
+    expect([tokens['duration.page'].value.value, tokens['duration.fast'].value.value]).toEqual([360, 150])
+    expect(SHARED_RULES).toContain('animation-duration:var(--mono-duration-page);animation-timing-function:var(--mono-easing-in-out)')
+    // The group has no animation with the option of the system, and with the attribute of the root element.
+    const still = '::view-transition-group(.mono-shared){animation-name:none}'
+    expect(SHARED_RULES).toContain(`@media (prefers-reduced-motion:reduce){${still}`)
+    expect(SHARED_RULES).toContain('::view-transition-group(.mono-shared-still){animation-name:none}')
+    // The corners have the radius of the frame.
+    for (const radius of ['lg', 'md']) expect(SHARED_RULES).toContain(`::view-transition-image-pair(.mono-shared-${radius}){border-radius:var(--mono-radius-${radius})}`)
+    // A browser with no classes for a group: no group has an animation.
+    const none = '::view-transition-group(*){animation-name:none}'
+    expect(SHARED_RULES).toContain(`@supports not selector(::view-transition-group(.mono-shared)){@media (prefers-reduced-motion:reduce){${none}}:root[data-motion=reduced]${none}}`)
+  })
+
+  it('image-frame/shared-element: the head has one copy of the rules, and it stays when the app removes the photos', () => {
+    const copies = () => document.head.querySelectorAll('style[data-href="mono-shared-photo"]')
+    const { unmount } = render(
+      <div>
+        <ImageFrame alt="Blue bag" src="1.jpg" transitionName="1" />
+        <ImageFrame alt="Red bag" src="2.jpg" transitionName="2" />
+      </div>,
+    )
+    expect(copies()).toHaveLength(1)
+    unmount()
+    expect(copies()).toHaveLength(1)
+    expect(copies()[0]?.textContent).toBe(SHARED_RULES)
   })
 
   it('image-frame/density: the text has the caption size, and the action has the small control size', () => {
