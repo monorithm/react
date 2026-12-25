@@ -149,11 +149,6 @@ export function DateRangePicker(props: DateRangePickerProps) {
   })
   const value = readRange(given)
 
-  const sheet = useComboboxContainer(props.container === 'sheet' ? 'screen' : props.container) === 'screen'
-  // date-range-picker/months: the width for two months.
-  const large = useMediaQuery(media.fromDesktop)
-  const months = large && !sheet ? 2 : 1
-
   const [axes, setAxes] = useState(NO_AXES)
   const [today, setToday] = useState('')
   const [view, setView] = useState('')
@@ -185,6 +180,10 @@ export function DateRangePicker(props: DateRangePickerProps) {
       if (!sheet) emit(next ? 'open' : 'close')
     },
   })
+  const sheet = useComboboxContainer(props.container === 'sheet' ? 'screen' : props.container, open) === 'screen'
+  // date-range-picker/months: the width for two months.
+  const large = useMediaQuery(media.fromDesktop)
+  const months = large && !sheet ? 2 : 1
 
   const presets = (props.presets ?? defaultPresets(messages, formats)).map((preset) => ({
     ...preset,
