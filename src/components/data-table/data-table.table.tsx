@@ -78,6 +78,7 @@ export function TableRows<Row>(props: TableProps<Row>) {
               ) : canSort(column) ? (
                 <button
                   type="button"
+                  tabIndex={0}
                   data-part="sort"
                   data-sorted={sort?.column === column.id ? sort.direction : undefined}
                   onClick={() => props.onSort(column.id)}

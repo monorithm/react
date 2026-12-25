@@ -445,7 +445,8 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         </div>
       )}
       {layout === 'list' && chips ? (
-        <div data-part="chips" className={chipRow}>
+        // data-table/keyboard: Firefox makes a box that scrolls a stop of the Tab key. Each chip is a stop.
+        <div data-part="chips" tabIndex={-1} className={chipRow}>
           {chips}
         </div>
       ) : null}
@@ -561,7 +562,7 @@ function Box({ box, label, layout, busy, maxHeight, children }: BoxProps) {
       aria-busy={busy}
       tabIndex={scrolls ? 0 : -1}
       data-part="viewport"
-      style={layout === 'table' ? ({ maxHeight: maxHeight ?? 'var(--mono-data-table-viewport-max-height)' } as CSSProperties) : undefined}
+      style={maxHeight ? ({ '--dt-max': maxHeight } as CSSProperties) : undefined}
       // data-table/header: a line at the end of the identifier shows that the other columns are under it.
       onScroll={(event) => event.currentTarget.toggleAttribute('data-scrolled', Math.abs(event.currentTarget.scrollLeft) > 0)}
       // data-table/focus: when a small part of a control is in view, the browser does not scroll to it. A press of a pointer on

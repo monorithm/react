@@ -2,6 +2,7 @@
 // user. The locale sets only the format. The currency stays the currency of the amount.
 import { dateValue } from './data-table.model'
 import type { DataTableAmount } from './data-table.types'
+import { minorDigits } from '@monorithm/react/lib/minor-unit'
 
 // To make a formatter is slow, and a table has many cells. Thus one formatter serves each pair of locale and options.
 const numbers = new Map<string, Intl.NumberFormat>()
@@ -29,8 +30,9 @@ export const formatNumber = (value: number, locale?: Intl.LocalesArgument, optio
 
 /** An amount with the decimals of its currency: 24000 of EUR is 240.00, and 240 of JPY is 240. */
 export function formatAmount({ minor, currency }: DataTableAmount, locale?: Intl.LocalesArgument): string {
-  const format = numberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
-  return format.format(minor / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2))
+  // The browser has 0 decimals for some currencies with a minor unit of 2, for example IDR and HUF. The amount would be 100 times too high.
+  const digits = minorDigits(currency)
+  return numberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(minor / 10 ** digits)
 }
 
 const DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }
