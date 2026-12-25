@@ -1,49 +1,60 @@
 // @vitest-environment node
-// The browser test of the Sidebar in a real Chrome: the sizes, the states, the focus ring, the scroll, the direction, and
-// the themes. Each test name starts with the id of a clause of ir/contracts/sidebar.json.
-import type { Browser, Page } from 'playwright-core'
-import { renderToStaticMarkup } from 'react-dom/server'
+// The browser test of the Sidebar in a real Chrome, with the component live: the sizes, the states, the focus ring, the
+// scroll, the direction, the themes, and the forced colors. Each test name starts with the id of a clause of
+// ir/contracts/sidebar.json.
+import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Client, openClient } from './bundle'
+import { box, style } from './harness'
+import { expectOwnScroll, forceColors, styles } from './navigation'
+
+const sample = `
 import { Sidebar } from '@monorithm/react/components/sidebar'
 import { IconBox } from '@monorithm/react/icons'
-import { box, openPage, style } from './harness'
 
-let browser: Browser
-let page: Page
 const icon = <IconBox />
-const html = renderToStaticMarkup(
-  <Sidebar
-    label="Main"
-    current="overview"
-    groups={[
-      {
-        label: 'Sell',
-        destinations: [
-          { value: 'overview', label: 'Overview', icon, href: '#a' },
-          { value: 'orders', label: 'Orders', icon, href: '#b', count: 12 },
-          { value: 'long', label: 'A destination with a very long name', icon, href: '#c', dot: 'New items' },
-          { value: 'off', label: 'Off', icon, disabled: true },
-        ],
-      },
-    ]}
-  />,
+const at = (label = 'Sell') => (
+  <>
+    <Sidebar
+      label="Main"
+      current="overview"
+      groups={[
+        {
+          label,
+          destinations: [
+            { value: 'overview', label: 'Overview', icon, href: '#a' },
+            { value: 'orders', label: 'Orders', icon, href: '#b', count: 12 },
+            { value: 'long', label: 'A destination with a very long name', icon, href: '#c', dot: 'New items' },
+            { value: 'off', label: 'Off', icon, disabled: true, disabledReason: 'Verify your account first' },
+          ],
+        },
+      ]}
+    />
+    <div className="content" style={{ flex: 1 }} />
+  </>
 )
-const at = (id: string, attrs: string, height = 400) => `<div id="${id}" ${attrs} style="display:flex;height:${height}px;width:600px">${html}<div class="content" style="flex:1"></div></div>`
-
+const cells = { pointer: at(), touch: at(), rtl: at(), light: at(), dark: at(), low: at(), long: at('Donaudampfschifffahrtsgesellschaftskapitaen Donaudampfschifffahrtsgesellschaft') }
+`
+const attrs = (more: string, height = 400) => `${more} style="display:flex;height:${height}px;width:600px"`
+let client: Client
+let page: Page
 beforeAll(async () => {
-  ;({ browser, page } = await openPage(
-    [
-      at('pointer', 'data-density="pointer"'),
-      at('touch', 'data-density="touch"'),
-      at('rtl', 'data-density="pointer" dir="rtl"'),
-      at('light', 'data-theme="light"'),
-      at('dark', 'data-theme="dark"'),
-      at('low', 'data-density="touch"', 150),
-    ].join(''),
-  ))
+  client = await openClient(
+    {
+      pointer: attrs('data-density="pointer"'),
+      touch: attrs('data-density="touch"'),
+      rtl: attrs('data-density="pointer" dir="rtl"'),
+      light: attrs('data-theme="light"'),
+      dark: attrs('data-theme="dark"'),
+      low: attrs('data-density="touch"', 150),
+      long: attrs('data-density="pointer"'),
+    },
+    sample,
+  )
+  page = await client.open()
 }, 60_000)
 afterAll(async () => {
-  await browser?.close()
+  await client?.browser.close()
 })
 
 const bar = (id: string) => `#${id} nav`
@@ -52,13 +63,17 @@ const inside = (id: string, n: number, name: string) => `${item(id, n)} [data-pa
 
 describe('Sidebar in Chrome', () => {
   // The first test: the first link of the page gets the focus.
-  it('sidebar/keyboard: the focus ring shows on the row, inside the edges of the sidebar', async () => {
-    await page.keyboard.press('Tab')
-    expect(await style(page, item('pointer', 1), 'outline-width')).toBe('2px')
-    expect(await style(page, item('pointer', 1), 'outline-color')).toBe('rgb(92, 163, 255)')
+  it('sidebar/keyboard: the focus ring shows on the row, inside the edges of the sidebar, also on a disabled destination', async () => {
     const [b, a] = [await box(page, bar('pointer')), await box(page, item('pointer', 1))]
     expect(a.x - b.x).toBeGreaterThanOrEqual(4)
     expect(b.x + b.width - 1 - (a.x + a.width)).toBeGreaterThanOrEqual(4)
+    for (const n of [1, 2, 3, 4]) {
+      await page.keyboard.press('Tab')
+      const row = item('pointer', n)
+      expect([n, ...(await styles(page, [row, 'outline-width'], [row, 'outline-color'], [row, 'opacity']))]).toEqual([n, '2px', 'rgb(92, 163, 255)', '1'])
+    }
+    // sidebar/disabled: the content has the disabled opacity, not the ring.
+    expect(await styles(page, [inside('pointer', 4, 'icon'), 'opacity'], [inside('pointer', 4, 'label'), 'opacity'])).toEqual(['0.4', '0.4'])
   })
 
   it('sidebar/bar: 240 px wide on the background fill, with a line of 1 px at the end side', async () => {
@@ -88,10 +103,13 @@ describe('Sidebar in Chrome', () => {
     expect((await box(page, inside('touch', 1, 'icon'))).width).toBe(20)
   })
 
-  it('sidebar/label-long: a long label wraps, and nothing is cut', async () => {
+  it('sidebar/label-long: a long label of a destination or of a group wraps, and nothing is cut', async () => {
     expect((await box(page, item('touch', 3))).height).toBeGreaterThanOrEqual(48)
     expect((await box(page, inside('touch', 3, 'label'))).height).toBeGreaterThan((await box(page, inside('touch', 1, 'label'))).height)
-    expect(await page.locator(bar('touch')).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    // The text of a group with one long word.
+    for (const id of ['touch', 'long']) expect(await page.locator(bar(id)).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    const group = await box(page, '#long [data-part="group-label"]')
+    expect([group.height > 30, await page.locator('#long [data-part="group-label"]').evaluate((el) => el.scrollWidth <= el.clientWidth)]).toEqual([true, true])
   })
 
   it('sidebar/current: the selected fill, the text color, and the strong weight in each theme', async () => {
@@ -119,9 +137,20 @@ describe('Sidebar in Chrome', () => {
     expect(await style(page, inside('dark', 3, 'dot'), 'background-color')).toBe('rgb(92, 163, 255)')
   })
 
-  it('sidebar/scroll: in a low window, the sidebar scrolls, and its scroll does not go to the page', async () => {
-    expect(await page.locator(bar('low')).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
-    expect([await style(page, bar('low'), 'overflow-y'), await style(page, bar('low'), 'overscroll-behavior-y')]).toEqual(['auto', 'contain'])
+  it('sidebar/scroll: a list higher than the window scrolls, and the page does not; a list that fits lets the page scroll', async () => {
+    await expectOwnScroll(client, bar('low'), bar('pointer'))
+  })
+
+  it('sidebar/forced-colors: system colors show the current destination, the dot, and the focus ring', async () => {
+    const own = await client.open()
+    const system = await forceColors(own)
+    await expect
+      .poll(() => styles(own, [item('dark', 1), 'background-color'], [inside('dark', 1, 'label'), 'color'], [inside('dark', 3, 'dot'), 'background-color']))
+      .toEqual([system.Highlight, system.HighlightText, system.LinkText])
+    expect(await style(own, item('dark', 2), 'background-color')).not.toBe(system.Highlight)
+    await own.locator(item('dark', 2)).focus()
+    await own.keyboard.press('Shift+Tab')
+    expect(await styles(own, [item('dark', 1), 'outline-style'], [item('dark', 1), 'outline-color'])).toEqual(['solid', system.CanvasText])
   })
 
   it('sidebar/direction: in right-to-left, the sidebar is at the right and the count is at the left', async () => {

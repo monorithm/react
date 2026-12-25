@@ -1,10 +1,11 @@
 // The tests of the Sidebar. Each name starts with the id of a clause of ir/contracts/sidebar.json.
 import fs from 'node:fs'
-import { render, screen, within } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { IconBox, IconChart, IconSettings, IconWallet } from '@monorithm/react/icons'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -46,6 +47,19 @@ describe('Sidebar', () => {
     expect(link('Overview').querySelector('[data-part="label"]')?.className).toContain('font-mono-strong')
   })
 
+  it('sidebar/reselect: a press on the current destination opens its link, or tells the app when it has onReselect', () => {
+    const { rerender } = render(<Bar />)
+    const press = () => {
+      const event = createEvent.click(link('Overview'))
+      fireEvent(link('Overview'), event)
+      return event.defaultPrevented
+    }
+    expect(press()).toBe(false)
+    const onReselect = vi.fn()
+    rerender(<Bar onReselect={onReselect} />)
+    expect([press(), onReselect.mock.calls.map((c) => c[0])]).toEqual([true, ['overview']])
+  })
+
   it('sidebar/icon: assistive technology does not read the icon', () => {
     const { container } = render(<Bar />)
     expect([...container.querySelectorAll('[data-part="icon"]')].every((el) => el.getAttribute('aria-hidden') === 'true')).toBe(true)
@@ -54,9 +68,40 @@ describe('Sidebar', () => {
   it('sidebar/count: the name has the label and the full count, or tells that new items wait', () => {
     const { rerender } = render(<Bar />)
     expect(link('Orders, 120 new').querySelector('[data-part="count"]')?.textContent).toBe('99+')
+    // An aria-label must have the text that shows, and "99+" is not in this name. Thus the name is a hidden text.
+    expect(screen.getAllByRole('link').filter((el) => el.hasAttribute('aria-label'))).toEqual([])
     expect(link('Settings, New items').querySelector('[data-part="dot"]')).toBeTruthy()
-    rerender(<Bar countLabel={(n) => `${n} nouveaux`} />)
-    expect(link('Orders, 120 nouveaux')).toBeTruthy()
+    rerender(<Bar countLabel={(n) => `${n} nouveaux`} maxCount={200} />)
+    expect(link('Orders, 120 nouveaux').querySelector('[data-part="count"]')?.textContent).toBe('120')
+    // The digits do not come from the locale of the computer. Thus a server and a browser give the same HTML.
+    rerender(<Bar locale="ar-EG" />)
+    expect(link('Orders, 120 new').querySelector('[data-part="count"]')?.textContent).toBe('\u0669\u0669+')
+  })
+
+  it('sidebar/groups: two groups can have the same label, and each destination shows one time after a change', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const at = (value: string, label = 'More'): SidebarGroup => ({ label, destinations: [{ value, label: value, icon: <IconBox />, href: `#${value}` }] })
+    const names = () => screen.getAllByRole('link').map((a) => a.textContent)
+    const { rerender } = render(<Bar groups={[at('A'), at('B', 'Sell'), at('C')]} />)
+    rerender(<Bar groups={[at('B', 'Sell'), at('C'), at('A')]} />)
+    expect(names()).toEqual(['B', 'C', 'A'])
+    rerender(<Bar groups={[at('A')]} />)
+    expect([names(), errors.mock.calls]).toEqual([['A'], []])
+    errors.mockRestore()
+  })
+
+  it('sidebar/scroll: the sidebar measures each group, also a group that comes later', () => {
+    const measured = new Set<Element>()
+    const Observer = class {
+      observe = (element: Element) => measured.add(element)
+      disconnect = () => measured.clear()
+    }
+    vi.stubGlobal('ResizeObserver', Observer)
+    const { rerender } = render(<Bar groups={groups.slice(0, 1)} />)
+    rerender(<Bar />)
+    const nav = screen.getByRole('navigation')
+    expect([nav, ...nav.children].filter((element) => !measured.has(element))).toEqual([])
+    vi.unstubAllGlobals()
   })
 
   it('sidebar/keyboard: Tab goes to each destination in sequence, and Enter opens it', async () => {
@@ -70,6 +115,21 @@ describe('Sidebar', () => {
     expect(sequence).toEqual(['Overview', 'Orders', 'Payouts', 'Settings'])
     await userEvent.keyboard('{Enter}')
     expect(onSelect.mock.calls[0]?.[0]).toBe('settings')
+  })
+
+  it('sidebar/focus-stays: a destination that becomes disabled keeps the focus, and one that goes away gives it to the current one', () => {
+    const router: SidebarProps['render'] = (props) => <a {...props} data-router="yes" />
+    const change = (d: Partial<SidebarGroup['destinations'][number]> | undefined): SidebarGroup[] =>
+      groups.map((group) => ({ ...group, destinations: group.destinations.flatMap((old) => (old.value !== 'orders' ? [old] : d ? [{ ...old, ...d } as typeof old] : [])) }))
+    const { rerender } = render(<Bar render={router} />)
+    link('Orders, 120 new').focus()
+    rerender(<Bar render={router} groups={change({ disabled: true })} />)
+    expect([document.activeElement, link('Orders, 120 new').dataset.router]).toEqual([link('Orders, 120 new'), undefined])
+    // The label of the group changes, for example to a different language.
+    rerender(<Bar render={router} groups={change({ disabled: true }).map((group) => ({ ...group, label: `${group.label}!` }))} />)
+    expect(document.activeElement).toBe(link('Orders, 120 new'))
+    rerender(<Bar render={router} groups={change(undefined)} />)
+    expect(document.activeElement).toBe(link('Overview'))
   })
 
   it('sidebar/disabled: a disabled destination opens no screen, keeps its focus stop, and tells the cause', async () => {
@@ -99,11 +159,10 @@ describe('Sidebar', () => {
     expect(events).toEqual([{ moment: 'select', variant: undefined, source: 'sidebar' }])
   })
 
-  it('sidebar/no-direct-feedback: a change starts no vibration', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('sidebar/no-direct-feedback: a change starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Bar />)
     await userEvent.click(link('Orders, 120 new'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 })
