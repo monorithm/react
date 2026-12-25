@@ -22,7 +22,7 @@ export const step = [
 /** steps/narrow: a step with no label that shows has only its mark. */
 export const narrowSteps: Record<StepCount, string> = {
   few: '@max-md:[--steps-body:var(--mono-steps-mark-size)]',
-  many: '@max-xl:[--steps-body:var(--mono-steps-mark-size)]',
+  many: '@max-[38rem]:[--steps-body:var(--mono-steps-mark-size)]',
 }
 export const line = [
   'h-(--mono-steps-line-width) min-w-(--mono-steps-line-min-length) flex-1',
@@ -31,7 +31,7 @@ export const line = [
 /** steps/line: the shorter lines of a narrow container. The class is on the list, thus the steps read the value too. */
 export const narrowLines: Record<StepCount, string> = {
   few: '@max-md:[--mono-steps-line-min-length:var(--mono-steps-line-min-length-narrow)]',
-  many: '@max-xl:[--mono-steps-line-min-length:var(--mono-steps-line-min-length-narrow)]',
+  many: '@max-[38rem]:[--mono-steps-line-min-length:var(--mono-steps-line-min-length-narrow)]',
 }
 export const lineColors = { done: 'bg-mono-accent forced-colors:bg-[Highlight]', rest: 'bg-mono-line forced-colors:bg-[CanvasText]' } as const
 
@@ -71,4 +71,4 @@ export const labels: Record<StepsState, string> = {
   upcoming: 'text-mono-fg-muted',
 }
 /** steps/narrow: in a narrow container, assistive technology reads the labels that do not show. */
-export const narrowLabels: Record<StepCount, string> = { few: '@max-md:sr-only', many: '@max-xl:sr-only' }
+export const narrowLabels: Record<StepCount, string> = { few: '@max-md:sr-only', many: '@max-[38rem]:sr-only' }

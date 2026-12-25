@@ -40,6 +40,7 @@ beforeAll(async () => {
       at('same-five', 'data-density="pointer"', 500, five),
       at('any-three', 'data-density="pointer"', 640, three),
       at('any-five', 'data-density="pointer"', 640, five),
+      at('any-five-touch', 'data-density="touch"', 640, five),
       at('any-words', 'data-density="pointer"', 640, words),
     ].join(''),
   ))
@@ -114,8 +115,8 @@ describe('Steps in Chrome', () => {
 
   it('steps/narrow: at each width, the steps stay in the container and no label covers a line or breaks a word', async () => {
     const wrong: string[] = []
-    for (const id of ['any-three', 'any-five', 'any-words']) {
-      for (const width of [280, 320, 400, 447, 448, 460, 500, 540, 564, 575, 576, 600, 640]) {
+    for (const id of ['any-three', 'any-five', 'any-five-touch', 'any-words']) {
+      for (const width of [280, 320, 400, 447, 448, 460, 500, 540, 564, 575, 576, 590, 600, 607, 608, 640]) {
         const seen = await page.locator(`#${id}`).evaluate((el, w) => {
           ;(el as HTMLElement).style.width = `${w}px`
           const steps = [...el.querySelectorAll('[data-part="step"]')]
@@ -125,6 +126,8 @@ describe('Steps in Chrome', () => {
             out: el.scrollWidth - el.clientWidth,
             // Each mark is in its step, and it does not cover the line of the next step.
             marks: steps.filter((step) => step.querySelector('[data-part="mark"]')!.getBoundingClientRect().right > step.getBoundingClientRect().right + 0.5).length,
+            // From 320 px, the short names of the five steps show in full.
+            cut: el.id.startsWith('any-five') && w >= 320 ? labels.filter((label) => label.scrollWidth > label.clientWidth).length : 0,
             // A label with one word has one line of text.
             broken: labels.filter((label) => !label.textContent!.includes(' ') && label.getBoundingClientRect().height > 20).length,
             covered: labels.filter((label) => {
@@ -136,7 +139,7 @@ describe('Steps in Chrome', () => {
             }).length,
           }
         }, width)
-        if (seen.out > 0 || seen.marks || seen.broken || seen.covered) wrong.push(`${id} ${width}: ${JSON.stringify(seen)}`)
+        if (seen.out > 0 || seen.marks || seen.cut || seen.broken || seen.covered) wrong.push(`${id} ${width}: ${JSON.stringify(seen)}`)
       }
     }
     expect(wrong).toEqual([])
