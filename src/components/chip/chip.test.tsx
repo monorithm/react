@@ -223,6 +223,8 @@ describe('Chip', () => {
     expect(chip.className).toContain('max-w-full')
     expect(chip.className).not.toMatch(/(^| )h-/)
     expect(chip.querySelector('[data-part="label"]')?.className).toBe('min-w-0 whitespace-normal text-start wrap-break-word')
+    // chip/direction: a label in a different direction starts at the start side of the chip, not of its own text.
+    expect(chip.querySelector('[data-part="label"]')?.innerHTML).toBe('<bdi>On sale</bdi>')
   })
 
   it('chip/shape: the full radius, the border, and the padding come from the geometry (measured in Chrome)', () => {
@@ -535,7 +537,8 @@ describe('Chip', () => {
     }
     for (const name of ['Clear filters', 'On sale']) {
       const { unmount } = render(<Bar />)
-      await userEvent.click(screen.getByRole('button', { name }))
+      screen.getByRole('button', { name }).focus()
+      await userEvent.keyboard('{Enter}')
       expect([screen.queryByRole('group'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'After' })])
       unmount()
     }

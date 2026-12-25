@@ -131,9 +131,9 @@ function FilterChip({ children, pressed, defaultPressed = false, onPressedChange
       {/* chip/on-sign: a filter chip that is on shows a check at the start side of the label. */}
       {on ? <IconCheck data-part="check" className={chipIcon} /> : null}
       {/* chip/direction: a label that starts with a number keeps its order, for example "30 cm". */}
-      <bdi data-part="label" className={chipLabel}>
-        {children}
-      </bdi>
+      <span data-part="label" className={chipLabel}>
+        <bdi>{children}</bdi>
+      </span>
     </ChipButton>
   )
 }
