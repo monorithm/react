@@ -256,6 +256,8 @@ export class SheetDrag {
     if (!h.enabled() || this.gesture || event.button !== 0 || !event.isPrimary) return
     if (h.points().length === 0) return
     this.suppress = false
+    // bottom-sheet/overlay: React also sends the events of an overlay that opened from the sheet. It is not in the sheet.
+    if (!event.currentTarget.contains(event.target as Node)) return
     if (source === 'content' && (event.target as Element).closest(TEXT_ENTRY)) return
     // bottom-sheet/catch: a touch during a motion stops the sheet where it is.
     const caught = this.frame !== 0 || this.transitionRuns()

@@ -47,7 +47,7 @@ describe('Bottom sheet snap rule', () => {
     expect(snapPoints('modal', { ...screen, natural: 0 })).toHaveLength(2)
   })
 
-  it('bottom-sheet/projection: P = x + v × 0.4995 s, and the snap point nearest to P wins', () => {
+  it('bottom-sheet/projection: P = x + v * 0.4995 s, and the snap point nearest to P wins', () => {
     expect(PROJECTION).toBe(499.5)
     expect(project(300, 0.2)).toBeCloseTo(399.9, 9)
     // Slow releases (not a fling): the nearest point to P.

@@ -54,7 +54,7 @@ function lineSlope(points: readonly Sample[], t0: number): number {
 
 /**
  * The velocity in px/ms at the time `now` (the release). The times are relative to the newest sample, thus the slope of
- * the curve at t = 0 is the coefficient b of x = a + b t + c t².
+ * the curve at t = 0 is the coefficient b of x = a + b t + c t^2.
  */
 export function velocityOf(samples: readonly Sample[], now?: number): number {
   const newest = samples.at(-1)

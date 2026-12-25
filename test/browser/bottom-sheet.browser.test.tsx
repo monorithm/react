@@ -346,13 +346,15 @@ describe('Bottom sheet in Chrome: the live page', () => {
     const x = header.x + 40
     const y = header.y + header.height / 2
     await page.mouse.move(x, y)
-    await page.mouse.down()
-    for (let i = 1; i <= 8; i++) {
-      await page.mouse.move(x, y - i * 12)
-      await page.waitForTimeout(8)
-    }
+    // Each event has its own time, 8 ms after the one before. Thus a slow computer does not change the velocity.
+    const cdp = await page.context().newCDPSession(page)
+    const start = Date.now() / 1000
+    const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', i: number) =>
+      cdp.send('Input.dispatchMouseEvent', { type, x, y: y - Math.min(i, 8) * 12, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, timestamp: start + i * 0.008 })
+    await send('mousePressed', 0)
+    for (let i = 1; i <= 8; i++) await send('mouseMoved', i)
     const release = await page.evaluate(() => performance.now())
-    await page.mouse.up()
+    await send('mouseReleased', 9)
     // During the spring, the sheet is between the release position and Full.
     await page.waitForTimeout(60)
     const mid = (await rect(SHEET)).y

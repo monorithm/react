@@ -23,7 +23,8 @@ export interface SheetSurfaceProps {
   close?: ReactNode
   children?: ReactNode
   footer?: ReactNode
-  handleLabel: string
+  resizeLabel: string
+  handleRef: Ref<HTMLButtonElement>
   contentRef: Ref<HTMLDivElement>
   innerRef: Ref<HTMLDivElement>
   onPointerDown: (event: PointerEvent<HTMLElement>, source: DragSource) => void
@@ -43,9 +44,10 @@ export function SheetSurface(props: SheetSurfaceProps) {
         <div data-part="handle-row" className={sheetHandleRow} onPointerDown={drag} onClickCapture={props.onClickCapture}>
           {/* bottom-sheet/handle-role: a button with the name "Resize the sheet", in the focus order of the sheet. */}
           <button
+            ref={props.handleRef}
             type="button"
             data-part="handle"
-            aria-label={props.handleLabel}
+            aria-label={props.resizeLabel}
             className={sheetHandle}
             onClick={props.onHandleClick}
             onKeyDown={props.onHandleKeyDown}

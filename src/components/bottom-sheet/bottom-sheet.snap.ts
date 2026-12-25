@@ -57,7 +57,7 @@ export function snapPoints(variant: 'modal' | 'persistent', m: SheetMeasure): Sn
   return points
 }
 
-/** bottom-sheet/projection: the projected point P = x + v × 0.4995 s. */
+/** bottom-sheet/projection: the projected point P = x + v * 0.4995 s. */
 export const project = (x: number, v: number): number => x + v * PROJECTION
 
 /** bottom-sheet/close-line: the close line below the lowest snap point. With Half at 300 px, it is at 225 px. */
