@@ -43,7 +43,7 @@ describe('Checkbox', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'checkbox/role', 'checkbox/use', 'checkbox/keyboard', 'checkbox/target', 'checkbox/focus', 'checkbox/on-sign',
-      'checkbox/mixed', 'checkbox/density', 'checkbox/direction', 'checkbox/motion', 'checkbox/moment',
+      'checkbox/mixed', 'checkbox/nested', 'checkbox/density', 'checkbox/direction', 'checkbox/motion', 'checkbox/moment',
       'checkbox/no-direct-feedback', 'checkbox/disabled', 'checkbox/form', 'checkbox/error', 'checkbox/necessary', 'checkbox/reset',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
@@ -170,6 +170,13 @@ describe('Checkbox', () => {
     render(<Checkbox label="Shoes" />)
     await userEvent.setup().click(screen.getByRole('checkbox'))
     feedback.expectNone()
+  })
+
+  it('checkbox/nested: an option of a parent checkbox starts at the label of the parent (measured in Chrome)', () => {
+    render(<Checkbox label="Orders" nested className="own" />)
+    const row = screen.getByRole('checkbox', { name: 'Orders' }).closest('[data-mono="checkbox"]') as HTMLElement
+    expect(row.className).toContain('ps-[calc(var(--mono-checkbox-box-size)+var(--mono-checkbox-row-gap))]')
+    expect(row.className).toContain('own')
   })
 
   it('checkbox/disabled: a disabled checkbox does not change, and its description tells why', async () => {

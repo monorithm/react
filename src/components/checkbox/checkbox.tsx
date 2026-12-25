@@ -2,7 +2,7 @@
 // accessibility. The tokens and the geometry of the contract give the look: each size comes from --mono-checkbox-*.
 import { Checkbox as Base } from '@base-ui/react/checkbox'
 import { type FocusEvent, type ReactNode, type Ref, useId, useRef } from 'react'
-import { checkboxBox, checkboxMark, checkboxVars } from './checkbox.variants'
+import { checkboxBox, checkboxMark, checkboxNested, checkboxVars } from './checkbox.variants'
 import { ChoiceMessage } from '@monorithm/react/lib/choice-message'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { DESCRIPTION, LABEL, LINE, ROW, ROW_INNER, TEXT } from '@monorithm/react/lib/row'
@@ -24,6 +24,8 @@ export interface CheckboxProps {
   defaultChecked?: boolean
   /** The mixed state of a parent checkbox: some of its options are on. A press turns it on (checkbox/mixed). */
   mixed?: boolean
+  /** An option of a parent checkbox: it starts at the label of the parent (checkbox/nested). Put the options below the parent. */
+  nested?: boolean
   /** Called at the change of the state, with the new state. A reset of the form also calls it. */
   onCheckedChange?: (checked: boolean) => void
   disabled?: boolean
@@ -54,6 +56,7 @@ export function Checkbox({
   checked,
   defaultChecked,
   mixed,
+  nested,
   onCheckedChange,
   disabled,
   required,
@@ -84,7 +87,7 @@ export function Checkbox({
   // checkbox/moment: the error emits one moment, in the frame in which it shows.
   useErrorMoment(emit, Boolean(problem))
   return (
-    <label ref={row} data-mono="checkbox" className={cx(ROW, checkboxVars, className)}>
+    <label ref={row} data-mono="checkbox" className={cx(ROW, checkboxVars, nested && checkboxNested, className)}>
       <span className={cx(ROW_INNER, 'gap-(--mono-checkbox-row-gap)')}>
         <span className={LINE}>
           <Base.Root

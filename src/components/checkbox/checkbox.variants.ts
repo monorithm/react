@@ -4,6 +4,9 @@ import { FOCUS } from '@monorithm/react/lib/row'
 /** The sizes of the icon of the error, for the shared look of the error of a field (checkbox/error). */
 export const checkboxVars = '[--field-icon:var(--mono-checkbox-error-icon)] [--field-icon-gap:var(--mono-checkbox-error-icon-gap)]'
 
+/** checkbox/nested: an option of a parent checkbox starts at the label of the parent: the box and the gap. */
+export const checkboxNested = 'ps-[calc(var(--mono-checkbox-box-size)+var(--mono-checkbox-row-gap))]'
+
 /** The box: the control. */
 export const checkboxBox = [
   'relative inline-flex size-(--mono-checkbox-box-size) shrink-0 items-center justify-center rounded-(--mono-checkbox-box-radius)',
