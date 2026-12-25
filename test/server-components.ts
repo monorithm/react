@@ -1,0 +1,41 @@
+// Examines the build as a React server sees it. Run it after yarn build:
+//   node --conditions react-server test/server-components.ts
+// With this condition, react has no hook and no context. A framework replaces each module with 'use client' by a
+// reference, and this script does the same. Thus the import stops if a module with a hook has no mark.
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+
+const REFERENCE = Symbol.for('react.client.reference')
+let client = 0
+let server = 0
+
+registerHooks({
+  load(url, context, nextLoad) {
+    const result = nextLoad(url, context)
+    if (!url.startsWith('file:') || result.format !== 'module') return result
+    const code = String(result.source)
+    if (!/^["']use client["']/.test(code)) {
+      if (url.includes('/dist/')) server += 1
+      return result
+    }
+    client += 1
+    const names = [...code.matchAll(/^export \{([^}]*)\}/gm)].flatMap((m) => (m[1] ?? '').split(',').map((n) => n.trim().split(/\s+as\s+/).at(-1) ?? ''))
+    const reference = (name: string) => `export const ${name} = Object.defineProperty(() => { throw new Error('${name} is a client component') }, '$$typeof', { value: Symbol.for('react.client.reference') })`
+    return { format: 'module', shortCircuit: true, source: names.filter(Boolean).map(reference).join('\n') }
+  },
+})
+
+const isReference = (value: unknown): boolean => (value as { $$typeof?: symbol } | undefined)?.$$typeof === REFERENCE
+const entries = ['index', 'icons', 'media']
+const loaded = await Promise.all(entries.map((entry) => import(new URL(`../dist/${entry}.js`, import.meta.url).href) as Promise<Record<string, unknown>>))
+const [main = {}, icons = {}] = loaded
+
+// A component with a hook or a handler is a reference.
+for (const name of ['Button', 'Dialog', 'TextField', 'DataTable', 'FeedbackProvider']) assert.ok(isReference(main[name]), `${name} must be a client component`)
+// A helper stays a function, thus a server can use it.
+const { formatMinor, dataTableView, tokens } = main as { formatMinor: (minor: number, currency: string, locale?: string) => string; dataTableView: (params: URLSearchParams) => unknown; tokens: Record<string, unknown> }
+for (const helper of [formatMinor, dataTableView, icons.IconClose]) assert.ok(typeof helper === 'function' && !isReference(helper), 'A helper must stay on the server')
+assert.equal(typeof formatMinor(4800, 'EUR', 'en'), 'string')
+assert.ok(dataTableView(new URLSearchParams('page=2')))
+assert.ok(Object.keys(tokens).length > 100)
+console.log(`server components: ${client} client modules and ${server} server modules load, and the helpers run on the server.`)

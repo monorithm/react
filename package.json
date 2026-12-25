@@ -71,6 +71,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:browser": "vitest run --project browser",
+    "test:server": "node --conditions react-server test/server-components.ts",
     "typecheck": "tsc -p tsconfig.json",
     "check": "node emit/emit.ts --check",
     "playground": "vite --config playground/vite.config.ts"
