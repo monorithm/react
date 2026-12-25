@@ -27,7 +27,7 @@ export default function CheckboxPage() {
           onCheckedChange={(all) => setOn(all ? names : [])}
         />
         {names.map((name) => (
-          <Checkbox key={name} label={name} checked={on.includes(name)} onCheckedChange={(yes) => setOn((list) => (yes ? [...list, name] : list.filter((n) => n !== name)))} />
+          <Checkbox key={name} nested label={name} checked={on.includes(name)} onCheckedChange={(yes) => setOn((list) => (yes ? [...list, name] : list.filter((n) => n !== name)))} />
         ))}
       </Section>
     </>
