@@ -2,11 +2,20 @@
 // The browser test of the Chart: the real CSS in a real Chrome. A client bundle renders the charts, thus the measured
 // layout, the pointer, and the motion are real. Each name starts with the id of a clause of ir/contracts/chart.json.
 import type { Page } from 'playwright-core'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { Chart, type ChartProps } from '@monorithm/react/components/chart'
 import { type Client, openClient } from './bundle'
 import { box, entrance, style } from './harness'
 
 let client: Client
+
+/** One hundred bars. The test also renders them as a server does. */
+const hundred: ChartProps = {
+  title: 'Trips', locale: 'en-US', variant: 'bar', categoryLabel: 'Stop', valueLabel: 'Trips', unit: 'trips',
+  categories: Array.from({ length: 100 }, (_, i) => `Stop ${i + 1}`),
+  series: [{ label: 'Bus', values: Array.from({ length: 100 }, (_, i) => i + 10) }],
+}
 
 const code = `
 import { useState } from 'react'
@@ -48,6 +57,10 @@ const cells = {
   'thin-bars': <Chart {...base} variant="bar" categories={days.slice(0, 30)} series={three} />,
   'many-bars': <Chart {...base} variant="bar" categories={days} series={[{ label: 'Bus', values: days.map((_, i) => i + 10) }]} />,
   'scroll-bars': <Chart {...base} variant="bar" categories={days} series={['A', 'B', 'C'].map((label, i) => ({ label, values: days.map((_, k) => 10 + i + k) }))} />,
+  future: <Chart {...base} variant="bar" categories={days} projectedFrom={30} goal={{ label: 'Goal of the year', value: 60 }} series={['A', 'B', 'C'].map((label, i) => ({ label, values: days.map((_, k) => 10 + i + k) }))} />,
+  zero: <Chart {...base} variant="bar" categories={['A', 'B', 'C', 'D', 'E']} series={['Bus', 'Train'].map((label) => ({ label, values: [0, 0.2, 100, -0.2, -100] }))} />,
+  total: <Chart {...base} categories={Array.from({ length: 730 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)))} series={[{ label: 'Bus', values: Array.from({ length: 730 }, (_, i) => i * 20) }]} />,
+  hundred: <Chart {...${JSON.stringify(hundred)}} />,
   days: <Chart {...base} categories={days} series={[{ label: 'Bus', values: days.map((_, i) => i) }]} />,
   live: <Live name="show" />,
   reduced: <Live name="showReduced" />,
@@ -74,6 +87,10 @@ const cells = {
   'thin-bars': size(536),
   'many-bars': size(536),
   'scroll-bars': size(536),
+  future: size(359),
+  zero: size(700),
+  total: size(359),
+  hundred: size(359),
   days: size(420),
   live: size(700),
   reduced: `data-motion="reduced" ${size(700)}`,
@@ -140,6 +157,116 @@ describe.concurrent('Chart in Chrome', () => {
     }
     // A chart with space for its bars does not scroll, and no part of it is cut.
     expect(await page.locator('#thin-bars [data-part=along]').evaluate((e) => getComputedStyle(e).overflowX)).toBe('visible')
+  })
+
+  it('chart/focus: when the width changes, the bar with the focus stays in the part that shows', async ({ expect }) => {
+    const page = await still()
+    for (const dir of ['ltr', 'rtl']) {
+      const resize = (width: number) =>
+        page.locator('#scroll-bars').evaluate((cell, [w, d]) => {
+          cell.setAttribute('dir', d as string)
+          cell.style.width = `${w}px`
+        }, [width, dir] as const)
+      await resize(900)
+      await page.locator('#scroll-bars [data-point="0-89"]').focus()
+      await resize(359)
+      const seen = () =>
+        page.locator('#scroll-bars').evaluate((cell) => {
+          const [view, focus] = [cell.querySelector('[data-part=along]')!.getBoundingClientRect(), document.activeElement!.getBoundingClientRect()]
+          return [document.activeElement!.getAttribute('data-point'), focus.left >= view.left && focus.right <= view.right]
+        })
+      await expect.poll(seen, { message: dir }).toEqual(['0-89', true])
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    }
+  })
+
+  it('chart/target: a page from the server is not wider than its box, and the bars do not move when the script starts', async ({ expect }) => {
+    const page = await client.open()
+    const markup = renderToStaticMarkup(<Chart {...hundred} />)
+    for (const width of [359, 900]) {
+      await page.locator('#hundred').evaluate((cell, [w, html]) => {
+        cell.style.width = `${w}px`
+        document.getElementById('server')?.remove()
+        const copy = cell.cloneNode(false) as HTMLElement
+        copy.id = 'server'
+        copy.innerHTML = html as string
+        cell.before(copy)
+      }, [width, markup] as const)
+      const read = (id: string) =>
+        page.locator(`#${id}`).evaluate((cell) => {
+          const [own, plot] = [cell, cell.querySelector('[data-part=plot]')!].map((e) => e.getBoundingClientRect())
+          return [cell.scrollWidth - cell.clientWidth, plot!.left - own!.left, plot!.width].map(Math.round)
+        })
+      const server = await read('server')
+      expect(server[0], `${width}`).toBe(0)
+      await expect.poll(() => read('hundred'), { message: `${width}` }).toEqual(server)
+    }
+  })
+
+  it('chart/target: with more points than pixels, the pointer selects the point that it is over', async () => {
+    const page = await still()
+    await page.locator('#total [data-part=plot]').scrollIntoViewIfNeeded()
+    const plot = await box(page, '#total [data-part=plot]')
+    for (const [across, down] of [[0.02, 0.1], [0.3, 0.9], [0.6, 0.1], [0.9, 0.9]] as const) {
+      const x = plot.x + 16 + (plot.width - 32) * across
+      await page.mouse.move(x, plot.y + plot.height * down)
+      expect(Math.abs((await center(page, '#total [data-active]')).x - x), `${across}`).toBeLessThan(2)
+    }
+  })
+
+  it('chart/axis-labels: in a plot that scrolls, the dates, the label Projected, and the text of the goal are in the part that shows', async ({ expect }) => {
+    const page = await still()
+    for (const left of [0, 200, 400, 600, 800]) {
+      const read = await page.locator('#future').evaluate(async (cell, x) => {
+        cell.scrollIntoView()
+        const along = cell.querySelector('[data-part=along]')!
+        along.scrollLeft = x
+        await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)))
+        const view = along.getBoundingClientRect()
+        const shows = (e: Element) => e.getBoundingClientRect().left >= view.left - 0.5 && e.getBoundingClientRect().right <= view.right + 0.5
+        const goal = cell.querySelector<HTMLElement>('[data-part=goal-label]')!
+        goal.style.pointerEvents = 'auto'
+        const text = goal.getBoundingClientRect()
+        return {
+          dates: [...cell.querySelectorAll('[data-part=category-axis] > div > span')].filter(shows).length,
+          projected: [[...cell.querySelectorAll('[data-fill=none]')].some(shows), shows(cell.querySelector('[data-part=projected]')!)],
+          // No bar is over the text.
+          goal: shows(goal) && [0.1, 0.3, 0.5, 0.7, 0.9].every((f) => goal.contains(document.elementFromPoint(text.left + text.width * f, text.top + text.height / 2))),
+        }
+      }, left)
+      expect(read, `${left}`).toMatchObject({ projected: [left > 0, left > 0], goal: true })
+      expect([4, 5, 6], `${left}`).toContain(read.dates)
+    }
+    // A long text of the goal ends with an ellipsis at the end of the part that shows.
+    await page.locator('#future').evaluate((cell) => (cell.style.width = '150px'))
+    const long = () =>
+      page.locator('#future').evaluate((cell) => {
+        const [goal, along] = [cell.querySelector('[data-part=goal-label]')!, cell.querySelector('[data-part=along]')!]
+        return [goal.scrollWidth > goal.clientWidth, goal.getBoundingClientRect().width <= along.clientWidth]
+      })
+    await expect.poll(long).toEqual([true, true])
+  })
+
+  it('chart/not-color: a thin bar has its color with no outline, and a thin projected bar is a dashed line', async () => {
+    const page = await still()
+    const borders = (id: string) =>
+      page.locator(`#${id} [data-part=plot] [data-part=fill]`).evaluateAll((all) => [...new Set(all.map((e) => (parseFloat(getComputedStyle(e).borderTopWidth) > 0 ? 'outline' : 'none')))].sort())
+    expect(await borders('bars')).toEqual(['none', 'outline'])
+    expect(await borders('scroll-bars')).toEqual(['none'])
+    expect(await borders('future')).toEqual(['none'])
+    const dashes = await page.locator('#future [data-fill=none] line').evaluateAll((all) => [all.length, ...new Set(all.map((e) => getComputedStyle(e).strokeDasharray))])
+    expect(dashes).toEqual([180, expect.stringMatching(/^\d+px, \d+px$/)])
+  })
+
+  it('chart/value-axis: a very small value starts at the baseline, and it goes in the direction of the value', async () => {
+    const page = await still()
+    const zero = await box(page, '#zero [data-zero]')
+    for (const series of [0, 1]) {
+      expect(await page.locator(`${point('zero', series, 0)} [data-part=fill]`).count()).toBe(0)
+      const [above, below] = [await box(page, `${point('zero', series, 1)} [data-part=fill]`), await box(page, `${point('zero', series, 3)} [data-part=fill]`)]
+      expect(above.y + above.height, `${series}`).toBeLessThanOrEqual(zero.y + 0.5)
+      expect(below.y, `${series}`).toBeGreaterThanOrEqual(zero.y - 0.5)
+    }
   })
 
   it('chart/focus: the focused point has the ring of 2 px, 2 px from the mark, and a marker of 14 px', async ({ expect }) => {
@@ -230,6 +357,40 @@ describe.concurrent('Chart in Chrome', () => {
     }
   })
 
+  it('chart/value-label: in a plot that scrolls, the label is not cut, and it hides while its bar is out of view', async ({ expect }) => {
+    const page = await still()
+    const label = '#scroll-bars [data-part=value-label]'
+    const scroll = (left: number) => page.locator('#scroll-bars [data-part=along]').evaluate((e, x) => void (e.scrollLeft = x), left)
+    await page.locator('#scroll-bars [data-point="1-8"]').focus()
+    await expect.poll(() => style(page, label, 'visibility')).toBe('visible')
+    await scroll(400)
+    await expect.poll(() => style(page, label, 'visibility')).toBe('hidden')
+    await scroll(0)
+    await expect.poll(() => style(page, label, 'visibility')).toBe('visible')
+    // The mouse rests, and the wheel moves the plot. A different bar is then below the mouse.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    const at = await center(page, point('scroll-bars', 0, 12))
+    await page.mouse.move(at.x, at.y)
+    expect(await page.locator(label).count()).toBe(1)
+    await page.mouse.wheel(200, 0)
+    await expect.poll(() => page.locator(label).count()).toBe(0)
+    await page.mouse.move(0, 0)
+    // In a small width, the text has more lines.
+    await page.locator('#scroll-bars').evaluate((cell) => {
+      cell.style.width = '256px'
+      cell.dataset.density = 'touch'
+    })
+    for (const index of [10, 56, 62, 68, 72, 88]) {
+      await page.locator(`#scroll-bars [data-point="2-${index}"]`).focus()
+      const cut = () =>
+        page.locator('#scroll-bars').evaluate((cell) => {
+          const [view, text] = ['along', 'value-label'].map((part) => cell.querySelector(`[data-part=${part}]`)!.getBoundingClientRect())
+          return [text!.top >= view!.top - 0.5, text!.bottom <= view!.bottom + 0.5, text!.left >= view!.left, text!.right <= view!.right]
+        })
+      await expect.poll(cut, { message: `${index}` }).toEqual([true, true, true, true])
+    }
+  })
+
   it('chart/value-label: a scrub along the axis moves the label, and the last point keeps it', async ({ expect }) => {
     const page = await still({ width: 390, height: 900, hasTouch: true, isMobile: true })
     await page.locator('#narrow [data-part=plot]').scrollIntoViewIfNeeded()
@@ -245,6 +406,31 @@ describe.concurrent('Chart in Chrome', () => {
     await send('touchEnd')
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-point'))).toBe('0-6')
     expect(await label.textContent()).toContain('43,000 trips')
+  })
+
+  it('chart/target: a plot that scrolls also scrolls with a touch', async ({ expect }) => {
+    const page = await still({ width: 390, height: 900, hasTouch: true, isMobile: true })
+    const along = page.locator('#scroll-bars [data-part=along]')
+    await along.scrollIntoViewIfNeeded()
+    const { x, y, width, height } = await box(page, '#scroll-bars [data-part=plot]')
+    const touch = await page.context().newCDPSession(page)
+    // The movement is a scroll from its start: no value label shows, and no point gets the focus.
+    await page.evaluate(() => {
+      Object.assign(window, { labels: 0 })
+      new MutationObserver(() => {
+        if (document.querySelector('#scroll-bars [data-part=value-label]')) (window as unknown as { labels: number }).labels += 1
+      }).observe(document.querySelector('#scroll-bars')!, { childList: true, subtree: true })
+    })
+    // Each event has its own time: on a slow computer, the finger moves with the same speed.
+    const from = Math.max(x, 0) + Math.min(width, 300) / 2 + 75
+    const start = Date.now() / 1000
+    for (let k = 0; k <= 10; k++) {
+      const touchPoints = [{ x: from - 15 * k, y: y + height / 2 }]
+      await touch.send('Input.dispatchTouchEvent', { type: k === 0 ? 'touchStart' : 'touchMove', touchPoints, timestamp: start + k / 60 })
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: start + 11 / 60 })
+    await expect.poll(() => along.evaluate((e) => e.scrollLeft)).toBeGreaterThan(50)
+    expect(await page.evaluate(() => [(window as unknown as { labels: number }).labels, document.activeElement?.hasAttribute('data-point')])).toEqual([0, false])
   })
 
   it('chart/labels: the names are at the ends, do not overlap, and go to a legend in a small width', async ({ expect }) => {
@@ -385,7 +571,10 @@ describe.concurrent('Chart in Chrome', () => {
           const look = () => {
             const y = document.querySelector(`#${cell} [data-part=mark]`)?.getAttribute('d')?.match(/^M0 ([\d.]+)/)?.[1]
             if (y !== undefined) heights.push(Number(y))
-            if (performance.now() - start < 600) requestAnimationFrame(look)
+            // The movement takes 400 ms or less. On a slow computer, it starts later: the end is 20 frames with one value.
+            const last = heights.slice(-20)
+            const ends = last.length === 20 && last.every((height) => height === last[0])
+            if (performance.now() - start < 600 || !ends) requestAnimationFrame(look)
             else resolve(heights)
           }
           ;(window as unknown as Record<string, (v: number[]) => void>)[call as string]!(next as number[])

@@ -21,6 +21,8 @@ export interface Layout {
   space: number
   /** The smallest width of a bar with its gap. */
   bar: number
+  /** The bars have no space for an outline at their two sides and a fill (chart/not-color). */
+  thin: boolean
   /** The space between the edges of the plot and the first and the last point. */
   inset: number
   /** The names of the series have the space at the ends of the lines (chart/labels). */
@@ -33,7 +35,7 @@ export interface Layout {
   step: number
 }
 
-const DEFAULT: Layout = { width: 0, height: 0, space: 0, bar: 0, inset: 0, names: true, heights: [], label: 0, step: 0 }
+const DEFAULT: Layout = { width: 0, height: 0, space: 0, bar: 0, thin: false, inset: 0, names: true, heights: [], label: 0, step: 0 }
 
 const same = (a: Layout, b: Layout): boolean => (Object.keys(a) as (keyof Layout)[]).every((key) => String(a[key]) === String(b[key]))
 
@@ -53,6 +55,7 @@ function measure(body: HTMLElement): Layout {
     height: plot.offsetHeight,
     space,
     bar: 2 * size('bar-min-width'),
+    thin: (plot.querySelector('[data-point]')?.getBoundingClientRect().width ?? 0) < 2 * size('bar-outline') + 1,
     inset: size('label-gap'),
     names: space >= size('plot-min-width'),
     heights: [...(names?.children ?? [])].map((name) => (name as HTMLElement).offsetHeight),

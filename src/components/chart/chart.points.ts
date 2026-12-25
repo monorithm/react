@@ -1,7 +1,7 @@
 // The points of the Chart (contract: ir/contracts/chart.json, chart/keyboard, chart/value-label, chart/target): the active
 // point, the keyboard, the pointer, and the scrub. Hover, a tap, a scrub, and the focus use the same active point.
 import { type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react'
-import type { PlotSeries } from './chart.data'
+import { lowest, type PlotSeries } from './chart.data'
 import type { Moment } from '@monorithm/react/lib/moments'
 
 /** A point of the plot: the index of its series and the index of its category. */
@@ -26,15 +26,15 @@ function pointOf(target: EventTarget | null): PointAt | null {
 function nearest(plot: HTMLElement, event: { clientX: number; clientY: number; target: EventTarget | null }): PointAt | null {
   // With no layout, there is no distance. The point of the element is then the result.
   if (!plot.offsetWidth) return pointOf(event.target)
-  let best: { node: Element; x: number; y: number } | null = null
-  for (const node of plot.querySelectorAll('[data-point]')) {
+  const points = [...plot.querySelectorAll('[data-point]')].map((node) => {
     const box = node.getBoundingClientRect()
-    const x = Math.abs(box.left + box.width / 2 - event.clientX)
-    const y = Math.abs(box.top + box.height / 2 - event.clientY)
-    // Two points of one category have the same place along the axis. The difference is less than one pixel.
-    if (!best || x < best.x - 0.5 || (x < best.x + 0.5 && y < best.y)) best = { node, x, y }
-  }
-  return best ? pointOf(best.node) : null
+    return { node, x: Math.abs(box.left + box.width / 2 - event.clientX), y: Math.abs(box.top + box.height / 2 - event.clientY) }
+  })
+  // The points of one category have the same place along the axis. The difference is less than half a pixel.
+  const least = lowest(points.map((point) => point.x)) + 0.5
+  const near = points.filter((point) => point.x <= least)
+  const y = lowest(near.map((point) => point.y))
+  return pointOf(near.find((point) => point.y === y)?.node ?? null)
 }
 
 /** The next point with a value in one direction. A missing value has no point (chart/missing). */
@@ -192,5 +192,6 @@ export function usePoints({ series, selected, memory, plot, scrolls, emit, onSel
     onPointerLeave: () => hover(null),
   }
 
-  return { active, stop, handlers }
+  // The plot scrolls: a different bar is now below the pointer. The next movement tells which one.
+  return { active, stop, handlers, leave: () => hover(null) }
 }

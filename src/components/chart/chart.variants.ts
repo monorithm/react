@@ -56,7 +56,7 @@ export const summaryText = 'text-mono-body text-mono-fg-2'
 export const summaryLoading = 'h-lh w-3/4 rounded-mono-xs bg-mono-selected text-mono-body'
 
 export const viewSwitch = [
-  'grid h-(--mono-size-control-md) shrink-0 auto-cols-fr grid-flow-col gap-(--mono-chart-view-switch-gap)',
+  'grid min-h-(--mono-size-control-md) shrink-0 auto-cols-fr grid-flow-col gap-(--mono-chart-view-switch-gap)',
   'rounded-mono-md bg-mono-segment-track px-(--mono-chart-view-switch-inset)',
 ].join(' ')
 export const viewButton = [
@@ -93,7 +93,17 @@ export const valueTick = 'relative top-[calc(var(--y)*1%)] col-start-1 row-start
 /** The row of the label Projected, above the plot (chart/projected). */
 export const projectedRow = `${AXIS_TEXT} col-start-2 row-start-[projected] px-(--inset) pb-(--mono-chart-axis-gap)`
 export const track = '@container grid min-w-0'
-export const projectedLabel = `col-start-1 row-start-1 relative justify-self-start whitespace-nowrap [--room:var(--inset)] ${AT_X_INSIDE}`
+const PROJECTED = 'col-start-1 row-start-1 relative justify-self-start whitespace-nowrap'
+export const projectedLabel = {
+  line: `${PROJECTED} [--room:var(--inset)] ${AT_X_INSIDE}`,
+  // The label is at the center of the projected bars that show. When none of them shows, it does not show.
+  bars: [
+    PROJECTED,
+    '[--first:max(var(--hidden-start,0px),var(--start)*1cqi)] [--last:calc(100cqi-var(--hidden-end,0px))]',
+    '[--shift:clamp(min(var(--first),100cqi-100%),calc((var(--first)+var(--last))/2-50%),calc(var(--last)-100%))]',
+    'start-0 translate-x-(--shift) rtl:translate-x-[calc(var(--shift)*-1)]',
+  ].join(' '),
+} as const
 
 export const categoryAxis = `${AXIS_TEXT} relative col-start-2 row-start-[categories] px-(--inset) pt-(--mono-chart-axis-gap)`
 export const categoryLabel = `relative col-start-1 row-start-1 justify-self-start [--room:calc(var(--inset)+var(--mono-chart-axis-gap))] ${AT_X_INSIDE}`
@@ -123,11 +133,13 @@ const BARS =
 export const along = {
   line: 'contents',
   bars: BARS,
-  // The padding has space for the focus ring of a bar. Between the value axis and the box, the usual space stays.
+  // The padding has space for the focus ring of a bar, and the bars keep the place that they have with no scroll. After the
+  // start of a scroll, the bars do not go to the numbers of the value axis: the usual space stays.
   scrolls: [
     BARS,
-    'relative -me-(--mono-space-2) -mt-(--mono-space-2) px-(--mono-space-2) pt-(--mono-space-2)',
+    'relative -mx-(--mono-space-2) -mt-(--mono-space-2) px-(--mono-space-2) pt-(--mono-space-2)',
     'overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-px-(--mono-space-16)',
+    '[--clip:0_0_0_var(--mono-space-2)] rtl:[--clip:0_var(--mono-space-2)_0_0] data-[scrolled]:[clip-path:inset(var(--clip))]',
   ].join(' '),
 } as const
 export const plotTrack = '@container absolute inset-x-(--inset) inset-y-0'
@@ -138,8 +150,10 @@ export const gridLine = {
   zero: `${GRID_LINE} bg-mono-line-strong forced-colors:bg-[CanvasText]`,
   goal: `${GRID_LINE} bg-mono-fg-muted forced-colors:bg-[CanvasText]`,
 } as const
-/** The text of the goal (chart/goal). */
-export const goalLabel = 'pointer-events-none absolute max-w-full truncate text-mono-micro tabular-nums text-mono-fg'
+/** The text of the goal (chart/goal). It is over the bars, and it stays in the part of a plot that shows. */
+const GOAL_LABEL =
+  'pointer-events-none absolute max-w-[calc(100%-var(--hidden-start,0px)-var(--hidden-end,0px))] truncate text-mono-micro tabular-nums text-mono-fg'
+export const goalLabel = { line: GOAL_LABEL, bars: `${GOAL_LABEL} z-1 bg-mono-surface` } as const
 export const goalPlace = {
   above: 'bottom-[calc((100-var(--y))*1%+var(--mono-space-1))]',
   below: 'top-[calc(var(--y)*1%+var(--mono-space-1))]',
@@ -216,14 +230,19 @@ export const barSpace = BAR_WIDTH
 const BAR = `absolute inset-x-0 ${MARK_FOCUS}`
 /** The corners are round at the end of the value, not at the baseline. */
 export const bar = { up: `${BAR} rounded-t-mono-xs`, down: `${BAR} rounded-b-mono-xs` } as const
-const FILL = 'absolute inset-(--grow) overflow-hidden rounded-[inherit] border-current'
+const FILL = 'absolute inset-x-(--grow) h-[calc(100%-2*var(--grow))] overflow-hidden rounded-[inherit] border-current'
 export const barFill = {
   solid: FILL,
   pattern: `${FILL} border-(length:--mono-chart-bar-outline)`,
   projected: `${FILL} border-(length:--mono-chart-bar-outline) border-dashed`,
 } as const
+/** The side of the baseline. An outline is higher than a very small value: it then goes in the direction of the value. */
+export const barFrom = { bottom: 'bottom-(--grow)', top: 'top-(--grow)' } as const
 /** The drawing of the fill. It has the color itself: a page with forced colors then keeps the colors of the series. */
 export const barPaint = 'absolute inset-0 size-full'
+/** A thin projected bar: one line with the dashes of a projected line. The drawing cuts it at the two sides of the bar. */
+export const barDash =
+  'stroke-current [stroke-width:calc(2*var(--mono-chart-bar-min-width))] [stroke-dasharray:var(--mono-chart-projected-dash)_var(--mono-chart-projected-space)]'
 /** The active bar is 2 px larger at each side, as the marker of an active point is (chart/focus). */
 export const barGrow = { rest: '[--grow:0px]', active: '[--grow:calc(-1*var(--mono-chart-marker-ring))]' } as const
 
@@ -250,9 +269,13 @@ export const valueLabel = [
   '[--from:var(--hidden-start,0px)] [--to:var(--hidden-end,0px)]',
   'rounded-mono-lg bg-mono-raised px-(--mono-chart-value-label-padding-inline) py-(--mono-chart-value-label-padding-block) shadow-mono-overlay',
   'forced-colors:border forced-colors:border-[CanvasText]',
+  // Its bar is not in the part that shows. Over different bars, the text would be wrong.
+  'data-[away]:invisible',
   AT_X_INSIDE,
 ].join(' ')
 export const valueLabelSide = {
+  /** No side has the space: the label starts at the top edge. */
+  edge: 'top-(--edge)',
   above: 'bottom-[calc((100-var(--y))*1%+var(--mono-chart-value-label-offset))]',
   below: 'top-[calc(var(--y)*1%+var(--mono-chart-value-label-offset))]',
 } as const

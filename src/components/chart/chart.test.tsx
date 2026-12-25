@@ -13,7 +13,7 @@ import { type Clause, contract as loadContract } from '@monorithm/react/test/con
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Chart, type ChartProps, ChartShare } from '.'
 import { linesOf, plotSeries, scaleOf, spread } from './chart.data'
-import { easeOut } from './chart.motion'
+import { easeOut, travelOf } from './chart.motion'
 
 const contract = loadContract('chart')
 const sources = ['src/components/chart/chart.test.tsx', 'test/browser/chart.browser.test.tsx'].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
@@ -118,6 +118,8 @@ describe('Chart', () => {
       [[1200.5, 800, 950, 1000], { style: 'currency', currency: 'EUR' }, ['\u20ac1,200.50', '\u20ac800.00', '\u20ac950.00', '\u20ac1,000.00']],
       [[0.0042, 0.0051, 0.004, 0.003], { style: 'currency', currency: 'EUR' }, ['\u20ac0.0042', '\u20ac0.0051', '\u20ac0.004', '\u20ac0.003']],
       [[1234567, 2e6, 3e6, 4e6], { notation: 'compact' }, ['1.2M', '2M', '3M', '4M']],
+      // A value has its usual number of digits or more, also when the axis needs less.
+      [[12.3456, 20, 35.5, 50], {}, ['12.346', '20', '35.5', '50']],
       // The noise of a calculation does not show.
       [[0.1 + 0.2, 0.1, 0.2, 0.7], {}, ['0.3', '0.1', '0.2', '0.7']],
     ]
@@ -263,6 +265,12 @@ describe('Chart', () => {
     expect(pressed()).toEqual(['Other, March 2026, 11 trips'])
     rerender(<Chart {...base} series={series} selected={{ series: 'Train', index: 2 }} />)
     expect(pressed()).toEqual([])
+    // The app gets the same ids.
+    const onSelectedChange = vi.fn()
+    rerender(<Chart {...base} series={series} selected={null} onSelectedChange={onSelectedChange} />)
+    fireEvent.click(point('Train, March 2026, 1 trips'))
+    fireEvent.click(point('Other, March 2026, 11 trips'))
+    expect(onSelectedChange.mock.calls).toEqual([[{ series: 's1', index: 2 }], [{ series: null, index: 2 }]])
   })
 
   it('chart/not-color: with more than eight categories, only the last actual point, the end, and the active point show a marker', () => {
@@ -276,6 +284,9 @@ describe('Chart', () => {
     rerender(<Chart {...base} {...bus(9)} projectedFrom={6} />)
     expect(marked('[data-part=marker]')).toEqual(['0-3', '0-5', '0-8'])
     expect(marked('circle')).toEqual(['0-5'])
+    // The category before the projection has no value yet: the last actual point is the one before it.
+    rerender(<Chart {...base} {...bus(9)} series={[{ label: 'Bus', values: [1, 2, 3, 4, 5, null, 7, 8, 9] }]} projectedFrom={6} />)
+    expect([marked('[data-part=marker]'), marked('circle')]).toEqual([['0-3', '0-4', '0-8'], ['0-4']])
     rerender(<Chart {...base} {...bus(8)} />)
     expect(marked('[data-part=marker]')).toHaveLength(8)
   })
@@ -319,10 +330,13 @@ describe('Chart', () => {
     expect([label() === null, text()]).toEqual([false, undefined])
     press('Escape')
     expect(text()).toBe('33,000 trips \u00b7 Mar')
+    // The last actual category has no value: the last actual point is the last value before the projection.
+    rerender(<Chart {...one} series={[{ label: 'Bus', values: [32000, 34000, null, 56000] }]} />)
+    expect(text()).toBe('34,000 trips \u00b7 Feb')
     // Two series, bars, and a chart with only actual or only projected values do not have it.
     for (const props of [base, { ...one, variant: 'bar' }, { ...one, projectedFrom: undefined }, { ...one, projectedFrom: 0 }] as const) {
       rerender(<Chart {...props} {...(props === base ? { projectedFrom: 3 } : {})} />)
-      expect(text()).toBeUndefined()
+      expect([text(), part('plot')[0]!.querySelectorAll('circle').length]).toEqual([undefined, 0])
     }
   })
 
@@ -407,6 +421,13 @@ describe('Chart', () => {
       rerender(<Chart {...base} series={near} axisStart="data" variant={variant} />)
       expect(ticks()[0]).toBe('0')
     }
+  })
+
+  it('chart/value-axis: a value of zero shows no bar, and its target and its name stay', () => {
+    render(<Chart {...base} variant="bar" projectedFrom={3} series={['Bus', 'Train'].map((name) => ({ label: name, values: [0, 5, -5, 0] }))} />)
+    expect(points()).toHaveLength(8)
+    expect(points().map((p) => part('fill', p).length)).toEqual([0, 0, 1, 1, 1, 1, 0, 0])
+    expect(point('Train, January 2026, 0 trips')).toBeTruthy()
   })
 
   it('chart/value-axis: large values that are near each other keep different labels, and the noise of a calculation adds none', () => {
@@ -503,6 +524,9 @@ describe('Chart', () => {
     expect(easeOut(0.25)).toBeGreaterThan(0.5)
     const html = renderToStaticMarkup(<Chart {...base} series={[{ label: 'Bus', values: [0, 20, 40, 30] }]} />)
     expect(html).toContain('M0 100L33.33 50L66.67 0L100 25')
+    // A long list of values. A spread of the list into Math.max stops with a RangeError.
+    const many = (y: number) => ({ base: 100, series: [Array.from({ length: 300_000 }, () => y)] })
+    expect(travelOf(many(100), many(40))).toBe(60)
   })
 
   it('chart/states: the frame is busy during the load, and it tells that there is no data or that the load failed', () => {
