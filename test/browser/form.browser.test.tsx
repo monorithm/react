@@ -14,8 +14,10 @@ beforeAll(async () => {
       pointer: 'data-density="pointer" data-theme="dark" style="width:700px"',
       touch: 'data-density="touch" data-theme="light" style="width:358px"',
       rtl: 'data-density="pointer" dir="rtl" style="width:700px"',
+      long: 'data-density="touch" data-theme="light" style="width:358px"',
     },
     `
+import { Accordion } from '@monorithm/react/components/accordion'
 import { Button } from '@monorithm/react/components/button'
 import { Checkbox } from '@monorithm/react/components/checkbox'
 import { Form, FormSection } from '@monorithm/react/components/form'
@@ -45,7 +47,28 @@ const form = (
     )}
   </Form>
 )
-const cells = { pointer: form, touch: form, rtl: form }
+// Fourteen fields, a group that is higher than the window, a field in a closed section, and a second action that sends.
+const more = Array.from({ length: 14 }, (_, i) => 'field' + (i + 1))
+const sends = (action) => (document.body.dataset.sent = (document.body.dataset.sent ?? '') + action + ' ')
+const long = (
+  <Form
+    validate={(data) => (data.get('field1') === 'send' ? {} : Object.fromEntries([...more, 'country', 'tax'].map((name) => [name, data.get(name) ? undefined : 'Give a value.'])))}
+    onSubmit={() => sends('publish')}
+    submitLabel="Publish"
+    secondary={<Button type="submit" formNoValidate onClick={() => sends('draft')}>Save as a draft</Button>}
+  >
+    {(errors) => (
+      <>
+        {more.map((name) => <TextField key={name} label={name} name={name} error={errors[name]} />)}
+        <RadioGroup label="Country" name="country" error={errors.country}>
+          {Array.from({ length: 16 }, (_, i) => <Radio key={i} value={String(i)} label={'Country ' + i} />)}
+        </RadioGroup>
+        <Accordion items={[{ value: 'more', title: 'More', panel: <TextField label="Tax number" name="tax" error={errors.tax} /> }]} />
+      </>
+    )}
+  </Form>
+)
+const cells = { pointer: form, touch: form, rtl: form, long }
 `,
   )
 }, 60_000)
@@ -110,9 +133,9 @@ describe.concurrent('Form in Chrome', () => {
     expect(await style(page, text, 'color')).toBe(await color(page, 'pointer', 'fg-muted'))
   })
 
-  it('form/summary-look: the soft danger fill, the large radius, the icon, and the underlined label of each field', async () => {
+  it('form/summary-look, form/summary-target: the soft danger fill, the large radius, the icon, the underlined label, and the height of each error', async () => {
     const page = await client.open()
-    for (const id of ['pointer', 'touch']) {
+    for (const [id, height] of [['pointer', 24], ['touch', 44]] as const) {
       await send(page, id)
       const at = `#${id} ${SUMMARY}`
       expect(await style(page, at, 'background-color')).toBe(await color(page, id, 'danger-soft'))
@@ -129,13 +152,6 @@ describe.concurrent('Form in Chrome', () => {
       expect(icon.x + icon.width).toBeLessThan(title.x)
       expect(icon.y + icon.height / 2).toBeCloseTo(title.y + title.height / 2, 0)
       expect(name.x + name.width).toBeLessThan(text.x)
-    }
-  })
-
-  it('form/summary-target: the height of each error is 24 px or more for pointer, and 44 px or more for touch', async () => {
-    const page = await client.open()
-    for (const [id, height] of [['pointer', 24], ['touch', 44]] as const) {
-      await send(page, id)
       const rows = await page.locator(`#${id} [data-part="error-button"]`).evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height))
       expect(rows).toHaveLength(6)
       expect(Math.min(...rows)).toBeGreaterThanOrEqual(height)
@@ -156,6 +172,41 @@ describe.concurrent('Form in Chrome', () => {
       expect(at.y + at.height).toBeLessThanOrEqual(bar.y)
       expect(await page.locator(`#touch ${field}`).first().evaluate((root) => root.contains(document.activeElement))).toBe(true)
     }
+  })
+
+  it('form/summary, form/summary-field, form/motion, form/enter: a form that is higher than the window', async () => {
+    const page = await open('long', { width: 390, height: 500, hasTouch: true })
+    await page.addStyleTag({ content: 'html { scroll-behavior: smooth }' })
+    // The positions of the page in the frames after the press: the start and the summary, and no position between them.
+    await page.evaluate(() => {
+      scrollTo({ top: 99999, behavior: 'instant' })
+      const seen = new Set([Math.round(scrollY)])
+      const read = () => {
+        seen.add(Math.round(scrollY))
+        document.body.dataset.seen = String(seen.size)
+        requestAnimationFrame(read)
+      }
+      read()
+    })
+    await page.tap('#long [data-variant="primary"]')
+    await page.waitForSelector(`#long ${SUMMARY}`)
+    await page.waitForTimeout(600)
+    expect(await page.locator('body').getAttribute('data-seen')).toBe('2')
+    const title = await box(page, '#long [data-part="summary-title"]')
+    expect([title.y >= 0, title.y + title.height <= 500, await active(page)]).toEqual([true, true, 'summary'])
+    // The full group does not fit: its label and its first option are in view.
+    const error = (label: string) => page.locator('#long [data-part="error-button"]', { hasText: label })
+    await error('Country').tap()
+    const [label, option] = [await box(page, '#long [data-mono="radio-group"] [data-part="label"]'), await box(page, '#long [role="radio"]')]
+    expect([label.y >= 0, option.y + option.height < 400, await active(page)]).toEqual([true, true, 'radio'])
+    // The section of the last field opens.
+    await error('Tax number').tap()
+    const tax = await page.locator('#long input[name="tax"]').evaluate((el) => ({ focus: el === document.activeElement, y: el.getBoundingClientRect().y, height: el.getBoundingClientRect().height }))
+    expect([tax.focus, tax.y > 0, tax.height > 40, tax.y + tax.height < 500]).toEqual([true, true, true, true])
+    // Enter is the primary action, and not the first action that sends.
+    await page.fill('#long input[name="field1"]', 'send')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => page.locator('body').getAttribute('data-sent')).toBe('publish ')
   })
 
   it('form/press: no error moves an action or a field away from the pointer during the press', async () => {
@@ -223,6 +274,13 @@ describe.concurrent('Form in Chrome', () => {
     expect([save.x, save.width, cancel.width]).toEqual([field.x, field.width, field.width])
     await page.evaluate(() => scrollTo(0, 120))
     expect((await at())[0].y).toBeCloseTo(bar.y, 0)
+    // A form that is higher than its fields has the free space above the actions.
+    await page.locator('#touch form').evaluate((el) => {
+      el.style.minHeight = '3000px'
+      scrollTo(0, 9999)
+    })
+    const [form, end] = [await box(page, '#touch form'), (await at())[0]]
+    expect(end.y + end.height).toBeCloseTo(form.y + form.height, 0)
   })
 
   it('form/focus: after a send with the keyboard, the focus ring shows on the summary, and then on the first error', async () => {
