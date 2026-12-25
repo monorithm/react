@@ -1,7 +1,7 @@
 // The waveform of the Audio player (contract: ir/contracts/audio-player.json): the timeline of the item. A press or a
 // drag moves to a time. The slider in it gives the keyboard and the accessibility: assistive technology of a phone can
 // also change its value.
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, useMemo, useRef, useState } from 'react'
 import { barsOf } from './audio-player.peaks'
 import { wave, waveBar, waveBars, waveLine, waveLinePlayed, waveSlider } from './audio-player.variants'
 
@@ -9,7 +9,7 @@ import { wave, waveBar, waveBars, waveLine, waveLinePlayed, waveSlider } from '.
 export const SEEK_STEP = 5
 
 export interface WaveformProps {
-  peaks: readonly number[] | undefined
+  peaks: ArrayLike<number> | undefined
   /** The current time and the length, in seconds. With a length of 0, the waveform is not a control. */
   time: number
   length: number
@@ -25,7 +25,8 @@ export function Waveform({ peaks, time, length, label, valueText, onSeek, onScru
   const slider = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const fraction = length > 0 ? Math.min(Math.max(time / length, 0), 1) : 0
-  const bars = barsOf(peaks ?? [])
+  // The time changes many times each second, and a list can have millions of values.
+  const bars = useMemo(() => barsOf(peaks ?? []), [peaks])
 
   /** The time at the position of the pointer. The left edge is the start in each language (audio-player/direction). */
   const timeAt = (event: PointerEvent<HTMLElement>): number => {
@@ -86,6 +87,8 @@ export function Waveform({ peaks, time, length, label, valueText, onSeek, onScru
       <input
         ref={slider}
         type="range"
+        // Safari goes past a native control that does not have this value (audio-player/keyboard).
+        tabIndex={0}
         min={0}
         max={length}
         step="any"

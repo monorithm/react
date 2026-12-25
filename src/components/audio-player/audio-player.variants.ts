@@ -1,9 +1,10 @@
 // The look of the Audio player (contract: ir/contracts/audio-player.json). The tokens and the geometry of the contract
 // (--mono-audio-player-*, components.css) give each value. The states set local custom properties, and one class for
 // each property reads them. Thus two classes never set the same property.
+import { CONTROL_EDGE, EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
-/** The surface: the parts on one line. audio-player/failed: the danger-soft fill, with no ring. */
+/** The surface: the parts on one line. audio-player/failed: the danger-soft fill, with no ring. audio-player/forced-colors: an edge. */
 export const container = [
   'relative flex w-full min-w-0 items-center rounded-mono-lg text-start',
   'gap-(--mono-audio-player-container-gap) py-(--mono-audio-player-container-padding-block)',
@@ -13,6 +14,7 @@ export const container = [
   'data-[state=failed]:[--audio-fill:var(--mono-color-role-danger-soft)] data-[state=failed]:[--audio-ring:transparent]',
   // audio-player/loading: the line of the waveform while the spinner shows.
   'has-[[data-shown]]:[--audio-wait:var(--mono-color-role-selected)]',
+  EDGE,
 ].join(' ')
 
 /** audio-player/density: the target is the minimum target of the density or more, at the center of the control. */
@@ -43,14 +45,14 @@ export const playButton = [
   // audio-player/loading: the selected fill and no icon while the spinner shows. The spinner shows after its delay, thus
   // a short wait does not change the control.
   'group-has-[[data-shown]]/play:[--play-fill:var(--mono-color-role-selected)] group-has-[[data-shown]]/play:[--play-fill-hover:var(--mono-color-role-pressed)]',
-  'group-has-[[data-shown]]/play:[&>svg]:invisible',
   // audio-player/failed: the danger ring, and the icon in the danger text color.
   'data-[state=failed]:[--play-fill:transparent] data-[state=failed]:[--play-fill-hover:var(--mono-color-role-danger-soft)]',
   'data-[state=failed]:[--play-color:var(--mono-color-role-danger-text)] data-[state=failed]:[--play-ring:var(--mono-color-role-danger)]',
-  '[&>svg]:size-(--mono-audio-player-play-icon)',
   press,
   FOCUS,
+  CONTROL_EDGE,
 ].join(' ')
+export const playIcon = 'size-(--mono-audio-player-play-icon) group-has-[[data-shown]]/play:invisible'
 
 /** The waveform: the timeline and the target of a press or a drag. A vertical drag scrolls the page. */
 export const wave = [
@@ -67,19 +69,23 @@ export const wave = [
 export const waveSlider = 'pointer-events-none absolute inset-0 m-0 size-full appearance-none opacity-0'
 
 /**
- * The bars: 72 in a wide waveform, 36 below 288 px, and 18 below 144 px. Thus a bar keeps its minimum width, and it is
- * never a wide block. A container query cannot read a custom property: a test compares the two widths with the geometry
- * (waveform.wide-from-width and waveform.compact-below-width).
+ * The bars: 72 in a wide waveform, 36 below 288 px, 18 below 144 px, and 9 below 72 px, for example in a small player with
+ * a large text. Thus a bar keeps its minimum width, and it is never a wide block. A container query cannot read a custom
+ * property: a test compares the three widths with the geometry (waveform.wide-from-width, compact-below-width, and
+ * small-below-width).
  */
 export const waveBars = [
   'flex size-full items-center gap-(--mono-audio-player-waveform-bar-gap)',
   '@max-[288px]:[&>*:nth-child(even)]:hidden @max-[144px]:[&>*:nth-child(4n+3)]:hidden',
+  '@max-[72px]:[&>*:nth-child(8n+5)]:hidden',
 ].join(' ')
 
 /** One bar. audio-player/waveform: the strong color for the played part, the faint color for the remaining part. */
 export const waveBar = [
   'flex-1 rounded-mono-full min-h-(--mono-audio-player-waveform-bar-min-height) min-w-(--mono-audio-player-waveform-bar-min-width)',
   'bg-[color:var(--bar-color,var(--mono-color-role-fg-faint))] data-[played]:[--bar-color:var(--mono-color-role-fg-strong)]',
+  // audio-player/forced-colors: the browser removes the fill. The system colors then show the bars.
+  'forced-colors:bg-[CanvasText] forced-colors:data-[played]:bg-[Highlight]',
 ].join(' ')
 
 /**
@@ -89,8 +95,9 @@ export const waveBar = [
 export const waveLine = [
   'block h-(--mono-audio-player-waveform-line-height) w-full overflow-hidden rounded-mono-full',
   'bg-[color:var(--line-color,var(--mono-color-role-fg-faint))] data-[start]:[--line-color:var(--audio-wait,var(--mono-color-role-fg-faint))]',
+  'forced-colors:bg-[CanvasText]',
 ].join(' ')
-export const waveLinePlayed = 'block size-full origin-left scale-x-(--audio-fraction) bg-mono-fg-strong'
+export const waveLinePlayed = 'block size-full origin-left scale-x-(--audio-fraction) bg-mono-fg-strong forced-colors:bg-[Highlight]'
 
 /**
  * The time: the code font with figures of the same width. audio-player/time: it has the width of the longest time of the
@@ -104,11 +111,12 @@ export const timeText = [
 /** The speed. */
 export const speedButton = [
   'relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center rounded-mono-md border-0',
-  'h-(--mono-size-control-sm) min-w-(--mono-audio-player-speed-min-width) px-(--mono-audio-player-speed-padding)',
+  'min-h-(--mono-size-control-sm) min-w-(--mono-audio-player-speed-min-width) px-(--mono-audio-player-speed-padding)',
   'bg-mono-selected hover:bg-mono-pressed text-mono-caption font-mono-strong tabular-nums text-mono-fg-strong',
   press,
   target,
   FOCUS,
+  CONTROL_EDGE,
 ].join(' ')
 
 /** The problem and the next step (audio-player/failed). */
