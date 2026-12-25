@@ -19,6 +19,7 @@ import { axesOf, ComboboxPopup, ComboboxSearchBar, directionOf, NO_AXES, useComb
 import { useComboboxContent } from '../combobox/combobox.search'
 import { type ComboboxMessages, comboboxMessages, type ComboboxOption } from '../combobox/combobox.types'
 import { comboboxButton, comboboxChevron, comboboxHidden } from '../combobox/combobox.variants'
+import { Tooltip } from '../tooltip/tooltip'
 import {
   multiBox,
   multiCheckbox,
@@ -265,15 +266,17 @@ export function MultiCombobox(props: MultiComboboxProps) {
                 ) : (
                   <Base.Chip key={option.value} data-part="chip" aria-label={option.label} role="group" className={multiChip}>
                     <span lang={option.lang} className={multiChipName}>{option.label}</span>
-                    <Base.ChipRemove data-part="remove" aria-label={messages.remove(option.label)} className={multiRemove}>
-                      <IconClose />
-                    </Base.ChipRemove>
+                    <Tooltip label={messages.remove(option.label)}>
+                      <Base.ChipRemove data-part="remove" aria-label={messages.remove(option.label)} className={multiRemove}>
+                        <IconClose />
+                      </Base.ChipRemove>
+                    </Tooltip>
                   </Base.Chip>
                 ),
               )}
               {rest > 0 ? (
                 <span data-part="more" className={multiChipPlain}>
-                  <bdi>{messages.more(rest)}</bdi>
+                  <bdi className={multiChipName}>{messages.more(rest)}</bdi>
                 </span>
               ) : null}
               {screen ? (
@@ -314,9 +317,11 @@ export function MultiCombobox(props: MultiComboboxProps) {
                 </span>
               ) : (
                 <span data-mono="combobox" className="contents">
-                  <Base.Trigger data-part="open" disabled={disabled} aria-label={messages.open} aria-labelledby={undefined} className={comboboxButton}>
-                    <IconChevron />
-                  </Base.Trigger>
+                  <Tooltip label={messages.open}>
+                    <Base.Trigger data-part="open" disabled={disabled} aria-label={messages.open} aria-labelledby={undefined} className={comboboxButton}>
+                      <IconChevron />
+                    </Base.Trigger>
+                  </Tooltip>
                 </span>
               )}
             </span>
