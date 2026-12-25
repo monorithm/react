@@ -29,27 +29,59 @@ export interface Layout {
   names: boolean
   /** The height of each name. */
   heights: readonly number[]
-  /** The width of the longest date of the category axis, with the space to the next one. */
+  /** The width that a label of the category axis needs, the space to the next label, and the space after the two ends. */
   label: number
-  /** The smallest distance between two markers, and between two names of categories. */
+  gap: number
+  room: number
+  /** The width of the slot of each bar, when the plot scrolls because of its names. 0 in the other cases (chart/names). */
+  slot: number
+  /** The names of the categories have all their lines (chart/names). */
+  full: boolean
+  /** The smallest distance between two markers. */
   step: number
 }
 
-const DEFAULT: Layout = { width: 0, height: 0, space: 0, bar: 0, thin: false, inset: 0, names: true, heights: [], label: 0, step: 0 }
+const DEFAULT: Layout = { width: 0, height: 0, space: 0, bar: 0, thin: false, inset: 0, names: true, heights: [], label: 0, gap: 0, room: 0, slot: 0, full: false, step: 0 }
+
+/** The labels of the category axis. */
+export interface Labels {
+  /** The labels are dates. */
+  time: boolean
+  /** The names have a number, for example "Week 1". Some of them can have no label. */
+  sequence: boolean
+  /** The number of the bars that each have their name. 0 for a line, and for a sequence. */
+  named: number
+}
+
+/** The width of a name, in em: the smallest one (about five letters), the smallest one with a larger text, and the largest one. */
+const NAME = { least: 3, large: 4, most: 8 }
+/** The text size of a browser, in px, when the user does not change it. */
+const USUAL_TEXT = 16
 
 const same = (a: Layout, b: Layout): boolean => (Object.keys(a) as (keyof Layout)[]).every((key) => String(a[key]) === String(b[key]))
 
-function measure(body: HTMLElement): Layout {
+function measure(body: HTMLElement, { time, sequence, named }: Labels): Layout {
   const part = (name: string) => body.querySelector<HTMLElement>(`[data-part=${name}]`)
   const plot = part('plot')
   if (!plot?.offsetWidth) return DEFAULT
   const style = getComputedStyle(body)
   const size = (name: string) => Number.parseFloat(style.getPropertyValue(`--mono-chart-${name}`)) || 0
   const names = part('names')
-  const probe = part('category-probe')
   const axis = part('value-axis')
+  // The browser rounds the width of a box down. Thus the width of a text is rounded up.
+  const [word, line] = ['category-word', 'category-line'].map((name) => Math.ceil((part(name)?.getBoundingClientRect().width ?? 0) + 0.5))
   // The result does not depend on the current place of the names. Thus the layout does not change again and again.
   const space = body.clientWidth - (axis?.offsetWidth ?? 0) - (names?.offsetWidth ?? 0)
+  // chart/names: a name has two lines and a width of `least`, or all its lines and a width of `full`. A user with a larger
+  // text reads each name in full. A script with no spaces can have a new line after each letter, thus a word is short.
+  // A sequence leaves out names, and the user reads the others in full: without its number, each name is the same.
+  const isLarge = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) > USUAL_TEXT
+  const em = Number.parseFloat(getComputedStyle(part('category-axis') ?? body).fontSize) || 0
+  const least = Math.min(Math.max(word!, line! / 2), NAME[isLarge ? 'large' : 'least'] * em)
+  const full = Math.max(Math.min(Math.max(word!, line! / 3), NAME.most * em), least)
+  const slot = space < named * ((isLarge ? full : least) + size('bar-gap')) ? full + size('bar-gap') : 0
+  // The width of the plot below is the width with these slots.
+  part('along')?.style.setProperty('--name-slot', `${slot}px`)
   return {
     width: plot.offsetWidth,
     height: plot.offsetHeight,
@@ -59,29 +91,51 @@ function measure(body: HTMLElement): Layout {
     inset: size('label-gap'),
     names: space >= size('plot-min-width'),
     heights: [...(names?.children ?? [])].map((name) => (name as HTMLElement).offsetHeight),
-    label: probe ? probe.offsetWidth + size('axis-gap') : 0,
+    label: time ? line! : sequence ? Math.min(Math.max(word!, line! / 2), NAME.most * em) : least,
+    gap: size(time ? 'axis-gap' : 'bar-gap'),
+    room: size('axis-gap'),
+    slot,
+    full: !time && (sequence || isLarge || slot > 0 || (named > 0 && space >= named * (full + size('bar-gap')))),
     step: 2 * (size('marker-size') + size('marker-ring')),
   }
 }
 
 /** The measured layout of the plot. The key has the texts of the chart: a new text needs a new measurement. */
-export function useLayout(ref: RefObject<HTMLElement | null>, key: string): Layout {
+export function useLayout(ref: RefObject<HTMLElement | null>, key: string, { time, sequence, named }: Labels): Layout {
   const [layout, setLayout] = useState(DEFAULT)
   useLayoutEffect(() => {
     const body = ref.current
     if (!body) return
     const update = () => {
-      const next = measure(body)
+      const next = measure(body, { time, sequence, named })
       setLayout((last) => (same(last, next) ? last : next))
     }
     update()
     if (typeof ResizeObserver !== 'function') return
     const observer = new ResizeObserver(update)
     observer.observe(body)
-    for (const node of body.querySelectorAll('[data-part=value-axis], [data-part=names] > *, [data-part=category-probe]')) observer.observe(node)
+    for (const node of body.querySelectorAll('[data-part=value-axis], [data-part=names] > *, [data-part=category-word], [data-part=category-line]')) observer.observe(node)
     return () => observer.disconnect()
-  }, [ref, key])
+  }, [ref, key, time, sequence, named])
   return layout
+}
+
+/**
+ * The labels of the category axis: each nth category has one, and `most` is their largest width. The distance is the one
+ * between two categories. A label at an end of the axis stays inside the chart, thus it is nearer to the next label.
+ */
+export function fitLabels({ count, edge, distance, least }: { count: number; edge: boolean; distance: number; least: number }, layout: Layout): { every: number; most?: number } {
+  const { width, inset, label, gap, room } = layout
+  if (width === 0) return { every: least }
+  const start = (edge ? inset : distance / 2) + room
+  const mostOf = (every: number) => {
+    const step = every * distance
+    const both = Math.ceil(count / every) === 2 ? (width + 2 * room - gap) / 2 : Number.POSITIVE_INFINITY
+    return Math.min(step - gap, (start + step - gap) / 1.5, both)
+  }
+  let every = least
+  while (every < count && mostOf(every) < label) every++
+  return { every, most: mostOf(every) }
 }
 
 /** True when the content of a scroll container is wider than the container. The user then needs the keyboard to scroll it. */

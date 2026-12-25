@@ -60,7 +60,10 @@ export interface ChartProps {
    * text from the data. Give the text when the app has a different language.
    */
   summary?: ReactNode
-  /** The categories: names, or dates in the order of time. The locale formats the dates (chart/locale). */
+  /**
+   * The categories: names, or dates in the order of time. The locale formats the dates (chart/locale). Names with a number,
+   * for example "Week 1", are a sequence: in a small space, some of them have no label (chart/names).
+   */
   categories: readonly ChartCategory[]
   /** The name of the categories, for example "Month". It is the header of the first column of the table (chart/table). */
   categoryLabel: string

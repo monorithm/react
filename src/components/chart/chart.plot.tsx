@@ -2,7 +2,7 @@
 // label. Assistive technology reads the points only: each point is a button with its full name (chart/role).
 import { type CSSProperties, Fragment, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { LABELS, LABELS_MOBILE, lowest, positionOf, spread } from './chart.data'
-import { type Layout, useLayout } from './chart.layout'
+import { fitLabels, type Layout, useLayout } from './chart.layout'
 import { Fill, Lines, Marker, Patterns } from './chart.marks'
 import type { ChartModel } from './chart.model'
 import { type Positions, usePositions } from './chart.motion'
@@ -12,7 +12,7 @@ import * as look from './chart.variants'
 import type { Moment } from '@monorithm/react/lib/moments'
 
 /** The place of an element, from 0 to 100, and the numbers that the classes use. */
-const vars = (values: { x?: number; y?: number; count?: number; series?: number; every?: number; start?: number }): CSSProperties =>
+const vars = (values: { x?: number; y?: number; count?: number; series?: number; every?: number; most?: number; start?: number }): CSSProperties =>
   Object.fromEntries(Object.entries(values).map(([name, value]) => [`--${name}`, value])) as CSSProperties
 
 export interface PlotProps {
@@ -40,14 +40,19 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
   const along = useRef<HTMLDivElement>(null)
   const plot = useRef<HTMLDivElement>(null)
   const bars = variant === 'bar'
+  const time = count > 0 && categories.every((c) => c.time)
+  // chart/names: dates, and names with a number, are a sequence. The user knows the names between two labels.
+  const sequence = !time && count > 0 && categories.every((c) => c.time || /\p{N}/u.test(c.axis))
+  const named = bars && !time && !sequence ? count : 0
   // The texts that have an effect on the measured layout.
-  const layout = useLayout(body, [variant, ...series.map((s) => s.label), ...categories.map((c) => c.axis)].join('\n'))
+  const layout = useLayout(body, [variant, ...series.map((s) => s.label), ...categories.map((c) => c.axis)].join('\n'), { time, sequence, named })
   const positions = usePositions(model.positions, plot, entrance)
   useLayoutEffect(onEntrance, [])
   // chart/target: each bar is 2 px wide or more. When the frame has no space for all of them, the plot scrolls along the
   // axis. Before the first measurement, its box can also scroll: a page from the server is then not wider than the window.
+  // The names of the bars can also need more space than the frame has (chart/names).
   const isMeasured = layout.width > 0
-  const canScroll = bars && (!isMeasured || layout.space < count * series.length * layout.bar)
+  const canScroll = bars && (!isMeasured || layout.slot > 0 || layout.space < count * series.length * layout.bar)
   const scrolls = canScroll && isMeasured
   const { active, stop, handlers, leave } = usePoints({ series, selected, memory, plot, scrolls, emit, onSelect })
   // chart/focus: when the width changes, the bar with the focus stays in the part that shows. The page does not move.
@@ -170,7 +175,7 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
           {active ? <ValueLabel id={`${id}-change`} model={model} at={active} edge={scrolls ? 'along' : 'frame'} /> : bars ? null : <LastValue model={model} />}
         </div>
       </div>
-      <CategoryAxis model={model} layout={layout} mobile={mobile} share={scrolls ? layout.space / layout.width : 1} />
+      <CategoryAxis model={model} layout={layout} time={time} all={named > 0} mobile={mobile} share={scrolls ? layout.space / layout.width : 1} />
       </div>
       {direct ? <Names model={model} positions={positions} layout={layout} shown={shown} /> : null}
     </div>
@@ -215,8 +220,8 @@ function Bars({ id, model, positions, layout, button, active, selected }: LinePr
               style={{ top: `${Math.min(y, positions.base)}%`, height: `${Math.abs(y - positions.base)}%` }}
               className={`${look.bar[down ? 'down' : 'up']} ${look.ringOffset[isSelected ? 'selected' : grown ? 'grown' : 'rest']}`}
             >
-              {/* A value of zero has no fill, or its outline looks like a value below zero. */}
-              {s.values[index] === 0 ? null : <Fill slot={s.slot} id={id} projected={index >= model.projectedFrom} active={grown} down={down} thin={layout.thin} />}
+              {/* A bar at the baseline has no fill, or its outline looks like a value below zero. */}
+              {y === positions.base ? null : <Fill slot={s.slot} id={id} projected={index >= model.projectedFrom} active={grown} down={down} thin={layout.thin} />}
               {isSelected ? <span data-part="selected-ring" className={look.selectedRing.bar} /> : null}
             </span>
           </button>
@@ -387,35 +392,41 @@ function Projected({ model, label }: { model: ChartModel; label: string }) {
   )
 }
 
-/**
- * The labels of the categories. Each category has a label while the labels have the space (chart/axis-labels). The share is
- * the part of the plot that the user sees: this part has the usual number of labels.
- */
-function CategoryAxis({ model, layout, mobile, share }: { model: ChartModel; layout: Layout; mobile: boolean; share: number }) {
+interface CategoryAxisProps {
+  model: ChartModel
+  layout: Layout
+  /** The labels are dates. */
+  time: boolean
+  /** Each category has its label (chart/names). */
+  all: boolean
+  mobile: boolean
+  /** The part of the plot that the user sees: this part has the usual number of labels. */
+  share: number
+}
+
+/** The labels of the categories. Each category has a label while the labels have the space (chart/axis-labels). */
+function CategoryAxis({ model, layout, time, all, mobile, share }: CategoryAxisProps) {
   const { categories, x } = model
   const count = categories.length
-  const time = count > 0 && categories.every((c) => c.time)
-  const distance = distanceOf(model, layout)
-  const most = (mobile ? LABELS_MOBILE : LABELS)[1]
-  const need = time ? layout.label : layout.step
-  const every = Math.max(time ? Math.ceil((count * share) / most) : 1, distance > 0 ? Math.ceil(need / distance) : 1)
-  const longest = categories.reduce((a, b) => (b.axis.length > a.length ? b.axis : a), '')
+  const usual = (mobile ? LABELS_MOBILE : LABELS)[1]
+  const least = time ? Math.max(Math.ceil((count * share) / usual), 1) : 1
+  const { every, most } = all ? { every: 1 } : fitLabels({ count, edge: model.edge, distance: distanceOf(model, layout), least }, layout)
+  const texts = [...new Set(categories.map((c) => c.axis))]
+  // The widest text is one of the texts with the most letters, but not always the longest one.
+  const longest = texts.toSorted((a, b) => b.length - a.length).slice(0, 100)
   return (
     <div aria-hidden="true" data-part="category-axis" className={look.categoryAxis}>
       <div className={look.track}>
         {categories.map((c, index) =>
           index % every ? null : (
-            <span key={index} style={vars({ x: x(index), count, every })} className={`${look.categoryLabel} ${look.categoryText[time ? 'time' : 'name']}`}>
+            <span key={index} style={vars({ x: x(index), count, every, most })} className={`${look.categoryLabel} ${look.categoryText[time ? 'time' : layout.full ? 'full' : 'name']}`}>
               <bdi>{c.axis}</bdi>
             </span>
           ),
         )}
       </div>
-      {time ? (
-        <span data-part="category-probe" className={look.categoryProbe}>
-          {longest}
-        </span>
-      ) : null}
+      {count > 1 && !time ? <span data-part="category-word" data-text={texts.join(' ')} className={look.categoryProbe.word} /> : null}
+      {count > 1 ? <span data-part="category-line" data-text={longest.join('\n')} className={look.categoryProbe.line} /> : null}
     </div>
   )
 }

@@ -78,10 +78,12 @@ export const frame = [
 
 /**
  * The grid of the plot: the value axis, the plot, and the names. Above them the title of the axis, below them the
- * categories. The rows have names, because the numbers of the rows are different in the grid of the bars.
+ * categories. The rows have names, because the numbers of the rows are different in the grid of the bars. The plot has the
+ * width that the chart gives it. It gives no width to the chart: a parent can take the width of its content, and a plot
+ * that scrolls would then make its own box wider, again and again.
  */
 export const body =
-  'grid grow grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_[projected]_auto_[plot]_minmax(var(--mono-chart-plot-height),1fr)_[categories]_auto]'
+  'grid grow contain-inline-size grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_[projected]_auto_[plot]_minmax(var(--mono-chart-plot-height),1fr)_[categories]_auto]'
 /** The space between the edges of the plot and the first and the last point: 16 px for a line on a time axis. */
 export const bodyInset = { edge: '[--inset:var(--mono-chart-label-gap)]', slots: '[--inset:0px]' } as const
 
@@ -96,27 +98,36 @@ export const track = '@container grid min-w-0'
 const PROJECTED = 'col-start-1 row-start-1 relative justify-self-start whitespace-nowrap'
 export const projectedLabel = {
   line: `${PROJECTED} [--room:var(--inset)] ${AT_X_INSIDE}`,
-  // The label is at the center of the projected bars that show. When none of them shows, it does not show.
+  // The label is at the center of the projected bars that show. When these bars are narrower than the label, it starts before
+  // them and shows in full. When none of them shows, it has no width. The box that scrolls shows 8 px more than the label uses.
   bars: [
     PROJECTED,
+    'overflow-hidden max-w-[calc((var(--last)+var(--mono-space-2)-var(--first))*1000)]',
     '[--first:max(var(--hidden-start,0px),var(--start)*1cqi)] [--last:calc(100cqi-var(--hidden-end,0px))]',
-    '[--shift:clamp(min(var(--first),100cqi-100%),calc((var(--first)+var(--last))/2-50%),calc(var(--last)-100%))]',
+    '[--shift:min(max(var(--first),calc((var(--first)+var(--last))/2-50%)),calc(var(--last)-100%))]',
     'start-0 translate-x-(--shift) rtl:translate-x-[calc(var(--shift)*-1)]',
   ].join(' '),
 } as const
 
 export const categoryAxis = `${AXIS_TEXT} relative col-start-2 row-start-[categories] px-(--inset) pt-(--mono-chart-axis-gap)`
 export const categoryLabel = `relative col-start-1 row-start-1 justify-self-start [--room:calc(var(--inset)+var(--mono-chart-axis-gap))] ${AT_X_INSIDE}`
+const NAME = 'max-w-[min(calc(var(--every)*100cqi/var(--count)-var(--mono-chart-bar-gap)),calc(var(--most,9999)*1px))] text-center text-ellipsis'
 /**
- * A date is on one line. A name can have two lines in its slot (chart/axis-labels). A word does not break: a long word ends
- * with an ellipsis. The value label and the table give the full name.
+ * A date is on one line. In a slot with little space, a name has two lines, and a long name ends with an ellipsis: the value
+ * label and the table give the full name. In all other cases a name has all its lines, and a very long word breaks
+ * (chart/names).
  */
 export const categoryText = {
   time: 'whitespace-nowrap',
-  name: 'line-clamp-2 max-w-[calc(var(--every)*100cqi/var(--count)-var(--mono-chart-bar-gap))] text-center text-ellipsis',
+  name: `line-clamp-2 ${NAME}`,
+  full: `hyphens-auto [overflow-wrap:anywhere] ${NAME}`,
 } as const
-/** The longest date. It does not show: its width gives the number of labels. */
-export const categoryProbe = 'invisible absolute top-0 whitespace-nowrap'
+/**
+ * The longest word of the names, and the longest date or name. They do not show: their width is the space that a label
+ * needs. The text is not a text of the page, thus a search for a name finds only its label.
+ */
+const PROBE = 'invisible absolute top-0 h-0 overflow-hidden before:content-[attr(data-text)]'
+export const categoryProbe = { word: `${PROBE} w-min`, line: `${PROBE} whitespace-pre` } as const
 
 export const plot = 'relative col-start-2 row-start-[plot] cursor-pointer select-none'
 /** A touch along the axis is a scrub. On a plot that scrolls, it moves the plot. */
@@ -125,11 +136,11 @@ export const plotTouch = { scrub: 'touch-pan-y', scroll: 'touch-manipulation' } 
 /**
  * The box of the parts along the axis of the categories: the label Projected, the plot, and the names of the categories.
  * For bars, it is a grid in the grid of the body. Its first column is empty, thus each part keeps its column. A bar is 2 px
- * wide or more, and its gaps have the same width. When the frame has no space for all the bars, the box scrolls along the
- * axis, and the value axis stays (chart/target).
+ * wide or more, and its gaps have the same width. When the frame has no space for all the bars, or for their names, the box
+ * scrolls along the axis, and the value axis stays (chart/target, chart/names).
  */
 const BARS =
-  'col-start-2 row-start-[projected] row-end-5 grid min-w-0 grid-rows-subgrid grid-cols-[0_minmax(calc(var(--count)*var(--series)*2*var(--mono-chart-bar-min-width)),1fr)]'
+  'col-start-2 row-start-[projected] row-end-5 grid min-w-0 grid-rows-subgrid grid-cols-[0_minmax(calc(var(--count)*max(var(--series)*2*var(--mono-chart-bar-min-width),var(--name-slot,0px))),1fr)]'
 export const along = {
   line: 'contents',
   bars: BARS,
