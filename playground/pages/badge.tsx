@@ -1,32 +1,32 @@
-// The page of the Badge: each variant, the dot, and the count.
-import { Badge, BadgeCount, type BadgeVariant } from '@monorithm/react/components/badge'
+// The page of the Badge: each tone, the outline, the dot, and the count.
+import { Badge, BadgeCount, type BadgeLook } from '@monorithm/react/components/badge'
 
 export const title = 'Badge'
 export const group = 'Display'
 
-const samples: [BadgeVariant, string][] = [
-  ['neutral', 'Draft'],
-  ['outline', 'Guest'],
-  ['info', 'In review'],
-  ['success', 'Paid'],
-  ['warning', 'Low stock'],
-  ['danger', 'Failed'],
-  ['highlight', 'New'],
+const samples: [BadgeLook, string][] = [
+  [{ tone: 'neutral' }, 'Draft'],
+  [{ variant: 'outline' }, 'Guest'],
+  [{ tone: 'info' }, 'In review'],
+  [{ tone: 'success' }, 'Paid'],
+  [{ tone: 'warning' }, 'Low stock'],
+  [{ tone: 'danger' }, 'Failed'],
+  [{ tone: 'highlight' }, 'New'],
 ]
 
 export default function BadgePage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
-        {samples.map(([variant, text]) => (
-          <Badge key={variant} variant={variant}>
+        {samples.map(([look, text]) => (
+          <Badge key={text} {...look}>
             {text}
           </Badge>
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
-        {samples.map(([variant, text]) => (
-          <Badge key={variant} variant={variant} dot>
+        {samples.map(([look, text]) => (
+          <Badge key={text} {...look} dot>
             {text}
           </Badge>
         ))}

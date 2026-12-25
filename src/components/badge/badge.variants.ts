@@ -1,7 +1,11 @@
 // The look of the Badge and the Badge count (contract: ir/contracts/badge.json). Each size comes from the tokens and from
 // --mono-badge-* (components.css).
 
-export type BadgeVariant = 'neutral' | 'outline' | 'info' | 'success' | 'warning' | 'danger' | 'highlight'
+/** The signal of the status (badge/variant). */
+export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'highlight'
+
+/** soft: a soft fill in the color of the signal. outline: a border and no signal, for example for a draft (badge/outline). */
+export type BadgeVariant = 'soft' | 'outline'
 
 /** accent: new items. quiet: a number that is not new (badge/count). */
 export type BadgeCountVariant = 'accent' | 'quiet'
@@ -14,17 +18,24 @@ export const badge = [
   'whitespace-nowrap text-mono-caption font-mono-strong',
 ].join(' ')
 
+/**
+ * badge/contrast: a soft fill is transparent, thus the color below it changes the contrast of the label. The fill is a layer
+ * above --badge-ground. An area with a tint, for example a selected row, sets --badge-ground to the surface color.
+ */
+const fill = 'bg-[color:var(--badge-ground,transparent)] bg-[linear-gradient(var(--badge-fill),var(--badge-fill))]'
+
 /** badge/variant and badge/solid: the soft fill and the text color of each signal. */
-export const badgeVariants: Record<BadgeVariant, string> = {
-  neutral: 'bg-mono-selected text-mono-fg',
-  // badge/outline: an inset border. Thus it does not add to the height.
-  outline: 'text-mono-fg-2 shadow-[inset_0_0_0_var(--mono-badge-border)_var(--mono-color-role-line)]',
-  info: 'bg-mono-accent-soft text-mono-accent-text',
-  success: 'bg-mono-success-soft text-mono-success-text',
-  warning: 'bg-mono-warning-soft text-mono-warning-text',
-  danger: 'bg-mono-danger-soft text-mono-danger-text',
-  highlight: 'bg-mono-violet-soft text-mono-violet-text',
+export const badgeTones: Record<BadgeTone, string> = {
+  neutral: `${fill} [--badge-fill:var(--mono-color-role-selected)] text-mono-fg`,
+  info: `${fill} [--badge-fill:var(--mono-color-role-accent-soft)] text-mono-accent-text`,
+  success: `${fill} [--badge-fill:var(--mono-color-role-success-soft)] text-mono-success-text`,
+  warning: `${fill} [--badge-fill:var(--mono-color-role-warning-soft)] text-mono-warning-text`,
+  danger: `${fill} [--badge-fill:var(--mono-color-role-danger-soft)] text-mono-danger-text`,
+  highlight: `${fill} [--badge-fill:var(--mono-color-role-violet-soft)] text-mono-violet-text`,
 }
+
+/** badge/outline: an inset border. Thus it does not add to the height. */
+export const badgeOutline = 'text-mono-fg-2 shadow-[inset_0_0_0_var(--mono-badge-border)_var(--mono-color-role-line)]'
 
 /** badge/dot: 6 px, in the color of the label. */
 export const badgeDot = 'size-(--mono-badge-dot-size) shrink-0 rounded-mono-full bg-current'
