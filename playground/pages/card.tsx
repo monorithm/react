@@ -49,11 +49,11 @@ export default function CardPage() {
           <CardHeader title="A link to a page" level={3} />
           <CardBody>The full card is the target.</CardBody>
         </Card>
-        <Card onPress={() => setCount((n) => n + 1)} size="lg" className="w-72">
+        <Card onClick={() => setCount((n) => n + 1)} size="lg" className="w-72">
           <CardHeader title="A button" level={3} />
           <CardBody>Pressed {count} times.</CardBody>
         </Card>
-        <Card onPress={() => {}} disabled disabledReason="The item is not available" size="lg" className="w-72">
+        <Card onClick={() => {}} disabled disabledReason="The item is not available" size="lg" className="w-72">
           <CardHeader title="Disabled" level={3} />
           <CardBody>The item is not available.</CardBody>
         </Card>

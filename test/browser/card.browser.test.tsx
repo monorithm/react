@@ -30,7 +30,7 @@ const Dot = () => (
     <circle cx="8" cy="8" r="2" />
   </svg>
 )
-/** A photo of 300 × 150 px: an empty GIF with the size attributes. */
+/** A photo of 300 x 150 px: an empty GIF with the size attributes. */
 const photo = <img alt="A blue scarf" width={300} height={150} src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
 
 const basic = (
@@ -62,7 +62,7 @@ const content = (
       {photo}
     </CardMedia>
     <CardHeader level={3} title="Kente scarf" action={<IconButton className="save" label="Save" icon={<Dot />} />} />
-    <CardBody>Northside Crafts · 120.00</CardBody>
+    <CardBody>{'Northside Crafts \u00b7 120.00'}</CardBody>
   </Card>
 )
 /** An interactive card with a nested control. The center of the card is on the body, not on a control. */
@@ -102,7 +102,7 @@ beforeAll(async () => {
         </Card>,
       ),
     ),
-    ...(['ltr', 'rtl'] as const).map((dir) => cell(`dir-${dir}`, `data-density="pointer" dir="${dir}"`, html(<>{content}{basic}</>))),
+    ...(['ltr', 'rtl'] as const).map((dir) => cell(`dir-${dir}`, `data-density="pointer" dir="${dir}"`, html(<>{content}{basic}{stat}</>))),
     cell(
       'disabled',
       'data-density="pointer"',
@@ -538,14 +538,26 @@ describe('Card in Chrome', () => {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
   })
 
+  it('card/direction: a change keeps its signs in place in a right-to-left layout', async () => {
+    const [plus, percent] = await page.locator('#dir-rtl .stat [data-part="delta"]').evaluate((el) =>
+      [0, 2].map((at) => {
+        const range = document.createRange()
+        range.setStart(el.firstChild as Node, at)
+        range.setEnd(el.firstChild as Node, at + 1)
+        return range.getBoundingClientRect().x
+      }),
+    )
+    expect(plus).toBeLessThan(percent as number)
+  })
+
   it('card/stat: the label is above the value, in the small size and the secondary text color', async () => {
-    for (const [d, size] of [
-      ['pointer', '13px'],
-      ['touch', '14px'],
+    for (const [d, size, gap] of [
+      ['pointer', '13px', 10],
+      ['touch', '14px', 8],
     ] as const) {
       const l = await box(page, `#density-${d} .stat [data-part="title"]`)
       const v = await box(page, `#density-${d} .stat [data-part="value"]`)
-      expect(v.y).toBeGreaterThanOrEqual(l.y + l.height)
+      expect(v.y - (l.y + l.height)).toBeCloseTo(gap, 1)
       expect(await style(page, `#density-${d} .stat [data-part="title"]`, 'font-size')).toBe(size)
       expect(await style(page, `#density-${d} .stat [data-part="title"]`, 'color')).toBe('rgb(176, 176, 176)')
     }
@@ -567,6 +579,15 @@ describe('Card in Chrome', () => {
   it('card/stat-change: the change shows with its period; the period has the muted text color', async () => {
     expect(await page.locator('#density-pointer .stat [data-part="change"]').textContent()).toBe('+8% compared to the last 30 days')
     expect(await style(page, '#density-pointer .stat [data-part="period"]', 'color')).toBe('rgb(158, 158, 158)')
+    for (const [d, size, gap] of [
+      ['pointer', '12px', 10],
+      ['touch', '13px', 8],
+    ] as const) {
+      const v = await box(page, `#density-${d} .stat [data-part="value"]`)
+      const c = await box(page, `#density-${d} .stat [data-part="change"]`)
+      expect(await style(page, `#density-${d} .stat [data-part="change"]`, 'font-size')).toBe(size)
+      expect(c.y - (v.y + v.height)).toBeCloseTo(gap, 1)
+    }
   })
 
   it('card/chart: the chart title, the info icon, and the legend are on one line, above the chart', async () => {
