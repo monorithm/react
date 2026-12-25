@@ -2,9 +2,11 @@
 import fs from 'node:fs'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { IconBox } from '@monorithm/react/icons'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -68,11 +70,17 @@ describe('Empty state', () => {
     expect(events).toEqual([{ moment: 'press', variant: undefined, source: 'button' }])
   })
 
-  it('empty-state/no-direct-feedback: a press starts no vibration', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('empty-state/no-direct-feedback: a press starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<EmptyState {...base} action={{ label: 'Add an item' }} />)
     await userEvent.click(screen.getByRole('button'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
+  })
+
+  it('the id, the class, the description, and the other attributes are on the root', () => {
+    const ref = createRef<HTMLDivElement>()
+    render(<EmptyState {...base} ref={ref} id="one" className="order-1" aria-describedby="note" data-testid="root" />)
+    const root = screen.getByTestId('root')
+    expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'one', true, 'note', 'empty-state'])
   })
 })

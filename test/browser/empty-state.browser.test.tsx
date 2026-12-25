@@ -60,6 +60,8 @@ describe('Empty state in Chrome', () => {
     expect(await style(page, part('touch', 'title'), 'font-size')).toBe('17px')
     expect(await style(page, part('pointer', 'title'), 'font-weight')).toBe('500')
     expect(await style(page, part('pointer', 'text'), 'font-size')).toBe('13px')
+    expect(Math.round(parseFloat(await style(page, part('pointer', 'text'), 'line-height')))).toBe(19)
+    expect(Math.round(parseFloat(await style(page, part('touch', 'text'), 'line-height')))).toBe(20)
     expect(await style(page, part('light', 'title'), 'color')).toBe('rgb(10, 10, 10)')
     expect(await style(page, part('light', 'text'), 'color')).toBe('rgb(82, 82, 82)')
   })

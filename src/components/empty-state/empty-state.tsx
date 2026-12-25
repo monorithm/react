@@ -1,6 +1,6 @@
 // The Empty state of the language (contract: ir/contracts/empty-state.json): why there is no content, and the next step.
 // The Button gives the one primary action: it brings its behavior, its accessibility, and its moment press.
-import type { MouseEvent, ReactNode, Ref } from 'react'
+import type { HTMLAttributes, MouseEvent, ReactNode, Ref } from 'react'
 import { Button } from '../button/button'
 import { cx } from '@monorithm/react/lib/cx'
 import { emptyMark, emptyState, emptyText, emptyTexts, emptyTitle } from './empty-state.variants'
@@ -18,7 +18,8 @@ export interface EmptyStateAction {
   disabledReason?: string
 }
 
-export interface EmptyStateProps {
+/** The other attributes, for example data-testid, go to the root. */
+export interface EmptyStateProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'title'> {
   /** What is not there, for example "No orders at this time" (empty-state/content). */
   title: ReactNode
   /** One line of text: why there is no content, or when it comes (empty-state/content). */
@@ -29,15 +30,14 @@ export interface EmptyStateProps {
   action?: EmptyStateAction
   /** The level of the title in the page (empty-state/heading). The default is 2. */
   headingLevel?: 1 | 2 | 3 | 4 | 5 | 6
-  id?: string
   className?: string
   ref?: Ref<HTMLDivElement>
 }
 
-export function EmptyState({ title, text, icon, action, headingLevel = 2, id, className, ref }: EmptyStateProps) {
+export function EmptyState({ title, text, icon, action, headingLevel = 2, className, ref, ...native }: EmptyStateProps) {
   const Heading = `h${headingLevel}` as const
   return (
-    <div ref={ref} id={id} data-mono="empty-state" className={cx(emptyState, className)}>
+    <div {...native} ref={ref} data-mono="empty-state" className={cx(emptyState, className)}>
       {icon ? (
         <span aria-hidden="true" data-part="icon" className={emptyMark}>
           {icon}
