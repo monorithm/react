@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@monorithm/react/components/button'
-import { SegmentedControl, type Segments } from '@monorithm/react/components/segmented-control'
+import { SegmentedControl, type SegmentedControlSegments } from '@monorithm/react/components/segmented-control'
 import { Switch } from '@monorithm/react/components/switch'
 import { FeedbackProvider } from '@monorithm/react/contexts/feedback-context'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -12,7 +12,7 @@ import { Section } from '../section'
 export const title = 'Haptics and sound'
 export const group = 'Foundations'
 
-const levels: Segments = [
+const levels: SegmentedControlSegments = [
   { value: 'off', label: 'Off' },
   { value: 'alerts', label: 'Alerts' },
   { value: 'all', label: 'All' },

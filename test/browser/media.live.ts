@@ -1,6 +1,7 @@
 // A live page for the browser tests of the media components: a bundle (vite) of one entry with React in the page, at a
 // secure address that no network has. The test gives each file of the page (images, audio, video) from code. A secure
 // page is necessary for the microphone, the media codecs, and the full screen.
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { type Browser, chromium, type Page, type Route } from 'playwright-core'
 import { build, type Rolldown } from 'vite'
@@ -57,7 +58,7 @@ export async function live(entry: string, args: string[] = []): Promise<Live> {
   const [css, code] = [buildCss(), await bundle(entry)]
   const browser = await chromium.launch({ channel: 'chrome', args })
   let last: Page | undefined
-  const html = `<!doctype html><html lang="en" data-theme="dark" data-density="pointer"><head><title>Media</title><style>${css}</style></head><body style="margin:0"><div id="app"></div><script src="/entry.js"></script></body></html>`
+  const html = `<!doctype html><html lang="en" data-theme="dark" data-density="pointer"><head><title>Media</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body style="margin:0"><div id="app"></div><script src="/entry.js"></script></body></html>`
   return {
     browser,
     open: async (options = {}, files = {}) => {
@@ -72,7 +73,9 @@ export async function live(entry: string, args: string[] = []): Promise<Live> {
       const page = await context.newPage()
       last = page
       await page.route('**/*', async (route) => {
-        const { pathname } = new URL(route.request().url())
+        const { pathname, protocol } = new URL(route.request().url())
+        // A file that the page made. Safari also asks the route for it.
+        if (protocol === 'blob:') return route.fallback()
         if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: html })
         if (pathname === '/entry.js') return route.fulfill({ contentType: 'text/javascript', body: code })
         const file = files[pathname]
@@ -83,6 +86,46 @@ export async function live(entry: string, args: string[] = []): Promise<Live> {
     },
   }
 }
+
+const axeFile = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
+
+/**
+ * The violations that axe finds in the page, with its layout and its colors. The page has only the component: the rules for
+ * the landmarks and for the heading of a page do not count. For an open dialog, give its selector: a control of the test page
+ * behind the scrim is not a part of the component. A page of a test has no color of its own: each part with a theme gets the
+ * ground of that theme here, below the colors of the components.
+ */
+export async function axeFindings(page: Page, root = 'body'): Promise<string[]> {
+  await page.addScriptTag({ path: axeFile })
+  await page.addStyleTag({ content: '@layer base{:where([data-theme]){background-color:var(--mono-color-role-bg)}}' })
+  return page.evaluate(async (selector) => {
+    const { axe } = window as unknown as {
+      axe: { run: (root: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> }
+    }
+    const off = { enabled: false }
+    const { violations } = await axe.run(selector, { rules: { region: off, 'landmark-one-main': off, 'page-has-heading-one': off } })
+    return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(' | ')}`)
+  }, root)
+}
+
+/**
+ * Puts one long word in the text of a part, and gives the px that go out of the component at its sides. A file name, an
+ * address, and the words of some languages have no place for a line break.
+ */
+export const longWord = (page: Page, selector: string): Promise<number> =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text
+      const root = el.closest('[data-mono]')?.getBoundingClientRect() ?? new DOMRect()
+      const [before, range] = [text.data, document.createRange()]
+      text.data = 'x'.repeat(120)
+      range.selectNodeContents(text)
+      const { left, right } = range.getBoundingClientRect()
+      text.data = before
+      return Math.ceil(Math.max(0, root.left - left, right - root.right))
+    })
 
 /** An image from code: one color with a diagonal line, thus a test and a person can see the crop. */
 export const image = (color: string, width = 400, height = 500): string =>

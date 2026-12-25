@@ -1,5 +1,6 @@
 // The tests of the Text. Each name starts with the id of a clause of ir/contracts/text.json. The browser test
-// (test/browser/text.browser.test.tsx) measures the sizes, the colors, the targets, and the lines.
+// (test/browser/text.browser.test.tsx) measures the sizes, the colors, the targets, and the lines. The browser test of the
+// type scale (test/browser/type.browser.test.tsx) measures the letter spacing and the scripts.
 import fs from 'node:fs'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -13,7 +14,7 @@ import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { Heading, Text, TextLink } from '.'
 
 const contract = loadContract('text')
-const sources = ['src/components/text/text.test.tsx', 'test/browser/text.browser.test.tsx'].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+const sources = ['src/components/text/text.test.tsx', 'test/browser/text.browser.test.tsx', 'test/browser/type.browser.test.tsx'].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
 
 describe('Text', () => {
   it('the tests cover each MUST and NEVER clause of the contract', () => {

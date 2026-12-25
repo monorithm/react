@@ -25,7 +25,7 @@ export default function TokensPage() {
       ))}
       <Section title="Type" column>
         {typeSizes.map((size) => (
-          <p key={size} className="text-mono-fg-strong" style={{ fontSize: `var(--mono-font-size-${size})`, lineHeight: `var(--mono-line-height-${size}, 1.4)` }}>
+          <p key={size} className="text-mono-fg-strong" style={{ fontSize: `var(--mono-font-size-${size})`, lineHeight: `var(--mono-line-height-${size}, 1.4)`, letterSpacing: `var(--mono-letter-spacing-${size})` }}>
             {size}
           </p>
         ))}

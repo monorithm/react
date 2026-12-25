@@ -8,10 +8,10 @@ import { type Browser, chromium, type Page } from 'playwright-core'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
 
-/** The CSS of the fixture, built one time for each test file. */
-export function buildCss(): string {
+/** The CSS of the fixture, built one time for each test file. The screens use the CSS of the playground (screen.ts). */
+export function buildCss(input = 'test/browser/fixture.css'): string {
   const out = path.join(os.tmpdir(), `mono-browser-${process.pid}-${Date.now()}.css`)
-  execFileSync(path.join(ROOT, 'node_modules/.bin/tailwindcss'), ['-i', path.join(ROOT, 'test/browser/fixture.css'), '-o', out], { stdio: 'pipe' })
+  execFileSync(path.join(ROOT, 'node_modules/.bin/tailwindcss'), ['-i', path.join(ROOT, input), '-o', out], { stdio: 'pipe' })
   return fs.readFileSync(out, 'utf8')
 }
 
@@ -19,8 +19,8 @@ export function buildCss(): string {
 export const cell = (id: string, attrs: string, inner: string): string =>
   `<div id="${id}" ${attrs} style="width:320px;padding:8px">${inner}</div>`
 
-export async function openPage(body: string): Promise<{ browser: Browser; page: Page }> {
-  const css = buildCss()
+export async function openPage(body: string, input?: string): Promise<{ browser: Browser; page: Page }> {
+  const css = buildCss(input)
   const browser = await chromium.launch({ channel: 'chrome' })
   const page = await browser.newPage()
   await page.setContent(`<!doctype html><html data-theme="dark"><head><style>${css}</style></head><body>${body}</body></html>`)

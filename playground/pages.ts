@@ -1,7 +1,7 @@
 // The pages of the playground: each file of pages/ is one page. A page that does not load does not stop the others.
 import type { ComponentType } from 'react'
 
-/** The groups, in the order of the navigation. */
+/** The groups, in the order of the navigation. A page of the group Screens shows alone in the window. */
 export const groups = ['Foundations', 'Actions', 'Inputs', 'Display', 'Media', 'Feedback', 'Overlays', 'Navigation', 'Screens'] as const
 export type Group = (typeof groups)[number]
 

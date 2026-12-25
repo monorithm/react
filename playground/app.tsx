@@ -1,6 +1,7 @@
 // The shell of the playground: the pages in groups, the switches of the axes, and the last moments of the components.
-import { Component, type ReactNode, useCallback, useEffect, useState } from 'react'
-import { SegmentedControl, type Segments } from '@monorithm/react/components/segmented-control'
+// A page of the group Screens is a full screen of a product: it shows alone in the window, with no part of the shell.
+import { Component, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { SegmentedControl, type SegmentedControlSegments } from '@monorithm/react/components/segmented-control'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { groups, loadPages, type Page } from './pages'
@@ -52,7 +53,12 @@ export function App() {
     .map((group) => ({ group, items: pages.filter((p) => p.module?.group === group).sort((a, b) => a.id.localeCompare(b.id)) }))
     .filter((g) => g.items.length > 0)
   const broken = pages.filter((p) => p.error !== undefined)
-  const current = pages.find((p) => p.id === hash) ?? sorted[0]?.items[0]
+  // A link in a page can have a hash that is not the id of a page. Then the page stays.
+  const last = useRef<string>(undefined)
+  const current = pages.find((p) => p.id === hash) ?? pages.find((p) => p.id === last.current) ?? sorted[0]?.items[0]
+  useEffect(() => {
+    last.current = current?.id
+  }, [current])
 
   const link = (page: Page) => (
     <li key={page.id}>
@@ -65,6 +71,23 @@ export function App() {
       </a>
     </li>
   )
+
+  // Before the pages load, the group of the page is not known. The shell must not show for a moment around a screen.
+  if (!current) return null
+
+  const content = (
+    <MomentProvider onMoment={onMoment}>
+      {current.module ? (
+        <PageBoundary key={current.id}>
+          <current.module.default />
+        </PageBoundary>
+      ) : (
+        <PageError text={current.error ?? ''} />
+      )}
+    </MomentProvider>
+  )
+  // The screen brings its own landmarks and its own margins. The settings are on the root of the document, thus they apply.
+  if (current.module?.group === 'Screens') return content
 
   return (
     <div className="grid min-h-dvh grid-cols-1 md:grid-cols-[var(--mono-size-sidebar)_minmax(0,1fr)]">
@@ -84,21 +107,13 @@ export function App() {
               label={names[axis]}
               value={settings[axis]}
               onValueChange={(value) => set(axis, value as never)}
-              segments={axes[axis].map((value) => ({ value, label: labels[value] ?? value })) as unknown as Segments}
+              segments={axes[axis].map((value) => ({ value, label: labels[value] ?? value })) as unknown as SegmentedControlSegments}
             />
           ))}
         </header>
         <main className="min-w-0 flex-1 p-(--mono-space-6)">
-          <h1 className="mb-(--mono-space-6) text-mono-title-1 font-mono-strong text-mono-fg-strong">{current?.module?.title ?? current?.id}</h1>
-          <MomentProvider onMoment={onMoment}>
-            {current?.module ? (
-              <PageBoundary key={current.id}>
-                <current.module.default />
-              </PageBoundary>
-            ) : current ? (
-              <PageError text={current.error ?? ''} />
-            ) : null}
-          </MomentProvider>
+          <h1 className="mb-(--mono-space-6) text-mono-title-1 font-mono-strong text-mono-fg-strong">{current.module?.title ?? current.id}</h1>
+          {content}
         </main>
         <footer className="sticky bottom-0 border-t border-mono-line-subtle bg-mono-bg px-(--mono-space-6) py-(--mono-space-2) text-mono-caption text-mono-fg-muted">
           <ol aria-label="The last moments" className="flex gap-(--mono-space-4) overflow-hidden whitespace-nowrap">

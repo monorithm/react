@@ -8,8 +8,10 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Checkbox } from '@monorithm/react/components/checkbox/checkbox'
+import { Switch } from '@monorithm/react/components/switch/switch'
 import { RadioGroup } from '@monorithm/react/components/radio-group/radio-group'
 import { Radio } from '@monorithm/react/components/radio-group/radio-group.radio'
+import { contrast } from './contrast'
 import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -34,8 +36,26 @@ const list = (
 const cards = (
   <RadioGroup label="Delivery, cards" variant="cards" defaultValue="standard">
     <Radio value="pickup" label="Pickup" description="At the shop" detail="Free" />
-    <Radio value="standard" label="Standard" description="In 3 days" detail="GH₵ 25.00" />
+    <Radio value="standard" label="Standard" description="In 3 days" detail="$25.00" />
   </RadioGroup>
+)
+const errors = (
+  <>
+    <Checkbox label="Off" error="Select this option" />
+    <Checkbox label="On" defaultChecked error="Select this option" />
+    <Switch label="Alerts" error="Try again" />
+    <Switch label="Sounds" defaultChecked error="Try again" />
+    <RadioGroup label="Size" defaultValue="m" error="Select a size">
+      <Radio value="s" label="Small" />
+      <Radio value="m" label="Medium" />
+      <Radio value="l" label="Large" disabled />
+    </RadioGroup>
+    <RadioGroup label="Plan" variant="cards" defaultValue="month" error="Select a plan">
+      <Radio value="month" label="Monthly" />
+      <Radio value="year" label="Yearly" />
+      <Radio value="team" label="Team" disabled />
+    </RadioGroup>
+  </>
 )
 
 beforeAll(async () => {
@@ -48,6 +68,9 @@ beforeAll(async () => {
     ...(['pointer', 'touch'] as const).map((d) => cell(`list-${d}`, `data-density="${d}"`, html(list))),
     cell('cards', 'data-density="pointer"', html(cards)),
     cell('cards-rtl', 'data-density="pointer" dir="rtl"', html(cards)),
+    cell('cards-light', 'data-density="pointer" data-theme="light"', `<div style="background:var(--mono-color-role-bg)">${html(cards)}</div>`),
+    cell('errors', 'data-density="pointer"', html(errors)),
+    cell('errors-light', 'data-density="pointer" data-theme="light"', html(errors)),
     cell('list-rtl', 'data-density="pointer" dir="rtl"', html(list)),
   ].join('')
   ;({ browser, page } = await openPage(body))
@@ -152,10 +175,21 @@ describe('Radio group in Chrome', () => {
   it('radio-group/selected-sign: a selected card has the accent border and the accent tint', async () => {
     expect(await style(page, option('cards', 'Pickup'), 'border-top-color')).toBe('rgb(46, 46, 46)')
     expect(await style(page, option('cards', 'Standard'), 'border-top-color')).toBe('rgb(92, 163, 255)')
-    expect(await style(page, option('cards', 'Standard'), 'background-color')).toBe('rgba(92, 163, 255, 0.14)')
+    expect(await style(page, option('cards', 'Standard'), 'background-image')).toContain('rgba(92, 163, 255, 0.14)')
     expect(await style(page, option('cards', 'Standard'), 'border-top-left-radius')).toBe('12px')
     expect(await style(page, option('cards', 'Standard'), 'padding-top')).toBe('14px')
     expect(await style(page, option('cards', 'Standard'), 'padding-left')).toBe('16px')
+  })
+
+  it('radio-group/contrast: the label, the description, and the detail of a selected card have a contrast of 4.5 to 1 or more', async () => {
+    const low: string[] = []
+    for (const id of ['cards', 'cards-light']) {
+      for (const text of ['Standard', 'In 3 days', '$25.00']) {
+        const c = await contrast(page, `#${id} label:has-text("Standard") span:text-is("${text}")`)
+        if (c < 4.5) low.push(`${id} ${text}: ${c.toFixed(2)}`)
+      }
+    }
+    expect(low).toEqual([])
   })
 
   it('radio-group/disabled: a disabled option has the opacity 0.4 on its ring', async () => {
@@ -188,5 +222,43 @@ describe('Radio group in Chrome', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     expect(await style(page, dot('list-pointer', 'Standard'), 'transition-property')).toBe('none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+  })
+})
+
+describe('The error of a choice in Chrome', () => {
+  const themes = [
+    ['errors', 'rgb(242, 85, 90)', 'rgb(255, 123, 127)', 'rgb(107, 107, 107)'],
+    ['errors-light', 'rgb(217, 58, 64)', 'rgb(196, 47, 53)', 'rgb(138, 138, 138)'],
+  ] as const
+
+  it.each(themes)('checkbox/error: the danger border, off and on, and the text with its icon (%s)', async (id, danger, text) => {
+    for (const name of ['Off', 'On']) {
+      expect(await style(page, cb(id, name), 'border-top-color')).toBe(danger)
+      const message = `#${id} label:has-text("${name}") [data-part="error"]`
+      expect(await style(page, message, 'color')).toBe(text)
+      const icon = await box(page, `${message} svg`)
+      expect([icon.width, icon.height]).toEqual([14, 14])
+      expect((await box(page, `${message} > span:last-child`)).x - (icon.x + icon.width)).toBe(6)
+    }
+  })
+
+  it.each(themes)('switch/error: the ring of the track is danger, off and on (%s)', async (id, danger, text) => {
+    for (const name of ['Alerts', 'Sounds']) {
+      expect(await style(page, `#${id} label:has-text("${name}") [role="switch"]`, 'box-shadow')).toContain(`${danger} 0px 0px 0px 1px inset`)
+      expect(await style(page, `#${id} label:has-text("${name}") [data-part="error"]`, 'color')).toBe(text)
+    }
+  })
+
+  it.each(themes)('radio-group/error: the danger border on each available ring or card (%s)', async (id, danger, _text, line) => {
+    for (const name of ['Small', 'Medium']) expect(await style(page, radio(id, name), 'border-top-color')).toBe(danger)
+    expect(await style(page, radio(id, 'Large'), 'border-top-color')).toBe(line)
+    for (const name of ['Monthly', 'Yearly']) expect(await style(page, option(id, name), 'border-top-color')).toBe(danger)
+    expect(await style(page, option(id, 'Team'), 'border-top-color')).not.toBe(danger)
+  })
+
+  it('radio-group/help: the message is 6 px below the last option', async () => {
+    const last = await box(page, option('errors', 'Large'))
+    const message = await box(page, '#errors [role="radiogroup"] > [data-part="error"]')
+    expect(message.y - (last.y + last.height)).toBe(6)
   })
 })

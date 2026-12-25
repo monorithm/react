@@ -1,6 +1,6 @@
 // The emitter of @monorithm/react. It reads only the intermediate form (IR) of the language: ir/<version>/ of the
 // installed @monorithm/design, at the version of that package. It writes:
-//   src/tokens/tokens.css   the CSS custom properties: --mono-<token path>, for each context of the axes
+//   src/tokens/tokens.css   the CSS custom properties: --mono-<token path>, for each context of the axes and for each script
 //   src/tokens/theme.css    the Tailwind 4 theme: the utility names of the tokens, mapped to the custom properties
 //   src/tokens/values.ts    the plain values as TypeScript, for code that needs a number (a spring, a duration)
 //   src/icons/index.ts      one component for each icon, on createIcon
@@ -15,6 +15,9 @@
 // The axes: an explicit data-theme or data-density attribute wins. With no attribute, the media query of the system
 // selects the context: prefers-color-scheme for the theme, pointer: coarse for the density. The first context of an
 // axis in axes.json of the IR is the fallback (dark, pointer).
+//
+// The scripts: the lang attribute selects the script of a text. It changes the letter spacing, the line height, and the
+// font. Read scriptCss.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -60,6 +63,23 @@ interface FeedbackEntry {
   }
 }
 
+interface Script {
+  id: string
+  name: string
+  code: string
+  languages: string[]
+  tags?: string[]
+  font: string
+  letterSpacing: boolean
+  lineHeight: { scale: number; pointer: number; touch: number }
+}
+
+export interface Scripts {
+  round: number
+  scripts: Script[]
+  other: { codes: string[]; languages: string[]; tags?: string[] }
+}
+
 const ir = (file: string): Json => JSON.parse(fs.readFileSync(path.join(IR_DIR, file), 'utf8'))
 const cssName = (p: string): string => `--mono-${p.replace(/\./g, '-')}`
 
@@ -88,6 +108,11 @@ export function springLinear(spring: { stiffness: number; damping: number; mass:
   return `linear(${pts.join(', ')})`
 }
 
+/** The line height of a style in a script: the scale, then up to the next multiple of round. The scale 1 changes nothing. */
+export const scaledLine = (lineHeight: number, scale: number, round: number): number =>
+  // The small number removes the error of the binary fractions, for example 20 * 1.1 = 22.000000000000004.
+  scale === 1 ? lineHeight : Math.ceil((lineHeight * scale) / round - 1e-9) * round
+
 const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'system-ui', 'ui-monospace', 'ui-sans-serif'])
 
 /** The CSS form of a plain value. A spring gives two properties: the curve and its duration. */
@@ -105,6 +130,8 @@ function css(p: string, e: Entry, value: Json): [string, string][] {
       return [[cssName(p), `${d.value}${d.unit}`]]
     }
     case 'number':
+      // DTCG has no em: the letter spacing is a number, a multiple of the font size.
+      return [[cssName(p), p.startsWith('letter-spacing.') ? `${value}em` : String(value)]]
     case 'fontWeight':
       return [[cssName(p), String(value)]]
     case 'fontFamily':
@@ -140,6 +167,85 @@ function css(p: string, e: Entry, value: Json): [string, string][] {
 const block = (selector: string, decls: [string, string][], indent = ''): string =>
   decls.length ? `${indent}${selector} {\n${decls.map(([k, v]) => `${indent}  ${k}: ${v};`).join('\n')}\n${indent}}\n` : ''
 
+/** A selector list, with some selectors on each line. */
+const lines = (selectors: string[]): string => {
+  const out: string[] = []
+  for (const s of selectors) {
+    if (out.length && `${out.at(-1)} ${s},`.length <= 160) out[out.length - 1] += ` ${s},`
+    else out.push(`${s},`)
+  }
+  return out.join('\n').slice(0, -1)
+}
+
+/**
+ * The selectors of a script. A language has the specificity (0,1,0). A region and the subtag of the script have (0,2,0),
+ * thus they win over the language in each order of the rules: sr-Latn is Latin, and uz-AF is Arabic. The digits of a tag
+ * can have the same code as a script, but they do not change the script: ar-u-nu-latn is an Arabic text with Latin digits.
+ */
+const scriptSelectors = ({ codes, languages, tags = [] }: { codes: string[]; languages: string[]; tags?: string[] }): string[] => [
+  ...languages.map((l) => `[lang|='${l}' i]`),
+  ...tags.map((t) => `[lang][lang|='${t}' i]`),
+  ...codes.flatMap((c) => [`[lang$='-${c}' i]:not([lang$='-nu-${c}' i])`, `[lang*='-${c}-' i]:not([lang*='-nu-${c}-' i])`]),
+]
+
+const TOUCH = '--mono-density-touch'
+
+/**
+ * The rules of the scripts. A custom property that a script changes is declared again on each element with a lang attribute,
+ * thus a part in a different language is correct at each depth.
+ *
+ * The line height changes with the script and with the density, and each of the two can be on the outer element. No selector
+ * can tell which one is nearer. Thus the lang attribute and the density set only numbers (0 or 1) that inherit, and a calc()
+ * on each of these elements selects the line height from the two. It needs no new function of CSS.
+ */
+function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string, Entry>): string {
+  const entries = (group: string): [string, Entry][] => Object.entries(canonical).filter(([p]) => p.startsWith(`${group}.`))
+  const latin = scripts.find((s) => s.code === 'Latn') as Script
+  const families = canonical['font-family.text'] as Entry
+  const family = (font: string): [string, string][] => {
+    const [first, ...rest] = families.value as string[]
+    return css('font-family.text', families, [...new Set([first as string, font, ...rest])])
+  }
+  // One number for each scale. Its name is the first script with that scale: Devanagari has the number of Arabic.
+  const scales = new Map<number, string>()
+  for (const { id, lineHeight } of scripts) if (lineHeight.scale !== 1 && !scales.has(lineHeight.scale)) scales.set(lineHeight.scale, `--mono-script-${id}`)
+  const numbers = (scale: number): [string, string][] => [...scales].map(([s, name]) => [name, s === scale ? '1' : '0'])
+  const spacing = (on: boolean): [string, string][] => entries('letter-spacing').flatMap(([p, e]) => css(p, e, on ? (e.value ?? null) : 0))
+
+  let out = '\n/* The scripts. A page with no lang attribute, and a language that is not in a list below, get the values of Latin. */\n'
+  out += block(`:root, [lang],\n${lines(scriptSelectors({ codes: [latin.code], languages: [], tags: latin.tags }))}`, [
+    ...spacing(true),
+    ...family(latin.font),
+    ...numbers(1),
+    ['--mono-lang-letter-spacing', 'initial'],
+    ['--mono-lang-font', 'initial'],
+  ])
+  const groups = [...scripts.filter((s) => s !== latin).map((s) => ({ ...s, codes: [s.code] })), other]
+  out += '/* Each other script has no letter spacing. */\n'
+  out += block(lines(groups.flatMap(scriptSelectors)), [...spacing(false), ...family(latin.font), ...numbers(1), ['--mono-lang-letter-spacing', '0'], ['--mono-lang-font', 'initial']])
+  for (const s of scripts.filter(({ font, lineHeight }) => font !== latin.font || lineHeight.scale !== 1))
+    out += `/* ${s.name} */\n${block(lines(scriptSelectors({ ...s, codes: [s.code] })), [...family(s.font), ...numbers(s.lineHeight.scale), ['--mono-lang-font', 'var(--mono-font-family-text)']])}`
+
+  const line = (px: number): string =>
+    [`${px}px`, ...[...scales].map(([scale, name]) => `${scaledLine(px, scale, round) - px}px * var(${name})`)].join(' + ')
+  out += '\n/* The line height of each style, from the density and the script of the element. */\n'
+  out += block(
+    ':root, [lang], [data-density]',
+    entries('line-height').map(([p, e]) => {
+      const at = (density: string): number => ((e.values?.[`density=${density}`] ?? e.value) as { value: number }).value
+      return [cssName(p), `calc((1 - var(${TOUCH})) * (${line(at('pointer'))}) + var(${TOUCH}) * (${line(at('touch'))}))`]
+    }),
+  )
+  // A part of a text, for example a span with a lang attribute, has no text style of its own. It gets no letter spacing
+  // from the text around it if its script has none, and it gets the font of its script. A class of the app wins.
+  // The reset of Tailwind gives a native control the font and the letter spacing of its parent, with the specificity of an
+  // element name. Thus the rule names each of these elements: with the same specificity, the later rule wins.
+  const part = [':where([lang])', ...['button', 'input', 'select', 'optgroup', 'textarea'].map((name) => `${name}:where([lang])`)].join(', ')
+  out += '\n/* A part in a different language, with no text style of its own. */\n'
+  out += `@layer base {\n${block(part, [['letter-spacing', 'var(--mono-lang-letter-spacing, inherit)'], ['font-family', 'var(--mono-lang-font, inherit)']], '  ')}}\n`
+  return out
+}
+
 /** The media query that selects a context when no attribute sets the axis. */
 const MEDIA: Record<string, Record<string, string>> = {
   theme: { light: '(prefers-color-scheme: light)' },
@@ -157,6 +263,8 @@ export function emit(): Map<string, string> {
   const fixed: [string, string][] = []
   const byAxis: Record<string, Record<string, [string, string][]>> = {}
   for (const [p, e] of Object.entries(canonical)) {
+    // The rules of the scripts have these tokens, with their value for Latin.
+    if (p === 'font-family.text' || p.startsWith('letter-spacing.') || p.startsWith('line-height.')) continue
     if (!e.axes) {
       fixed.push(...css(p, e, e.value ?? null))
       continue
@@ -169,6 +277,7 @@ export function emit(): Map<string, string> {
       ;(byAxis[axis][ctx] ??= []).push(...css(p, e, v))
     }
   }
+  for (const [ctx, decls] of Object.entries(byAxis.density ?? {})) decls.push([TOUCH, ctx === 'touch' ? '1' : '0'])
   let tokens = head('The custom properties of the tokens.')
   tokens += block(':root', fixed)
   for (const [axis, { contexts: ctxs, default: def }] of Object.entries(axes)) {
@@ -182,6 +291,8 @@ export function emit(): Map<string, string> {
     }
   }
 
+  tokens += scriptCss(ir('scripts.json') as unknown as Scripts, canonical)
+
   // theme.css: the Tailwind 4 theme. A color role becomes --color-mono-<name>, a radius --radius-mono-<name>, a font size
   // --text-mono-<name>, and a font weight --font-weight-mono-<name>.
   const theme: [string, string][] = []
@@ -192,9 +303,10 @@ export function emit(): Map<string, string> {
     if (parts[0] === 'radius') theme.push([`--radius-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
     if (e.type === 'shadow') theme.push([`--shadow-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
     if (parts[0] === 'font-size') theme.push([`--text-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
-    // A text size with a line height of the same name gets the pair: text-mono-body sets the two (Tailwind 4).
-    if (parts[0] === 'font-size' && canonical[`line-height.${parts.slice(1).join('.')}`])
-      theme.push([`--text-mono-${parts.slice(1).join('-')}--line-height`, `var(${cssName(`line-height.${parts.slice(1).join('.')}`)})`])
+    // A text size with a line height and a letter spacing of the same name gets them: text-mono-body sets the three (Tailwind 4).
+    for (const pair of ['line-height', 'letter-spacing'])
+      if (parts[0] === 'font-size' && canonical[`${pair}.${parts.slice(1).join('.')}`])
+        theme.push([`--text-mono-${parts.slice(1).join('-')}--${pair}`, `var(${cssName(`${pair}.${parts.slice(1).join('.')}`)})`])
     if (e.type === 'fontFamily') theme.push([`--font-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
     if (e.type === 'fontWeight') theme.push([`--font-weight-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
   }

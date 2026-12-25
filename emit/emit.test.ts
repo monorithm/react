@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { emit, IR_DIR, iconName, springAt, springLinear, verifyIr } from './emit.ts'
+import { emit, IR_DIR, iconName, type Scripts, scaledLine, springAt, springLinear, verifyIr } from './emit.ts'
 
 const file = (name: string): string => emit().get(name) as string
 
@@ -11,7 +11,7 @@ describe('the emitter', () => {
   it('the IR matches the checksums of its manifest, the icons and the feedback included', () => {
     expect(() => verifyIr()).not.toThrow()
     const manifest = JSON.parse(fs.readFileSync(path.join(IR_DIR, 'manifest.json'), 'utf8')) as { files: Record<string, string> }
-    expect(Object.keys(manifest.files)).toEqual(expect.arrayContaining(['icons.json', 'feedback.json']))
+    expect(Object.keys(manifest.files)).toEqual(expect.arrayContaining(['icons.json', 'feedback.json', 'scripts.json']))
   })
 
   it('the name of an icon is Icon and the name in PascalCase', () => {
@@ -43,6 +43,59 @@ describe('the emitter', () => {
   it('a font family has quotes, but a generic family has none', () => {
     expect(file('src/tokens/tokens.css')).toContain("--mono-font-family-text: 'Inter', system-ui, sans-serif;")
     expect(file('src/tokens/theme.css')).toContain('--font-mono-code: var(--mono-font-family-code);')
+  })
+
+  it('a letter spacing is a multiple of the font size, and the utility of a text style sets it with the size and the line height', () => {
+    const css = file('src/tokens/tokens.css')
+    expect(css).toContain('--mono-letter-spacing-display: -0.03em;')
+    expect(css).toContain('--mono-letter-spacing-body: -0.02em;')
+    expect(css).toContain('--mono-letter-spacing-caption: 0em;')
+    const theme = file('src/tokens/theme.css')
+    expect(theme).toContain('--text-mono-body--line-height: var(--mono-line-height-body);')
+    expect(theme).toContain('--text-mono-body--letter-spacing: var(--mono-letter-spacing-body);')
+    const pairs = (kind: string) => theme.match(new RegExp(`--text-mono-[a-z0-9-]+--${kind}:`, 'g'))
+    expect(pairs('letter-spacing')).toHaveLength(14)
+    expect(pairs('line-height')).toHaveLength(14)
+  })
+
+  it('the scale of a script gives the line heights of the language, and it goes up to the next even pixel', () => {
+    const { round, scripts } = JSON.parse(fs.readFileSync(path.join(IR_DIR, 'scripts.json'), 'utf8')) as Scripts
+    for (const { id, lineHeight } of scripts) expect([20, 22].map((px) => scaledLine(px, lineHeight.scale, round)), id).toEqual([lineHeight.pointer, lineHeight.touch])
+    expect([1, 1.19, 1.05, 1.095].map((scale) => scaledLine(28, scale, 2))).toEqual([28, 34, 30, 32])
+    expect([scaledLine(17, 1, 2), scaledLine(17, 1.05, 2), scaledLine(20, 1.1, 2)]).toEqual([17, 18, 22])
+  })
+
+  it('each language and each script code of the IR has a selector, and only Latin has a letter spacing', () => {
+    const { scripts, other } = JSON.parse(fs.readFileSync(path.join(IR_DIR, 'scripts.json'), 'utf8')) as Scripts
+    const css = file('src/tokens/tokens.css')
+    const start = css.indexOf('/* Each other script has no letter spacing. */')
+    const rule = css.slice(start, css.indexOf('}', start))
+    const rest = scripts.filter((s) => s.code !== 'Latn')
+    for (const l of [...rest.flatMap((s) => s.languages), ...other.languages]) expect(rule).toContain(`[lang|='${l}' i]`)
+    for (const t of [...rest.flatMap((s) => s.tags ?? []), ...(other.tags ?? [])]) expect(rule).toContain(`[lang][lang|='${t}' i]`)
+    for (const c of [...rest.map((s) => s.code), ...other.codes]) expect(rule).toContain(`[lang$='-${c}' i]:not([lang$='-nu-${c}' i])`)
+    expect(rule.match(/--mono-letter-spacing-[a-z0-9-]+: 0em;/g)).toHaveLength(14)
+    expect(rule).not.toMatch(/-0\.\d+em/)
+    expect(rule).not.toContain("'en'")
+  })
+
+  it('the rule of a part in a different language also names each native control that the reset of Tailwind changes', () => {
+    const css = file('src/tokens/tokens.css')
+    const rule = css.slice(css.indexOf('@layer base {'))
+    const reset = fs.readFileSync('node_modules/tailwindcss/preflight.css', 'utf8').match(/([^{}/]+)\{\s*font: inherit;/)?.[1] as string
+    const controls = reset.split(',').map((s) => s.trim()).filter((s) => !s.startsWith('::'))
+    expect(controls.length).toBeGreaterThan(3)
+    for (const control of controls) expect(rule).toContain(`${control}:where([lang])`)
+  })
+
+  it('the rules of the scripts have no CSS function that an older browser does not know', () => {
+    const css = file('src/tokens/tokens.css')
+    const functions = new Set(css.slice(css.indexOf('/* The scripts.')).match(/[a-z-]+(?=\()/g))
+    expect([...functions].sort()).toEqual(['calc', 'not', 'var', 'where'])
+  })
+
+  it('the font of a script comes after the first font', () => {
+    expect(file('src/tokens/tokens.css')).toContain("--mono-font-family-text: 'Inter', 'Noto Sans Arabic', system-ui, sans-serif;")
   })
 
   it('a chart color has one value for each theme and a Tailwind color', () => {
