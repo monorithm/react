@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Badge, BadgeCount, type BadgeLook } from '@monorithm/react/components/badge'
 import { contrast } from './contrast'
 import { box, cell, openPage, style } from './harness'
+import { forceColors, styles } from './navigation'
+import { notAtSide, startShows } from './text'
 
 let browser: Browser
 let page: Page
@@ -54,17 +56,6 @@ afterAll(async () => {
   await browser?.close()
 })
 
-/** The first letter of a text is in the box of its element. Thus the ellipsis is at the end of the text. */
-const startShows = (selector: string) =>
-  page.locator(selector).first().evaluate((el) => {
-    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
-    const range = document.createRange()
-    range.setStart(text, 0)
-    range.setEnd(text, 1)
-    const [letter, edge] = [range.getBoundingClientRect(), text.parentElement!.getBoundingClientRect()]
-    return letter.left >= edge.left - 0.5 && letter.right <= edge.right + 0.5
-  })
-
 /** The fill of a signal is one color: the two ends of its gradient are the same. */
 const signalFill = async (selector: string) => [...new Set((await style(page, selector, 'background-image')).match(/rgba?\([^)]+\)/g))]
 
@@ -76,6 +67,11 @@ describe('Badge in Chrome', () => {
     expect(await style(page, '#touch .neutral', 'font-size')).toBe('13px')
     expect(await style(page, '#pointer .neutral', 'font-weight')).toBe('500')
     expect(await style(page, '#pointer .neutral', 'border-radius')).toBe('6px')
+    // A label that is longer than the space goes to a second line.
+    const long = '#long-rtl [data-mono="badge"]'
+    const { width, height } = await box(page, long)
+    expect([width <= 90, height > 22]).toEqual([true, true])
+    expect(await page.locator(long).evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
   })
 
   it('badge/variant: the soft fill and the text color of the signal in each theme', async () => {
@@ -129,6 +125,19 @@ describe('Badge in Chrome', () => {
     expect(dot.x).toBeGreaterThan(label.x + label.width)
     expect(await style(page, '#rtl .more [data-part="count"]', 'direction')).toBe('ltr')
     // A label keeps the direction of its script: the ellipsis does not take the start of a left-to-right label.
-    expect(await startShows('#long-rtl [data-part="label"]')).toBe(true)
+    expect(await startShows(page, '#long-rtl [data-part="label"]')).toBe(true)
+    // The lines of a long label start at the side of the page.
+    expect((await box(page, '#long-rtl [data-part="label"]')).height).toBeGreaterThan(24)
+    expect(await notAtSide(page, '#long-rtl [data-part="label"]', 'right')).toEqual([])
+  })
+
+  // The last test: it changes the colors of the page.
+  it('badge/forced-colors: a border shows the shape of a badge and of a count, and the dot has a system color', async () => {
+    const { CanvasText } = await forceColors(page)
+    for (const name of ['neutral', 'outline', 'danger', 'count', 'quiet']) {
+      expect([name, ...(await styles(page, [`#dark .${name}`, 'border-top-width'], [`#dark .${name}`, 'border-top-color']))]).toEqual([name, '1px', CanvasText])
+    }
+    expect(await style(page, '#dark .danger [data-part="dot"]', 'background-color')).toBe(CanvasText)
+    expect((await box(page, '#pointer .neutral')).height).toBe(22)
   })
 })

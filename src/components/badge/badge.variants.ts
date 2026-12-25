@@ -1,5 +1,7 @@
 // The look of the Badge and the Badge count (contract: ir/contracts/badge.json). Each size comes from the tokens and from
 // --mono-badge-* (components.css).
+import { PAGE_SIDE } from '@monorithm/react/lib/page-side'
+import { OWN_HEIGHT } from '@monorithm/react/lib/row'
 
 /** The signal of the status (badge/variant). */
 export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'highlight'
@@ -10,12 +12,18 @@ export type BadgeVariant = 'soft' | 'outline'
 /** accent: new items. quiet: a number that is not new (badge/count). */
 export type BadgeCountVariant = 'accent' | 'quiet'
 
+/** badge/forced-colors: the browser removes the fill and the shadow. A border then shows the shape. */
+const shape = 'forced-colors:border-(length:--mono-badge-border)'
+
 /** The container of a status. */
 export const badge = [
   'inline-flex max-w-full shrink-0 items-center gap-(--mono-badge-gap) align-middle',
-  // badge/size: the height of the density, the caption size, the strong weight, and one line.
-  'h-(--mono-size-control-xs) px-(--mono-badge-padding) rounded-mono-sm',
-  'whitespace-nowrap text-mono-caption font-mono-strong',
+  // badge/size: the height of the density, the caption size, and the strong weight. A long label goes to a second line.
+  OWN_HEIGHT,
+  'min-h-(--mono-size-control-xs) px-(--mono-badge-padding) py-0.5 rounded-mono-sm',
+  // badge/direction: the lines start at the side of the page, also when the badge is in a part that aligns with the end side.
+  'text-start text-mono-caption font-mono-strong',
+  shape,
 ].join(' ')
 
 /**
@@ -38,15 +46,17 @@ export const badgeTones: Record<BadgeTone, string> = {
 export const badgeOutline = 'text-mono-fg-2 shadow-[inset_0_0_0_var(--mono-badge-border)_var(--mono-color-role-line)]'
 
 /** badge/dot: 6 px, in the color of the label. */
-export const badgeDot = 'size-(--mono-badge-dot-size) shrink-0 rounded-mono-full bg-current'
+export const badgeDot = 'size-(--mono-badge-dot-size) shrink-0 rounded-mono-full bg-current forced-colors:bg-[CanvasText]'
 
-export const badgeLabel = 'min-w-0 truncate'
+export const badgeLabel = `min-w-0 wrap-break-word ${PAGE_SIDE}`
 
 /** badge/count: a round container with tabular figures. */
 export const badgeCount = [
   'inline-flex shrink-0 items-center justify-center align-middle',
-  'h-(--mono-badge-count-height) min-w-(--mono-badge-count-min-width) px-(--mono-badge-count-padding) rounded-mono-full',
+  OWN_HEIGHT,
+  'min-h-(--mono-badge-count-height) min-w-(--mono-badge-count-min-width) px-(--mono-badge-count-padding) rounded-mono-full',
   'whitespace-nowrap text-mono-tab-label leading-none font-mono-strong tabular-nums',
+  shape,
 ].join(' ')
 
 export const badgeCountVariants: Record<BadgeCountVariant, string> = {
