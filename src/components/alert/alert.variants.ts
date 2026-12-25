@@ -119,3 +119,12 @@ export const alertClose = [
   // The child selector is more specific than the class of the ghost variant, thus the order of the classes has no effect.
   '[&>button]:[--btn-fill-hover:var(--mono-color-role-hover-on-fill)] [&>button]:[--btn-fill-pressed:var(--mono-color-role-hover-on-fill)]',
 ].join(' ')
+
+/** The stack: a gap of 10 px between two banners, and the ring when it gets the focus (alert/stack-gap, alert/stack-focus). */
+export const alertStack = [
+  'flex w-full flex-col gap-(--mono-alert-stack-gap) rounded-(--mono-alert-banner-radius) outline-none',
+  'focus-visible:outline-solid focus-visible:outline-(length:--mono-focus-ring-width) focus-visible:outline-mono-ring focus-visible:outline-offset-(--mono-focus-ring-offset)',
+].join(' ')
+
+/** The line that tells that the user closed the banners, with its action (alert/stack-again). */
+export const alertClosedMessage = 'flex flex-wrap items-center gap-x-(--mono-alert-icon-gap) text-mono-small text-mono-fg-2'

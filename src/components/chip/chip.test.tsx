@@ -46,6 +46,8 @@ describe('Chip', () => {
       'chip/target', 'chip/off-sign', 'chip/on-sign', 'chip/on-border', 'chip/menu-value', 'chip/icon', 'chip/hover',
       'chip/press', 'chip/focus', 'chip/disabled', 'chip/direction', 'chip/chevron-direction', 'chip/motion', 'chip/moment',
       'chip/menu-moment', 'chip/no-direct-feedback', 'chip/gap', 'chip/clear', 'chip/tv', 'chip/tv-keys', 'chip/xr',
+      'chip/input-role', 'chip/input-look', 'chip/input-remove', 'chip/input-target', 'chip/input-keyboard', 'chip/input-focus',
+      'chip/input-disabled', 'chip/input-moment',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -227,7 +229,7 @@ describe('Chip', () => {
       const icon = document.querySelector(`[data-part="${part}"]`) as SVGElement
       expect(icon.getAttribute('aria-hidden')).toBe('true')
       expect(icon.getAttribute('class')).toContain('size-(--mono-size-icon)')
-      expect(icon.querySelector('path')?.getAttribute('stroke')).toBe('currentColor')
+      expect(icon.getAttribute('stroke')).toBe('currentColor')
     }
   })
 
@@ -413,5 +415,115 @@ describe('Chip', () => {
       </Chip>,
     )
     expect(screen.getByRole('button').textContent).toContain('Taille : Moyenne')
+  })
+
+  describe('the input chip', () => {
+    /** The colors of a field. The app removes a value from its list. */
+    function Colors({ values = ['Blue', 'Green', 'Red'], onRemove }: { values?: string[]; onRemove?: (value: string) => void }) {
+      const [list, setList] = useState(values)
+      return (
+        <ChipGroup label="Colors">
+          {list.map((value) => (
+            <Chip
+              key={value}
+              variant="input"
+              onRemove={() => {
+                onRemove?.(value)
+                setList((all) => all.filter((v) => v !== value))
+              }}
+            >
+              {value}
+            </Chip>
+          ))}
+        </ChipGroup>
+      )
+    }
+    const remove = (value: string) => screen.queryByRole('button', { name: `Remove ${value}` })
+
+    it('chip/input-role: the text and a button with the name Remove and the label; axe finds no violation', async () => {
+      const { container } = render(<Colors />)
+      expect(remove('Blue')).toBeTruthy()
+      expect(remove('Blue')?.hasAttribute('aria-pressed')).toBe(false)
+      expect(screen.getByText('Blue')).toBeTruthy()
+      expect(await violations(container)).toEqual([])
+    })
+
+    it('chip/input-role: the app can give the full name for its language', () => {
+      render(
+        <Chip variant="input" onRemove={() => undefined} removeLabel="Blau entfernen">
+          Blau
+        </Chip>,
+      )
+      expect(screen.getByRole('button', { name: 'Blau entfernen' })).toBeTruthy()
+    })
+
+    it('chip/input-remove and chip/input-target: a press on the button removes the value, and a press on the label does not', async () => {
+      const onRemove = vi.fn()
+      render(<Colors onRemove={onRemove} />)
+      await userEvent.click(screen.getByText('Blue'))
+      expect(onRemove).not.toHaveBeenCalled()
+      await userEvent.click(remove('Blue') as HTMLElement)
+      expect(onRemove).toHaveBeenCalledExactlyOnceWith('Blue')
+      expect(screen.queryByText('Blue')).toBeNull()
+    })
+
+    it('chip/input-keyboard: Enter, Space, Delete, and Backspace remove the value one time', async () => {
+      for (const key of ['{Enter}', ' ', '{Delete}', '{Backspace}']) {
+        const onRemove = vi.fn()
+        const user = userEvent.setup()
+        const { unmount } = render(<Colors onRemove={onRemove} />)
+        await user.tab()
+        expect(document.activeElement).toBe(remove('Blue'))
+        await user.keyboard(key)
+        expect(onRemove).toHaveBeenCalledExactlyOnceWith('Blue')
+        unmount()
+      }
+    })
+
+    it('chip/input-focus: the focus goes to the next chip, then to the previous chip, then to the set', async () => {
+      const user = userEvent.setup()
+      render(<Colors />)
+      await user.tab()
+      await user.tab()
+      await user.keyboard('{Delete}')
+      expect(document.activeElement).toBe(remove('Red'))
+      await user.keyboard('{Delete}')
+      expect(document.activeElement).toBe(remove('Blue'))
+      await user.keyboard('{Delete}')
+      expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Colors' }))
+    })
+
+    it('chip/input-disabled: a disabled chip stays, its button is in the focus order, and its description tells why', async () => {
+      const onRemove = vi.fn()
+      const events: MomentEvent[] = []
+      const user = userEvent.setup()
+      render(
+        <MomentProvider onMoment={(e) => events.push(e)}>
+          <Chip variant="input" onRemove={onRemove} disabled disabledReason="The list always has this color">
+            White
+          </Chip>
+        </MomentProvider>,
+      )
+      const button = remove('White') as HTMLElement
+      await user.tab()
+      expect(document.activeElement).toBe(button)
+      await user.keyboard('{Delete}{Enter}')
+      await user.click(button)
+      expect(onRemove).not.toHaveBeenCalled()
+      expect(events).toEqual([])
+      expect(document.getElementById(button.getAttribute('aria-describedby') as string)?.textContent).toBe('The list always has this color')
+      expect(button.closest('[data-mono="chip"]')?.className).toContain('data-[disabled]:opacity-(--mono-opacity-disabled)')
+    })
+
+    it('chip/input-moment: the removal emits select with the variant off, one time', async () => {
+      const events: MomentEvent[] = []
+      render(
+        <MomentProvider onMoment={(e) => events.push(e)}>
+          <Colors />
+        </MomentProvider>,
+      )
+      await userEvent.click(remove('Green') as HTMLElement)
+      expect(events).toEqual([{ moment: 'select', variant: 'off', source: 'chip' }])
+    })
   })
 })

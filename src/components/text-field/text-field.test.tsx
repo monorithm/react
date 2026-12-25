@@ -9,7 +9,8 @@ import { contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { TextField } from './text-field'
-import { currencyAffix, parseAmount } from './text-field.amount'
+import { currencyAffix, formatMinor, parseAmount, parseMinor } from './text-field.amount'
+import { MoneyField, type MoneyFieldProps } from './text-field.money'
 import { fieldTypes } from './text-field.types'
 
 const contract = loadContract('text-field')
@@ -44,6 +45,8 @@ describe('TextField', () => {
       'text-field/moment-disabled', 'text-field/no-direct-feedback', 'text-field/voice', 'text-field/form-layout',
       'text-field/not-obscured', 'text-field/foldable', 'text-field/tv', 'text-field/tv-reduced-motion', 'text-field/tv-fields',
       'text-field/car', 'text-field/watch', 'text-field/watch-target', 'text-field/xr-target',
+      'text-field/money-value', 'text-field/money-currency', 'text-field/money-format', 'text-field/money-input', 'text-field/money-error',
+      'text-field/money-no-round', 'text-field/money-form',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -772,5 +775,144 @@ describe('TextField', () => {
     expect(clause('text-field/watch')).toMatchObject({ level: 'SHOULD', classes: ['watch'] })
     expect(clause('text-field/watch-target').classes).toEqual(['watch'])
     expect(clause('text-field/xr-target').classes).toEqual(['xr'])
+  })
+
+  describe('the money field', () => {
+    const Price = (props: Partial<MoneyFieldProps>) => <MoneyField label="Price" currency="EUR" locale="en-IE" {...props} />
+    const price = () => screen.getByRole('textbox', { name: /^Price/ }) as HTMLInputElement
+
+    it('text-field/money-value: the app gets the integer of the minor unit, and null for an empty field', async () => {
+      const onValueChange = vi.fn()
+      const user = userEvent.setup()
+      render(<Price onValueChange={onValueChange} />)
+      await user.type(price(), '25.5')
+      expect(onValueChange.mock.calls.map(([v]) => v)).toEqual([200, 2500, 2550])
+      await user.clear(price())
+      expect(onValueChange).toHaveBeenLastCalledWith(null)
+    })
+
+    it('text-field/money-value: the value of the app shows, and a new value replaces the text; zero is an amount', () => {
+      const { rerender } = render(<Price value={123450} />)
+      expect(price().value).toBe('1,234.50')
+      rerender(<Price value={99} />)
+      expect(price().value).toBe('0.99')
+      rerender(<Price value={0} />)
+      expect(price().value).toBe('0.00')
+      rerender(<Price value={null} />)
+      expect(price().value).toBe('')
+    })
+
+    it('text-field/money-currency: the currency sets the decimal digits, and the locale changes only the format', () => {
+      const { rerender } = render(<Price defaultValue={123450} />)
+      rerender(<Price defaultValue={123450} locale="de-DE" />)
+      expect(price().value).toBe('1.234,50')
+      expect(formatMinor(1500, 'JPY', 'ja-JP')).toBe('1,500')
+      expect(formatMinor(1234567, 'KWD', 'en')).toBe('1,234.567')
+      expect(formatMinor(5, 'EUR', 'en')).toBe('0.05')
+      expect(formatMinor(900719925474099, 'EUR', 'en')).toBe('9,007,199,254,740.99')
+      expect([parseMinor('15', 'JPY', 'en'), parseMinor('15', 'EUR', 'en'), parseMinor('15', 'KWD', 'en')]).toEqual([15, 1500, 15000])
+    })
+
+    it('text-field/money-format: the text gets the format of the locale at the blur, not while the user types', async () => {
+      const user = userEvent.setup()
+      const { unmount } = render(<Price />)
+      await user.type(price(), '1234.5')
+      expect(price().value).toBe('1234.5')
+      await user.tab()
+      expect(price().value).toBe('1,234.50')
+      unmount()
+      render(<Price currency="EGP" locale="ar-EG" />)
+      await user.type(price(), '1234.5')
+      await user.tab()
+      expect(price().value).toBe('\u0661\u066c\u0662\u0663\u0664\u066b\u0665\u0660')
+    })
+
+    it('text-field/money-input: digits, group signs, spaces, the symbol, and a clear decimal sign of a different locale', () => {
+      for (const [text, currency, locale, minor] of [
+        ['25.50', 'EUR', 'en', 2550],
+        ['25,50', 'EUR', 'en', 2550],
+        ['25.50', 'EUR', 'de', 2550],
+        ['1,234', 'EUR', 'en', 123400],
+        ['1.234', 'EUR', 'de', 123400],
+        ['1.234,5', 'EUR', 'en', 123450],
+        ['1,234.50', 'EUR', 'de', 123450],
+        ['1 234,50', 'EUR', 'fr', 123450],
+        ['1\u202f234,50 \u20ac', 'EUR', 'fr', 123450],
+        ['EUR 25', 'EUR', 'en', 2500],
+        ['12,34,567.50', 'INR', 'hi-IN', 123456750],
+        ["1'234.50", 'CHF', 'de-CH', 123450],
+        ['\u0661\u0662\u066b\u0665', 'EGP', 'ar-EG', 1250],
+        ['12.5', 'EGP', 'ar-EG', 1250],
+        ['1.234', 'KWD', 'ar-KW', 1234],
+        ['.5', 'EUR', 'en', 50],
+        ['25.', 'EUR', 'en', 2500],
+      ] as const) {
+        expect([text, locale, parseMinor(text, currency, locale)]).toEqual([text, locale, minor])
+      }
+    })
+
+    it('text-field/money-no-round: an amount with too many digits, wrong groups, or other characters is not an amount', () => {
+      for (const [text, currency, locale] of [
+        ['2.555', 'EUR', 'en'],
+        ['1.5', 'JPY', 'en'],
+        ['1,50', 'JPY', 'en'],
+        ['1234,567', 'EUR', 'en'],
+        ['1,2,3', 'EUR', 'en'],
+        ['-5', 'EUR', 'en'],
+        ['5e3', 'EUR', 'en'],
+        ['.', 'EUR', 'en'],
+        ['', 'EUR', 'en'],
+        ['99999999999999999', 'EUR', 'en'],
+      ] as const) {
+        expect([text, parseMinor(text, currency, locale)]).toEqual([text, null])
+      }
+    })
+
+    it('text-field/money-error: the error shows at the blur with a sample, and the text stays', async () => {
+      const user = userEvent.setup()
+      const { unmount } = render(<Price />)
+      await user.type(price(), '2.555')
+      expect(screen.queryByText(/Type an amount/)).toBeNull()
+      await user.tab()
+      expect(screen.getByText('Type an amount, for example 25.50.')).toBeTruthy()
+      expect(price().value).toBe('2.555')
+      expect(price().getAttribute('aria-invalid')).toBe('true')
+      unmount()
+      render(<Price validate={(minor) => (minor === null || minor < 100 ? 'The minimum is 1.00.' : null)} invalidText={(sample) => `Betrag, z. B. ${sample}`} locale="de" />)
+      await user.type(price(), '0,5')
+      await user.tab()
+      expect(screen.getByText('The minimum is 1.00.')).toBeTruthy()
+      await user.clear(price())
+      await user.type(price(), 'x')
+      await user.tab()
+      expect(screen.getByText('Betrag, z. B. 25,50')).toBeTruthy()
+    })
+
+    it('text-field/money-form: the form sends the integer, and a reset brings the first amount back', async () => {
+      const user = userEvent.setup()
+      const { container } = render(
+        <form>
+          <Price name="price" defaultValue={1000} />
+          <button type="reset">Reset</button>
+        </form>,
+      )
+      const form = container.querySelector('form') as HTMLFormElement
+      await user.clear(price())
+      await user.type(price(), '25.50')
+      expect([...new FormData(form).entries()]).toEqual([['price', '2550']])
+      await user.click(screen.getByRole('button', { name: 'Reset' }))
+      expect(price().value).toBe('10.00')
+      expect(new FormData(form).get('price')).toBe('1000')
+    })
+
+    it('text-field/money-form: a field that saves its own value gives the amount one time; axe finds no violation', async () => {
+      const onSave = vi.fn()
+      const user = userEvent.setup()
+      const { container } = render(<Price onSave={onSave} />)
+      await user.type(price(), '25.50{Enter}')
+      await user.tab()
+      expect(onSave).toHaveBeenCalledExactlyOnceWith(2550)
+      expect(await violations(container)).toEqual([])
+    })
   })
 })

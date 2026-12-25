@@ -24,7 +24,8 @@ export type ChipGroupProps = {
 export function ChipGroup({ label, children, clearLabel, onClear, id, className }: ChipGroupProps) {
   const [clears, setClears] = useState(0)
   return (
-    <div role="group" aria-label={label} id={id} data-mono="chip" data-part="set" className={cx(chipSet, className)}>
+    // chip/input-focus: the set gets the focus when its last input chip goes away.
+    <div role="group" aria-label={label} id={id} tabIndex={-1} data-mono="chip" data-part="set" className={cx(chipSet, className)}>
       <ChipGroupContext.Provider value={clears}>{children}</ChipGroupContext.Provider>
       {clearLabel !== undefined ? (
         <Button

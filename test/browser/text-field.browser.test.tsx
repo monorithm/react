@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TextField } from '@monorithm/react/components/text-field/text-field'
+import { MoneyField } from '@monorithm/react/components/text-field/text-field.money'
 import { box, buildCss, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -47,6 +48,16 @@ beforeAll(async () => {
     cell('states', 'data-density="pointer"', html(states)),
     ...(['pointer', 'touch'] as const).map((d) => cell(`addons-${d}`, `data-density="${d}"`, html(addOns))),
     cell('multi', 'data-density="pointer"', html(multi)),
+    cell(
+      'money',
+      'data-density="pointer"',
+      html(
+        <>
+          <MoneyField label="Price" currency="EUR" locale="en-IE" defaultValue={123450} name="a" className="start" />
+          <MoneyField label="Preis" currency="EUR" locale="de-DE" defaultValue={123450} name="b" className="end" />
+        </>,
+      ),
+    ),
     cell(
       'rtl',
       'data-density="pointer" dir="rtl"',
@@ -419,5 +430,16 @@ describe('Text field in Chrome', () => {
     expect(await style(page, s, 'transform')).toBe('none')
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+  })
+
+  it('text-field/money-value: the money field shows the amount and its symbol on the correct side, in the two directions', async () => {
+    const symbol = await box(page, part('money', 'start', 'prefix'))
+    const value = await box(page, part('money', 'start', 'control'))
+    expect(symbol.x).toBeLessThan(value.x)
+    const end = await box(page, part('money', 'end', 'suffix'))
+    expect(end.x).toBeGreaterThan((await box(page, part('money', 'end', 'control'))).x)
+    expect(await page.locator(part('money', 'end', 'control')).inputValue()).toBe('1.234,50')
+    // The hidden input of the form takes no space.
+    expect(await page.locator('#money input[type="hidden"]').first().evaluate((el) => getComputedStyle(el).display)).toBe('none')
   })
 })

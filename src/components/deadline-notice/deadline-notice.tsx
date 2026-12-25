@@ -83,15 +83,16 @@ export function DeadlineNotice(props: DeadlineNoticeProps) {
     <div ref={ref} id={id} data-mono="deadline-notice" data-variant={tone} className={cx(notice, noticeFills[tone], className)}>
       <IconClock data-part="icon" className={cx(noticeIcon, noticeIconColors[tone])} />
       <div className={noticeTexts}>
+        {/* deadline-notice/direction: bdi keeps the sequence of a date and a number in a text of the other direction. */}
         <span data-part="title" className={noticeTitle}>
-          {text}
+          <bdi>{text}</bdi>
         </span>
         <span data-part="remaining" className={cx(noticeRemaining, noticeRemainingColors[tone])}>
-          {remainingText(left)}
+          <bdi>{remainingText(left)}</bdi>
           {reference === undefined || reference === null ? null : (
             <span data-part="reference">
               {' \u00b7 '}
-              {reference}
+              <bdi>{reference}</bdi>
             </span>
           )}
         </span>

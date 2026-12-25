@@ -1,17 +1,17 @@
 // The Chip of the language (contract: ir/contracts/chip.json). Base UI gives the behavior and the accessibility: the
 // Toggle for a filter chip, the Button for a menu chip. The tokens and the geometry of the contract give the look
-// (chip.variants.ts, components.css).
+// (chip.variants.ts, components.css). The input chip is in chip.input.tsx.
 import { Button as BaseButton } from '@base-ui/react/button'
 import { Toggle } from '@base-ui/react/toggle'
 import { type MouseEvent, type ReactNode, type Ref, useContext, useId, useState } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
-import { ChipCheck } from './chip.check'
-import { ChipChevron } from './chip.chevron'
+import { IconCheck, IconChevron } from '@monorithm/react/icons'
 import { ChipGroupContext } from './chip.context'
-import { chipBase, chipStates } from './chip.variants'
+import { type ChipInputProps, InputChip } from './chip.input'
+import { chipBase, chipIcon, chipStates } from './chip.variants'
 
-export type ChipVariant = 'filter' | 'menu'
+export type ChipVariant = 'filter' | 'menu' | 'input'
 
 interface CommonProps {
   /** The label: the name of the filter, for example "On sale" or "Size" (chip/name). */
@@ -56,9 +56,10 @@ export interface ChipMenuProps extends CommonProps {
   onPressedChange?: never
 }
 
-export type ChipProps = ChipFilterProps | ChipMenuProps
+export type ChipProps = ChipFilterProps | ChipMenuProps | ChipInputProps
 
 export function Chip(props: ChipProps) {
+  if (props.variant === 'input') return <InputChip {...props} />
   return props.variant === 'menu' ? <MenuChip {...props} /> : <FilterChip {...props} />
 }
 
@@ -109,7 +110,7 @@ function FilterChip({ children, pressed, defaultPressed, onPressedChange, disabl
       className={cx(chipBase, on ? chipStates.on : chipStates.off, className)}
     >
       {/* chip/on-sign: a filter chip that is on shows a check at the start side of the label. */}
-      {on ? <ChipCheck /> : null}
+      {on ? <IconCheck data-part="check" className={chipIcon} /> : null}
       <span data-part="label">{children}</span>
       {reason ? <Reason id={reasonId}>{disabledReason}</Reason> : null}
     </Toggle>
@@ -150,7 +151,7 @@ function MenuChip({ children, value, separator = ': ', expanded, onClick, disabl
         ) : null}
       </span>
       {/* chip/menu-value: the chevron at the end side of the label, not a check. */}
-      <ChipChevron />
+      <IconChevron data-part="chevron" className={chipIcon} />
       {reason ? <Reason id={reasonId}>{disabledReason}</Reason> : null}
     </BaseButton>
   )

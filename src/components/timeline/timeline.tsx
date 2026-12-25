@@ -78,17 +78,20 @@ export function Timeline({ label, steps, current, stateLabels = english, id, cla
             </span>
             <span className={texts}>
               <span data-part="label" className={cx(labelClass, labels[state])}>
-                {step.label}
+                <bdi>{step.label}</bdi>
                 <span className="sr-only">, {stateLabels[state]}</span>
               </span>
+              {/* timeline/direction: bdi keeps the sequence of a date in a text of the other direction. */}
               <span data-part="date" className={dateClass}>
-                {step.dateTime ? <time dateTime={step.dateTime}>{step.date}</time> : step.date}
-                {step.note === undefined || step.note === null ? null : (
-                  <span data-part="note">
-                    {' \u00b7 '}
-                    {step.note}
-                  </span>
-                )}
+                <bdi>
+                  {step.dateTime ? <time dateTime={step.dateTime}>{step.date}</time> : step.date}
+                  {step.note === undefined || step.note === null ? null : (
+                    <span data-part="note">
+                      {' \u00b7 '}
+                      {step.note}
+                    </span>
+                  )}
+                </bdi>
               </span>
             </span>
           </li>
