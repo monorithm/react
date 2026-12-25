@@ -56,6 +56,8 @@ interface Tools {
 const PHONE: LiveOptions = { touch: true, viewport: { width: 360, height: 640 } }
 const RECORDER = '[data-mono="audio-recorder"]'
 const MIC = '[data-part="microphone"]'
+/** The raised fill of the dark theme. */
+const RAISED = 'rgb(30, 30, 30)'
 
 let env: Live
 let page: Page
@@ -261,6 +263,9 @@ describe('AudioRecorder in Chrome', () => {
     expect(await style(page, `#a ${RECORDER}`, 'background-color')).toBe('rgba(242, 85, 90, 0.14)')
     expect([await inside('a', '[data-part="message"]'), await inside('a', MIC)]).toEqual([true, true])
     expect(await longWord(page, '#a [data-part="message"]')).toBe(0)
+    // With no field, the text and the microphone are on one line.
+    const [error, mic] = [await box(page, '#a [data-part="message"]'), await box(page, `#a ${MIC}`)]
+    expect([error.x + error.width <= mic.x, error.y < mic.y + mic.height, mic.y < error.y + error.height]).toEqual([true, true, true])
     await textSize(page, 200)
     expect([await misfits(page, '#a'), await inside('a', '[data-part="message"]'), await inside('a', MIC)]).toEqual([[], true, true])
     await textSize(page, 100)
@@ -270,7 +275,6 @@ describe('AudioRecorder in Chrome', () => {
     await touch('touchEnd')
     // With a message field, the text is above the row, and the row does not change.
     await open([['b', { 'data-density': 'touch' }, { field: 'Hello, my draft' }]], PHONE)
-    await page.evaluate(() => Object.assign(window, { refuse: 'NotAllowedError' }))
     await page.locator('#b input').focus()
     await page.keyboard.type('.')
     /** The sizes of the field and of the microphone, and their distance to the bottom edge of the recorder. */
@@ -281,6 +285,14 @@ describe('AudioRecorder in Chrome', () => {
     }
     const before = await row()
     expect(before[0]).toBeGreaterThan(200)
+    // The text above the row has its fill, and the row with the field has none.
+    const fills = async () => [await style(page, `#b ${RECORDER}`, 'background-color'), await style(page, '#b [data-part="message"]', 'background-color')]
+    await touch('touchStart', ...(await center('b')))
+    await touch('touchEnd')
+    await state('b', 'hint')
+    expect([await row(), await fills(), await inside('b', '[data-part="message"]')]).toEqual([before, ['rgba(0, 0, 0, 0)', RAISED], true])
+    expect([await style(page, '#b [data-part="message"]', 'border-top-left-radius'), await style(page, '#b [data-part="message"]', 'padding-top')]).toEqual(['10px', '8px'])
+    await page.evaluate(() => Object.assign(window, { refuse: 'NotAllowedError' }))
     await touch('touchStart', ...(await center('b')))
     await state('b', 'error')
     await touch('touchEnd')
@@ -290,7 +302,7 @@ describe('AudioRecorder in Chrome', () => {
     expect(await focused()).toBe('INPUT')
     const [text, field] = [await box(page, '#b [data-part="message"]'), await box(page, '#b input')]
     expect([text.y + text.height <= field.y, await inside('b', '[data-part="message"]')]).toEqual([true, true])
-    expect([await style(page, `#b ${RECORDER}`, 'background-color'), await style(page, '#b [data-part="message"]', 'background-color')]).toEqual(['rgba(0, 0, 0, 0)', 'rgba(242, 85, 90, 0.14)'])
+    expect(await fills()).toEqual(['rgba(0, 0, 0, 0)', 'rgba(242, 85, 90, 0.14)'])
     // The focus goes from the field to the microphone. A finger shows no focus ring, also after the user typed a text.
     await page.evaluate(() => Object.assign(window, { refuse: undefined }))
     await touch('touchStart', ...(await center('b')))
