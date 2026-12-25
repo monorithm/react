@@ -4,6 +4,7 @@ import { type ReactNode, useId, useRef } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { FOCUS } from '@monorithm/react/lib/row'
 import { useFocusExit } from '@monorithm/react/hooks/use-focus-exit'
+import { useTip } from '../tooltip/tooltip.tip'
 import { segment as segmentClass, segmentIcon, segmentLabel, segmentLabelLayer } from './segmented-control.variants'
 
 /** One option of the control. */
@@ -35,36 +36,42 @@ export function Segment({ segment, tabIndex }: { segment: SegmentedControlSegmen
   useFocusExit(ref, '[role="radiogroup"]', '[role="radio"]')
   const reasonId = useId()
   const reason = disabled && disabledReason ? reasonId : undefined
+  // segmented-control/icon: a tip shows the label.
+  const { trigger, node: tip } = useTip({ label: iconOnly ? (disabled && disabledReason) || label : undefined })
   return (
-    <BaseRadio.Root
-      ref={ref}
-      value={value}
-      disabled={disabled}
-      {...(tabIndex === undefined ? null : { tabIndex })}
-      aria-label={iconOnly ? label : undefined}
-      aria-describedby={reason}
-      data-part="segment"
-      // segmented-control/focus: the focus ring of the language, for keyboard focus only.
-      className={cx(segmentClass, FOCUS)}
-    >
-      {icon ? (
-        <span aria-hidden="true" data-part="icon" className={segmentIcon}>
-          {icon}
-        </span>
-      ) : null}
-      {iconOnly ? null : (
-        <span data-part="label" className={segmentLabel}>
-          <span className={segmentLabelLayer}>{label}</span>
-          <span aria-hidden="true" className={cx(segmentLabelLayer, 'invisible font-mono-strong')}>
-            {label}
+    <>
+      <BaseRadio.Root
+        {...trigger}
+        ref={ref}
+        value={value}
+        disabled={disabled}
+        {...(tabIndex === undefined ? null : { tabIndex })}
+        aria-label={iconOnly ? label : undefined}
+        aria-describedby={reason}
+        data-part="segment"
+        // segmented-control/focus: the focus ring of the language, for keyboard focus only.
+        className={cx(segmentClass, FOCUS)}
+      >
+        {icon ? (
+          <span aria-hidden="true" data-part="icon" className={segmentIcon}>
+            {icon}
           </span>
-        </span>
-      )}
-      {reason ? (
-        <span id={reason} hidden>
-          {disabledReason}
-        </span>
-      ) : null}
-    </BaseRadio.Root>
+        ) : null}
+        {iconOnly ? null : (
+          <span data-part="label" className={segmentLabel}>
+            <span className={segmentLabelLayer}>{label}</span>
+            <span aria-hidden="true" className={cx(segmentLabelLayer, 'invisible font-mono-strong')}>
+              {label}
+            </span>
+          </span>
+        )}
+        {reason ? (
+          <span id={reason} hidden>
+            {disabledReason}
+          </span>
+        ) : null}
+      </BaseRadio.Root>
+      {tip}
+    </>
   )
 }
