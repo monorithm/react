@@ -9,6 +9,8 @@
 // The form and the motion set local custom properties (--dlg-*). The base classes read them, with the value of the
 // web form as the fallback. Thus two classes never set the same property.
 
+import { EDGE } from '@monorithm/react/lib/forced-colors'
+
 export type DialogVariant = 'confirm' | 'destructive'
 
 /** The button variant of the confirm action (dialog/variant). The safe action is always a ghost button. */
@@ -41,7 +43,7 @@ export const dialogScrim = [
   `fixed inset-0 ${LAYER} bg-mono-scrim`,
   '[transition-property:opacity]',
   dialogDurations,
-  'data-[starting-style]:opacity-0 data-[ending-style]:opacity-0',
+  'data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[moving]:transition-none',
 ].join(' ')
 
 /** The place of the container in the window: the center, or the bottom edge for the phone form. */
@@ -59,6 +61,7 @@ export const dialogContainer = [
   'relative flex flex-col outline-none',
   // dialog/container: the raised fill and the overlay shadow. The 1 px ring of the shadow is the edge.
   'bg-mono-raised shadow-mono-overlay text-start',
+  EDGE,
   // dialog/width: 440 px wide, never more than the window. dialog/phone: the full width of the window.
   'w-[var(--dlg-width,var(--mono-dialog-container-width))] max-w-full max-mono-tablet:[--dlg-width:100%]',
   // dialog/overflow: the dialog stays inside the window. When the content is higher than the window, the content scrolls.
@@ -85,12 +88,14 @@ export const dialogContainer = [
   'data-[starting-style]:scale-[var(--dlg-from-scale,var(--mono-scale-dialog-in))] data-[ending-style]:scale-[var(--dlg-from-scale,var(--mono-scale-dialog-in))]',
   'data-[starting-style]:translate-y-[var(--dlg-from-y,0px)] data-[ending-style]:translate-y-[var(--dlg-from-y,0px)]',
   'data-[starting-style]:opacity-[var(--dlg-from-opacity,0)] data-[ending-style]:opacity-[var(--dlg-from-opacity,0)]',
+  // dialog/phone-close: a drag down moves the sheet with no transition. The engine of the drag gets each vertical pan.
+  'max-mono-tablet:touch-pan-x max-mono-tablet:touch-pinch-zoom data-[moving]:transition-none data-[moving]:select-none',
 ].join(' ')
 
 /** The handle of the sheet: on the phone form only (dialog/phone). It is out of the flow, thus it adds no gap. */
 export const dialogHandle = [
   'hidden max-mono-tablet:block absolute top-(--mono-dialog-handle-inset) left-1/2 -translate-x-1/2',
-  'w-(--mono-dialog-handle-width) h-(--mono-dialog-handle-height) rounded-mono-full bg-mono-line-strong',
+  'w-(--mono-dialog-handle-width) h-(--mono-dialog-handle-height) rounded-mono-full bg-mono-line-strong forced-colors:bg-[CanvasText]',
 ].join(' ')
 
 /** The title and the text. dialog/spacing: the gap between the title and the text is 6 px. */
@@ -117,4 +122,4 @@ export const dialogFooter = [
  * The height of an action on the phone form: control-lg (dialog/footer-phone). The Button sets control-md. A variant
  * class comes after a base class in the CSS of Tailwind, thus this class replaces the height in a narrow window only.
  */
-export const dialogActionPhone = 'max-mono-tablet:h-(--mono-size-control-lg)'
+export const dialogActionPhone = 'max-mono-tablet:min-h-(--mono-size-control-lg)'

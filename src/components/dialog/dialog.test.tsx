@@ -3,7 +3,7 @@
 // forms, and the motion. Base UI renders no dialog in static markup, thus these tests examine the behavior.
 import fs from 'node:fs'
 import path from 'node:path'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -59,6 +59,7 @@ beforeAll(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('Dialog', () => {
@@ -71,7 +72,7 @@ describe('Dialog', () => {
       'dialog/type', 'dialog/density', 'dialog/overflow', 'dialog/footer', 'dialog/footer-phone', 'dialog/phone',
       'dialog/phone-close', 'dialog/tablet', 'dialog/target', 'dialog/focus', 'dialog/direction', 'dialog/direction-motion',
       'dialog/motion', 'dialog/motion-phone', 'dialog/motion-reduced', 'dialog/moment', 'dialog/no-direct-feedback',
-      'dialog/disabled', 'dialog/surfaces', 'dialog/tv', 'dialog/car', 'dialog/watch', 'dialog/xr', 'dialog/foldable',
+      'dialog/disabled', 'dialog/forced-colors', 'dialog/surfaces', 'dialog/tv', 'dialog/car', 'dialog/watch', 'dialog/xr', 'dialog/foldable',
       'dialog/return-menu',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -598,7 +599,7 @@ describe('Dialog', () => {
     await screen.findByRole('alertdialog')
     const footer = dialog().querySelector('[data-part="footer"]') as HTMLElement
     expect(footer.className).toContain('max-mono-tablet:[--dlg-footer-direction:column-reverse]')
-    expect(confirm().className).toContain('max-mono-tablet:h-(--mono-size-control-lg)')
+    expect(confirm().className).toContain('max-mono-tablet:min-h-(--mono-size-control-lg)')
   })
 
   it('dialog/phone: the phone form starts below the geometry phone.below-width, the value of the breakpoint tablet', () => {
@@ -682,9 +683,67 @@ describe('Dialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' })))
   })
 
-  it('dialog/phone-close: the drag down is a part of the draggable sheet, not of this dialog (review)', () => {
-    // This dialog has the look of a sheet on a phone, with no drag. The Bottom sheet component has the drag.
-    expect(clause('dialog/phone-close').text).toContain('drag down')
+  /** A drag down of 200 px on the title, with a sheet of 300 px. */
+  function dragDown() {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
+    const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 100, bubbles: true }
+    fireEvent.pointerDown(dialog().querySelector('[data-part="title"]') as HTMLElement, { ...pointer, clientY: 500 })
+    for (const clientY of [520, 600, 700]) act(() => void window.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientY })))
+    act(() => void window.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientY: 700 })))
+  }
+
+  it('dialog/phone-close and dialog/moment: a drag down closes the dialog with no change; the moment close comes at the release', async () => {
+    phoneWindow(true)
+    const onMoment = vi.fn<(e: MomentEvent) => void>()
+    const onConfirm = vi.fn()
+    const onOpenChange = vi.fn()
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <Delete onConfirm={onConfirm} onOpenChange={onOpenChange} />
+      </MomentProvider>,
+    )
+    await openDialog(userEvent.setup())
+    const moments = () => onMoment.mock.calls.map(([e]) => e).filter((e) => e.source === 'dialog').map((e) => e.moment)
+    dragDown()
+    expect(moments()).toEqual(['open', 'close'])
+    expect(onOpenChange.mock.calls).toEqual([[true]])
+    await closed()
+    expect(moments()).toEqual(['open', 'close'])
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]])
+    expect(onConfirm).not.toHaveBeenCalled()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' })))
+  })
+
+  it('dialog/phone-close: a controlled dialog that stays open comes back after the drag, and its next close has its moment', async () => {
+    phoneWindow(true)
+    const onMoment = vi.fn<(e: MomentEvent) => void>()
+    const onOpenChange = vi.fn()
+    const ui = (open: boolean) => (
+      <MomentProvider onMoment={onMoment}>
+        <Delete open={open} onOpenChange={onOpenChange} />
+      </MomentProvider>
+    )
+    const view = render(ui(true))
+    await screen.findByRole('alertdialog')
+    dragDown()
+    // A render of the app during the exit gives no moment.
+    view.rerender(ui(true))
+    await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[false]]))
+    await waitFor(() => expect(dialog().hasAttribute('data-moving')).toBe(false))
+    expect(dialog().style.translate).toBe('')
+    expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close'])
+    view.rerender(ui(false))
+    await closed()
+    expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close', 'close'])
+  })
+
+  it('dialog/phone-close: on the web form, a drag does not move the dialog', async () => {
+    phoneWindow(false)
+    render(<Delete defaultOpen />)
+    await screen.findByRole('alertdialog')
+    dragDown()
+    await tick()
+    expect(dialog().style.translate).toBe('')
   })
 
   it('dialog/tablet: from 768 px wide, the dialog is in the center with the web footer (measured in Chrome)', () => {
@@ -816,7 +875,7 @@ describe('Dialog', () => {
     await openDialog(user)
     const button = confirm()
     expect(button.getAttribute('aria-disabled')).toBe('true')
-    expect(button.className).toContain('data-[disabled]:opacity-(--mono-opacity-disabled)')
+    expect(button.className).toContain('data-[disabled]:not-data-[loading]:opacity-(--mono-opacity-disabled)')
     expect(screen.getByRole('button', { name: 'Delete product', description: reason })).toBe(button)
     expect(within(dialog()).getByText(reason)).toBeTruthy()
     await user.tab()

@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Dialog } from '@monorithm/react/components/dialog/dialog'
 import { DialogContent } from '@monorithm/react/components/dialog/dialog.content'
 import { dialogContainer, dialogScrim, dialogViewport, type DialogVariant } from '@monorithm/react/components/dialog/dialog.variants'
+import { type Client, openClient } from './bundle'
 import { box, buildCss, openPage, style } from './harness'
 
 let browser: Browser
@@ -421,5 +422,80 @@ describe('Dialog in Chrome', () => {
     }
     await cdp.send('Emulation.clearDeviceMetricsOverride')
     await cdp.detach()
+  })
+})
+
+describe('Dialog in Chrome: the drag on a phone', () => {
+  let client: Client
+  beforeAll(async () => {
+    client = await openClient(
+      { app: 'data-density="touch"' },
+      `
+import { useState } from 'react'
+import { Dialog } from '@monorithm/react/components/dialog/dialog'
+function App() {
+  const [asked, setAsked] = useState(0)
+  const [open, setOpen] = useState(false)
+  const text = { title: 'Delete this product?', description: 'The product goes to the trash.', confirmLabel: 'Delete product', cancelLabel: 'Keep product', onConfirm: () => (window.deleted = true) }
+  return (
+    <>
+      <Dialog {...text} trigger={<button>Delete</button>} />
+      <Dialog {...text} trigger={<button>Stay</button>} open={open} onOpenChange={(next) => (setAsked((n) => n + 1), next && setOpen(true))} />
+      <output>{asked}</output>
+    </>
+  )
+}
+const cells = { app: <App /> }
+`,
+    )
+  }, 60_000)
+  afterAll(() => client?.browser.close())
+
+  /** Opens the dialog, and gives a drag by the finger distance dy, from the confirm button. */
+  async function openDialog(name: string, width = 390) {
+    const phone = await client.open({ width, height: 844 })
+    await phone.getByRole('button', { name, exact: true }).click()
+    const sheet = phone.getByRole('alertdialog')
+    await phone.waitForTimeout(450)
+    const rest = await sheet.boundingBox()
+    const drag = async (dy: number, release = true) => {
+      const from = await phone.getByRole('button', { name: 'Delete product' }).boundingBox()
+      const [x, y] = [(from?.x ?? 0) + 40, (from?.y ?? 0) + 10]
+      await phone.mouse.move(x, y)
+      await phone.mouse.down()
+      await phone.mouse.move(x, y + 8 + dy, { steps: 4 })
+      if (release) await phone.mouse.up()
+    }
+    return { phone, sheet, rest: rest as NonNullable<typeof rest>, drag }
+  }
+
+  it('dialog/phone-close: a drag down from an action closes the dialog with no change, and the focus goes back', async () => {
+    const { phone, sheet, rest, drag } = await openDialog('Delete')
+    expect(rest.y + rest.height).toBe(844)
+    await drag(60, false)
+    expect((await sheet.boundingBox())?.y).toBeCloseTo(rest.y + 60, 0)
+    expect(Number(await phone.locator('[data-part="scrim"]').evaluate((el) => getComputedStyle(el).opacity))).toBeCloseTo(1 - 60 / rest.height, 1)
+    await phone.mouse.up()
+    await sheet.waitFor({ state: 'detached' })
+    expect(await phone.evaluate(() => (window as unknown as { deleted?: boolean }).deleted)).toBeUndefined()
+    expect(await phone.getByRole('button', { name: 'Delete', exact: true }).evaluate((el) => el === document.activeElement)).toBe(true)
+  })
+
+  it('dialog/phone-close: a dialog that the app keeps open comes back to its place', async () => {
+    const { phone, sheet, rest, drag } = await openDialog('Stay')
+    for (const times of ['2', '3']) {
+      await drag(rest.height * 0.6)
+      await expect.poll(() => phone.locator('output').textContent()).toBe(times)
+      await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(rest.y)
+      await expect.poll(() => sheet.evaluate((el) => (el as HTMLElement).style.translate)).toBe('')
+    }
+  })
+
+  it('dialog/tablet: from 768 px wide, a drag does not move the dialog', async () => {
+    const { phone, sheet, rest, drag } = await openDialog('Delete', 768)
+    await drag(100, false)
+    expect((await sheet.boundingBox())?.y).toBe(rest.y)
+    await phone.mouse.up()
+    expect(await sheet.isVisible()).toBe(true)
   })
 })
