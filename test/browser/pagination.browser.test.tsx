@@ -121,8 +121,9 @@ const cells = { list: <>{space}<Pagination page={2} pageCount={12} shown={20} to
     await atTheBottom()
     await live.setViewportSize({ width: 800, height: 300 })
     await expect.poll(focused, { timeout: 5_000 }).toEqual(['Page 2', true])
-    // After a press with a pointer, the user reads the top of the page. The page stays there.
+    // After a press with a pointer, the user reads the top of the page. The page stays there, also when the focus came from a key.
     await live.setViewportSize({ width: 700, height: 720 })
+    await live.getByRole('button', { name: 'Load more' }).focus()
     await live.getByRole('button', { name: 'Load more' }).click()
     await live.evaluate(() => window.scrollTo({ top: 0 }) as unknown as undefined)
     await live.setViewportSize({ width: 800, height: 300 })
