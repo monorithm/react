@@ -14,8 +14,12 @@ import { CardFooter } from '@monorithm/react/components/card/card.footer'
 import { CardHeader } from '@monorithm/react/components/card/card.header'
 import { CardMedia } from '@monorithm/react/components/card/card.media'
 import { CardStat } from '@monorithm/react/components/card/card.stat'
+import { Badge } from '@monorithm/react/components/badge/badge'
 import { Button } from '@monorithm/react/components/button/button'
 import { IconButton } from '@monorithm/react/components/icon-button/icon-button'
+import { type Client, openClient } from './bundle'
+import { contrast } from './contrast'
+import { misfits } from './fits'
 import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -58,11 +62,18 @@ const stat = (
 )
 const content = (
   <Card variant="content" href="#product-opened" className="content">
-    <CardMedia counter="Photo 1 of 4" badge="In stock">
+    <CardMedia counter="Photo 1 of 4" badge="New">
       {photo}
     </CardMedia>
     <CardHeader level={3} title="Kente scarf" action={<IconButton className="save" label="Save" icon={<Dot />} />} />
-    <CardBody>{'Northside Crafts \u00b7 120.00'}</CardBody>
+    <CardBody>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span className="price">120.00</span>
+        <Badge className="stock" tone="success">
+          In stock
+        </Badge>
+      </div>
+    </CardBody>
   </Card>
 )
 /** An interactive card with a nested control. The center of the card is on the body, not on a control. */
@@ -488,17 +499,30 @@ describe('Card in Chrome', () => {
     expect(await page.locator('#loading .busy [data-part="target"]').isVisible()).toBe(false)
   })
 
-  it('card/loading: the shimmer moves across each shape in 1,500 ms with the linear curve', async () => {
+  it('card/loading: the shimmer moves across each shape in 1,500 ms with the linear curve, and it stops after 5 s', async () => {
     const s = '#loading .busy [data-part="title"]'
     expect(await style(page, s, 'animation-name', '::after')).toBe('mono-card-shimmer')
     expect(await style(page, s, 'animation-duration', '::after')).toBe('1.5s')
     expect(await style(page, s, 'animation-timing-function', '::after')).toBe('cubic-bezier(0, 0, 1, 1)')
     expect(await style(page, s, 'background-image', '::after')).toContain('rgba(255, 255, 255, 0.05)')
-    // The keyframes are in the document, and the band moves: the motion changes only the transform.
-    expect(await page.evaluate(() => document.getAnimations().some((a) => (a as CSSAnimation).animationName === 'mono-card-shimmer'))).toBe(true)
-    const first = await style(page, s, 'translate', '::after')
-    await page.waitForTimeout(300)
-    expect(await style(page, s, 'translate', '::after')).not.toBe(first)
+    // The shimmer stops 5 s after the page opens, thus a copy of the card starts it again. The band moves from out of the
+    // shape at the start edge to out of the shape at the end edge: the motion changes only the transform.
+    await page.locator('#loading .busy').evaluate((el) => el.replaceWith(el.cloneNode(true)))
+    const shimmer = await page.locator(s).evaluate((el) => {
+      const [move, ...others] = el.getAnimations({ subtree: true }) as CSSAnimation[]
+      if (!move || others.length) return null
+      move.pause()
+      const at = [0, 750, 1499.9].map((time) => {
+        move.currentTime = time
+        return Math.round(Number.parseFloat(getComputedStyle(el, '::after').translate))
+      })
+      const { activeDuration } = move.effect!.getComputedTiming()
+      move.finish()
+      return { name: move.animationName, at, stops: Math.round(Number(activeDuration)), rest: getComputedStyle(el, '::after').translate }
+    })
+    // card/loading: the shimmer stops after 5,000 ms, and no band of light stays on the shape.
+    expect(shimmer).toEqual({ name: 'mono-card-shimmer', at: [-100, 0, 100], stops: 5000, rest: '-100%' })
+    expect(await style(page, s, 'animation-iteration-count', '::after')).toBe('3.33333')
   })
 
   it('card/direction: in right-to-left, the title is at the right, the actions at the left, and the counter at the top right', async () => {
@@ -603,13 +627,158 @@ describe('Card in Chrome', () => {
     expect(p.y).toBeGreaterThan(t.y + t.height)
   })
 
-  it('card/content-counter: the photo counter and the stock badge are text at the top corners of the photo', async () => {
+  it('card/content-counter: the counter is on a scrim at the top start corner of the photo; the stock is on the line of the price', async () => {
+    const card = '#dir-ltr .content'
+    const counter = `${card} [data-part="counter"]`
+    const [m, c] = [await box(page, `${card} [data-part="media"]`), await box(page, counter)]
+    expect(await page.locator(counter).textContent()).toBe('Photo 1 of 4')
+    expect([c.x - m.x, c.y - m.y]).toEqual([8, 8])
+    // The colors of a label on a picture, the same in the two themes.
+    expect([await style(page, counter, 'background-color'), await style(page, counter, 'color')]).toEqual(['rgba(0, 0, 0, 0.55)', 'rgb(255, 255, 255)'])
+    // The stock is a badge with text. It is below the photo, at the end side of the line of the price.
+    const [price, stock] = [await box(page, `${card} .price`), await box(page, `${card} .stock`)]
+    const body = await box(page, `${card} [data-part="body"]`)
+    expect(await page.locator(`${card} .stock`).textContent()).toBe('In stock')
+    expect(stock.y).toBeGreaterThan(m.y + m.height)
+    expect(Math.abs(price.y + price.height / 2 - (stock.y + stock.height / 2))).toBeLessThan(1)
+    expect([price.x, stock.x + stock.width]).toEqual([body.x, body.x + body.width])
+  })
+
+  it('card/content-counter: a badge of the app on the photo is at the top end corner, on the surface fill', async () => {
     const m = await box(page, '#dir-ltr .content [data-part="media"]')
-    const b = await box(page, '#dir-ltr .content [data-part="badge"]')
-    expect(await page.locator('#dir-ltr .content [data-part="counter"]').textContent()).toBe('Photo 1 of 4')
-    expect(await page.locator('#dir-ltr .content [data-part="badge"]').textContent()).toBe('In stock')
-    expect(m.x + m.width - (b.x + b.width)).toBe(8)
-    expect(await style(page, '#dir-ltr .content [data-part="badge"]', 'background-color')).toBe('rgb(20, 20, 20)')
-    expect(await style(page, '#dir-ltr .content [data-part="badge"]', 'color')).toBe('rgb(245, 245, 245)')
+    const badge = '#dir-ltr .content [data-part="badge"]'
+    const b = await box(page, badge)
+    expect(await page.locator(badge).textContent()).toBe('New')
+    expect([m.x + m.width - (b.x + b.width), b.y - m.y]).toEqual([8, 8])
+    expect([await style(page, badge, 'background-color'), await style(page, badge, 'color')]).toEqual(['rgb(20, 20, 20)', 'rgb(245, 245, 245)'])
+  })
+})
+
+/** The client code of a card: the status text comes 5 s after the start of a load. */
+describe('A card that loads in Chrome', () => {
+  let client: Client
+  beforeAll(async () => {
+    client = await openClient(
+      { cards: 'style="width:360px"' },
+      `
+import { useState } from 'react'
+import { Card, CardBody, CardHeader, CardMedia, CardStat } from '@monorithm/react/components/card'
+import { Skeleton } from '@monorithm/react/components/progress'
+
+function Cards() {
+  const [loading, setLoading] = useState(false)
+  // The bundle imports flushSync. With it, the timer of the card starts before the test moves the clock of the page.
+  window.load = (value) => flushSync(() => setLoading(value))
+  return (
+    <>
+      <style>{'.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px } .list > :not(:last-child) { margin-block-end: 16px } .list { padding: 1px }'}</style>
+      <div className="grid2">
+        <Card loading={loading} className="one">
+          <CardMedia counter="Photo 1 of 4">
+            <img alt="" width={300} height={100} />
+          </CardMedia>
+          <CardHeader level={3} title="Sample item" />
+          <CardBody>A short text</CardBody>
+        </Card>
+        <Card className="two">
+          <CardBody>The next card</CardBody>
+        </Card>
+      </div>
+      <div className="list">
+        <Card variant="stat" loading={loading} loadingLabel="This takes longer than usual" className="long">
+          <CardStat level={3} label="Visits" value="18,420" />
+        </Card>
+      </div>
+      <Skeleton className="group" label="Loading the orders" loading={loading} shapes={['a', 'b'].map((key) => <Card key={key} loading><CardBody>An order</CardBody></Card>)} />
+    </>
+  )
+}
+const cells = { cards: <Cards /> }
+`,
+    )
+  }, 60_000)
+  afterAll(() => client?.browser.close())
+
+  /** Starts a load, or ends it. */
+  const load = (p: Page, loading: boolean) => p.evaluate((value) => (window as unknown as { load: (value: boolean) => void }).load(value), loading)
+  /** Moves the clock of the page to the limit, and waits until the two cards show their status text. */
+  const expire = async (p: Page) => {
+    await p.clock.runFor(5000)
+    for (const card of ['.one', '.long']) await p.locator(`${card} [data-part="status"]`).waitFor()
+  }
+  const sizes = async (p: Page) => ({ one: await box(p, '.one'), two: await box(p, '.two'), long: await box(p, '.long'), list: await box(p, '.list') })
+
+  it('card/loading: the status text shows after 5 s at the center of the card; no card changes its size or its place', async () => {
+    const p = await client.open({ width: 390 })
+    await p.clock.install()
+    const rest = await sizes(p)
+    const told = () => p.locator('.grid2, .list').getByRole('status').allTextContents()
+    /** Hides the cards and shows them again, and then counts the shapes that move. */
+    const running = () =>
+      p.evaluate(() => {
+        const app = document.querySelector('.grid2')?.parentElement as HTMLElement
+        app.style.display = 'none'
+        void app.offsetWidth
+        app.style.display = ''
+        return app.getAnimations({ subtree: true }).length
+      })
+    await load(p, true)
+    expect([await p.locator('.one[aria-busy], .long[aria-busy]').count(), await p.locator('[data-part="status"]').count()]).toEqual([2, 0])
+    // The announcers are there, with no text, and they have no place in the grid or at the end of the list.
+    expect(await told()).toEqual(['', ''])
+    expect(await running()).toBeGreaterThan(0)
+    expect(await sizes(p)).toEqual(rest)
+    await expire(p)
+    // A group has one status text: the text of its Skeleton.
+    expect(await p.locator('[data-part="status"]:visible').allTextContents()).toEqual(['Loading', 'This takes longer than usual', 'Loading the orders'])
+    expect(await told()).toEqual(['Loading', 'This takes longer than usual'])
+    expect(await sizes(p)).toEqual(rest)
+    // The shimmer does not start again when the cards were hidden and show again.
+    expect(await running()).toBe(0)
+    const mid = (b: { x: number; y: number; width: number; height: number }) => [b.x + b.width / 2, b.y + b.height / 2].map(Math.round)
+    for (const card of ['.one', '.long']) expect(mid(await box(p, `${card} [data-part="status"]`))).toEqual(mid(await box(p, card)))
+    await load(p, false)
+    expect([await p.locator('[data-part="status"]').count(), await told(), await sizes(p)]).toEqual([0, [], rest])
+  })
+
+  it('card/loading: the status text has the tokens of the contract, and a long word breaks; in right-to-left, the shimmer goes to the left', async () => {
+    const p = await client.open({ width: 390 })
+    await p.clock.install()
+    await load(p, true)
+    const direction = () => p.locator('.one [data-part="title"]').evaluate((el) => getComputedStyle([el, ...el.querySelectorAll('*')].find((e) => getComputedStyle(e, '::after').animationName !== 'none') ?? el, '::after').animationDirection)
+    expect(await direction()).toBe('normal')
+    await p.evaluate(() => (document.documentElement.dir = 'rtl'))
+    expect(await direction()).toBe('reverse')
+    await expire(p)
+    const looks = await p.locator('.one [data-part="status"]').evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.cssText = 'color:var(--mono-color-role-fg-muted);background-color:var(--mono-color-role-surface);border-radius:var(--mono-radius-sm);font-size:var(--mono-font-size-small);pointer-events:none'
+      el.parentElement?.append(probe)
+      const read = (e: Element) => ['color', 'backgroundColor', 'borderTopLeftRadius', 'fontSize', 'pointerEvents'].map((name) => getComputedStyle(e)[name as 'color'])
+      const pair = [read(el), read(probe)]
+      probe.remove()
+      el.textContent = 'x'.repeat(60)
+      return { pair, breaks: el.scrollWidth <= el.clientWidth }
+    })
+    expect(looks.pair[0]).toEqual(looks.pair[1])
+    const [card, text] = [await box(p, '.one'), await box(p, '.one [data-part="status"]')]
+    expect([looks.breaks, text.x >= card.x, text.x + text.width <= card.x + card.width]).toEqual([true, true, true])
+  })
+
+  it('card/loading: the status text has a contrast of 4.5 or more in each theme, and a larger text of the user is not cut', async () => {
+    const p = await client.open({ width: 390 })
+    await p.clock.install()
+    await load(p, true)
+    await expire(p)
+    for (const theme of ['dark', 'light']) {
+      await p.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
+      expect(await contrast(p, '.one [data-part="status"]')).toBeGreaterThan(4.5)
+    }
+    await p.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    expect(await misfits(p)).toEqual([])
+    for (const name of ['.one', '.long']) {
+      const [card, text] = [await box(p, name), await box(p, `${name} [data-part="status"]`)]
+      expect([name, text.x >= card.x, text.x + text.width <= card.x + card.width, text.y >= card.y, text.y + text.height <= card.y + card.height]).toEqual([name, true, true, true, true])
+    }
   })
 })

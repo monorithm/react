@@ -1,15 +1,19 @@
 // The tests of the Card. Each name starts with the id of a clause of ir/contracts/card.json. The browser test
 // (test/browser/card.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { type AnchorHTMLAttributes, createRef, type ReactNode } from 'react'
+import { type AnchorHTMLAttributes, createRef, type CSSProperties, type ReactNode } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { tokens } from '@monorithm/react/tokens/values'
+import { Badge } from '../badge/badge'
 import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
+import { Skeleton } from '../progress/progress.skeleton'
 import { Card, type CardProps } from './card'
 import { CardBody } from './card.body'
 import { CardChart } from './card.chart'
@@ -34,6 +38,7 @@ interface OrderProps {
   disabled?: boolean
   disabledReason?: string
   loading?: boolean
+  loadingLabel?: string
   action?: ReactNode
   children?: ReactNode
 }
@@ -56,6 +61,7 @@ const parts = (el: Element) =>
 
 afterEach(() => {
   window.location.hash = ''
+  vi.useRealTimers()
 })
 
 describe('Card', () => {
@@ -118,11 +124,13 @@ describe('Card', () => {
           </CardChart>
         </Card>
         <Card variant="content" href="/products/1">
-          <CardMedia counter="Photo 1 of 4" badge="In stock">
+          <CardMedia counter="Photo 1 of 4" badge="New">
             {photo}
           </CardMedia>
           <CardHeader level={3} title="Kente scarf" />
-          <CardBody>{'Northside Crafts \u00b7 120.00'}</CardBody>
+          <CardBody>
+            120.00 <Badge tone="success">In stock</Badge>
+          </CardBody>
         </Card>
         <Order href="/orders/7" disabled disabledReason="The order is archived" />
         <Order onClick={() => {}} disabled disabledReason="The order is archived" />
@@ -306,7 +314,7 @@ describe('Card', () => {
     const { container } = render(
       <>
         <Card variant="content">
-          <CardMedia counter="Photo 1 of 4" badge="In stock">
+          <CardMedia counter="Photo 1 of 4" badge="New">
             {photo}
           </CardMedia>
           <CardHeader level={3} title="Kente scarf" />
@@ -428,10 +436,106 @@ describe('Card', () => {
     expect(document.head.querySelector('style[data-href="mono-card-shimmer"]')?.textContent).toContain('@keyframes mono-card-shimmer')
   })
 
+  /** The status text on the shapes, and the announcers of the page. */
+  const status = (container: HTMLElement) => container.querySelector('[data-part="status"]')
+  const told = () => screen.queryAllByRole('status').map((e) => e.textContent)
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+
+  it('card/loading: the card gives the shapes the number of loops in 5 s; the style of the app stays and wins', () => {
+    const at = (loading: boolean, style: CSSProperties) => (
+      <Card loading={loading} style={style}>
+        <CardBody>Three items</CardBody>
+      </Card>
+    )
+    const { container, rerender } = render(at(true, { width: 200 }))
+    const { style } = card(container)
+    expect([tokens['duration.shimmer-limit'].value.value, tokens['duration.shimmer'].value.value]).toEqual([5000, 1500])
+    expect([style.getPropertyValue('--card-shimmer-count'), style.width]).toEqual([String(5000 / 1500), '200px'])
+    const shape = container.querySelector('[data-part="body"]')?.className
+    expect(shape).toContain('_var(--card-shimmer-count)_')
+    expect(shape).not.toContain('infinite')
+    // At rest, the band of light is out of the shape. Thus no band stays after the last loop.
+    expect(shape).toContain('after:-translate-x-full')
+    rerender(at(true, { '--card-shimmer-count': 1 } as CSSProperties))
+    expect(style.getPropertyValue('--card-shimmer-count')).toBe('1')
+    rerender(at(false, { width: 200 }))
+    expect(card(container).getAttribute('style')).toBe('width: 200px;')
+  })
+
+  it('card/loading: after 5 s, a status text shows in the busy card, and the announcer out of the card tells it one time', () => {
+    vi.useFakeTimers()
+    const { container } = render(<Order loading />)
+    // The announcer is there before its text. It has no place in a grid or in a flex parent (sr-only is absolute).
+    const announcer = screen.getByRole('status')
+    expect([card(container).contains(announcer), announcer.className, announcer.textContent]).toEqual([false, 'sr-only', ''])
+    const changes = new MutationObserver(() => {})
+    changes.observe(announcer, { childList: true, characterData: true, subtree: true })
+    wait(4999)
+    expect([status(container), told()]).toEqual([null, ['']])
+    wait(1)
+    const text = status(container) as HTMLElement
+    expect([text.textContent, text.getAttribute('aria-hidden'), text.closest('[aria-busy="true"]')]).toEqual(['Loading', 'true', card(container)])
+    // It is absolute, thus the size of the card does not change (measured in Chrome).
+    expect(text.className).toMatch(/(^| )absolute( |$)/)
+    wait(60_000)
+    expect(told()).toEqual(['Loading'])
+    expect([announcer.isConnected, changes.takeRecords().length]).toEqual([true, 1])
+  })
+
+  it('card/loading: the end of the load removes the status text, and a new load starts the limit again', () => {
+    vi.useFakeTimers()
+    const { container, rerender, unmount } = render(<Order loading loadingLabel="Loading the order" />)
+    wait(5000)
+    expect([status(container)?.textContent, told()]).toEqual(['Loading the order', ['Loading the order']])
+    rerender(<Order />)
+    expect([status(container), told(), vi.getTimerCount()]).toEqual([null, [], 0])
+    // This load ends before the limit.
+    rerender(<Order loading />)
+    expect([status(container), told()]).toEqual([null, ['']])
+    wait(3000)
+    rerender(<Order />)
+    expect(vi.getTimerCount()).toBe(0)
+    rerender(<Order loading />)
+    wait(4999)
+    expect([status(container), told()]).toEqual([null, ['']])
+    // A different text in the same load does not start the limit again.
+    rerender(<Order loading loadingLabel="One moment" />)
+    wait(1)
+    expect([status(container)?.textContent, told()]).toEqual(['One moment', ['One moment']])
+    rerender(<Order />)
+    rerender(<Order loading />)
+    expect(vi.getTimerCount()).toBe(1)
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('card/loading: with an empty text, the cards of a group show no status and tell nothing; the Skeleton does it one time', () => {
+    vi.useFakeTimers()
+    const cards = ['a', 'b'].map((key) => <Order key={key} loading loadingLabel="" />)
+    const { container, rerender } = render(<>{cards}</>)
+    expect(vi.getTimerCount()).toBe(0)
+    wait(5000)
+    expect([status(container), told(), container.childElementCount]).toEqual([null, [], 2])
+    rerender(<Skeleton label="Loading the orders" loading shapes={cards} />)
+    wait(5000)
+    expect([...container.querySelectorAll('[data-part="status"]')].map((e) => e.textContent)).toEqual(['Loading the orders'])
+    expect(told()).toEqual(['Loading the orders'])
+  })
+
+  it('card/loading: a card that does not load has no announcer; a server gives a card that loads with an announcer and no text', () => {
+    const { container } = render(<Order />)
+    expect([...container.children]).toEqual([card(container)])
+    expect(renderToString(<Order />)).not.toContain('role="status"')
+    const markup = renderToString(<Order loading />)
+    expect(markup).toContain('<span role="status" data-part="announcer" class="sr-only"></span>')
+    expect(markup).toContain(`--card-shimmer-count:${5000 / 1500}`)
+    expect(markup).not.toContain('data-part="status"')
+  })
+
   it('card/direction: the parts use the start side and the end side, not left and right (measured in Chrome)', () => {
     const { container } = render(
       <Card variant="content">
-        <CardMedia counter="Photo 1 of 4" badge="In stock">
+        <CardMedia counter="Photo 1 of 4" badge="New">
           {photo}
         </CardMedia>
         <CardHeader level={3} title="Kente scarf" action={more()} />
@@ -595,9 +699,7 @@ describe('Card', () => {
   it('card/content: a content card shows the photo, the title, the owner, and the value (the content is from the screen)', () => {
     const { container } = render(
       <Card variant="content" href="/products/1">
-        <CardMedia counter="Photo 1 of 4" badge="In stock">
-          {photo}
-        </CardMedia>
+        <CardMedia counter="Photo 1 of 4">{photo}</CardMedia>
         <CardHeader level={3} title="Kente scarf" />
         <CardBody>{'Northside Crafts \u00b7 120.00'}</CardBody>
       </Card>,
@@ -609,24 +711,50 @@ describe('Card', () => {
     expect([...card(container).children].map((e) => e.getAttribute('data-part'))).toEqual(['media', 'header', 'body'])
   })
 
-  it('card/content-counter: the photo has a counter and a stock badge, as text; the two props are necessary', () => {
-    render(
+  it('card/content-counter: the photo has a counter on a scrim, and the stock is a badge with text in the body; one photo has no counter', () => {
+    const item = (counter?: ReactNode) => (
       <Card variant="content">
-        <CardMedia counter="Photo 1 of 4" badge="Sold out">
-          {photo}
-        </CardMedia>
+        <CardMedia counter={counter}>{photo}</CardMedia>
         <CardHeader level={3} title="Kente scarf" />
-      </Card>,
+        <CardBody>
+          120.00 <Badge>Sold out</Badge>
+        </CardBody>
+      </Card>
     )
-    expect(screen.getByText('Photo 1 of 4').dataset.part).toBe('counter')
-    expect(screen.getByText('Sold out').dataset.part).toBe('badge')
-    // @ts-expect-error card/content-counter: a photo with no counter and no badge.
-    const none = <CardMedia>{photo}</CardMedia>
+    const { container, rerender } = render(item('Photo 1 of 4'))
+    const media = container.querySelector('[data-part="media"]') as HTMLElement
+    expect([...media.children].map((e) => e.getAttribute('data-part'))).toEqual([null, 'counter'])
+    const counter = screen.getByText('Photo 1 of 4')
+    expect(counter.className).toContain('bg-mono-media-scrim text-mono-media-fg')
+    expect(counter.className).toContain('start-(--mono-card-media-inset)')
+    expect(screen.getByText('Sold out').closest('[data-part="body"]')?.textContent).toBe('120.00 Sold out')
+    for (const none of [undefined, null, false, '']) {
+      rerender(item(none))
+      expect(media.childElementCount).toBe(1)
+    }
+  })
+
+  it('card/content-counter: a badge on the photo is optional, and it shows only when the app gives a text', () => {
+    const item = (badge?: ReactNode) => (
+      <Card variant="content">
+        <CardMedia badge={badge}>{photo}</CardMedia>
+      </Card>
+    )
+    const { container, rerender } = render(item('New'))
+    const badge = container.querySelector('[data-part="badge"]') as HTMLElement
+    expect(badge.textContent).toBe('New')
+    expect(badge.className).toContain('end-(--mono-card-media-inset) bg-mono-surface text-mono-fg-strong')
+    for (const none of [undefined, null, false, '']) {
+      rerender(item(none))
+      expect(container.querySelector('[data-part="badge"]')).toBeNull()
+    }
+    // @ts-expect-error card/content: a content card shows the photo, thus the part has one.
+    const none = <CardMedia counter="Photo 1 of 4" />
     expect(none).toBeTruthy()
   })
 
   it('card/availability: the stock of an item is data of the app, not of the card (review)', () => {
-    // The card shows the badge text that the app gives. The app gives the true stock of the item.
+    // The app puts the stock in the body, as a badge with text. The app gives the true stock of the item.
     expect(clause('card/availability')?.level).toBe('NEVER')
   })
 
@@ -649,7 +777,7 @@ describe('Card', () => {
     const own = (i: number) => ({ ref: refs[i], id: `part-${i}`, className: 'own', 'aria-describedby': 'hint', 'data-testid': `part-${i}` })
     render(
       <Card {...own(0)}>
-        <CardMedia {...own(1)} counter="Photo 1 of 4" badge="In stock">
+        <CardMedia {...own(1)} counter="Photo 1 of 4" badge="New">
           {photo}
         </CardMedia>
         <CardHeader {...own(2)} level={3} title="Order 12" />
