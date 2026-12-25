@@ -1,7 +1,8 @@
 // One part of an address (contract: ir/contracts/address-field.json): a text field, a phone field, or a list, with its
 // suggestions. The address gives the error of the part (address-field.state.ts). Thus each type of part shows its error at
 // the same time (address-field/error-timing).
-import { type Ref, useEffect } from 'react'
+import { type FocusEvent, type Ref, useEffect, useState } from 'react'
+import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
 import { Combobox } from '../combobox'
 import type { ComboboxControlProps } from '../combobox/combobox.control'
 import { PhoneField, type PhoneFieldProps } from '../phone-field'
@@ -35,9 +36,32 @@ export interface AddressChoiceProps extends Pick<ComboboxControlProps, 'onFocus'
 }
 
 /** A list of the address: the countries, or the regions of a country. */
-export function AddressChoice({ value, onChange, ...field }: AddressChoiceProps) {
-  const List = field.options.length > SHORT_LIST ? Combobox : Select
-  return <List {...field} value={value === '' ? null : value} onValueChange={(next) => onChange(next ?? '')} />
+export function AddressChoice({ value, onChange, onFocus, onBlur, ...field }: AddressChoiceProps) {
+  // A saved value that the list does not have stays, and the list shows it. For such a value, a native select shows and sends
+  // its first option.
+  const has = value === '' || field.options.some((option) => option.value === value)
+  const options = has ? field.options : [...field.options, { value, label: value }]
+  // address-field/focus-stays: the options can change while the list is open. The control stays until the focus goes out.
+  const [inside, setInside] = useState(false)
+  const [long, setLong] = useState(options.length > SHORT_LIST)
+  if (!inside && long !== options.length > SHORT_LIST) setLong(!long)
+  const List = long ? Combobox : Select
+  return (
+    <List
+      {...field}
+      options={options}
+      value={value === '' ? null : value}
+      onValueChange={(next) => onChange(next ?? '')}
+      onFocus={(event: FocusEvent<HTMLElement>) => {
+        setInside(true)
+        onFocus?.(event)
+      }}
+      onBlur={(event: FocusEvent<HTMLElement>) => {
+        setInside(false)
+        onBlur?.(event)
+      }}
+    />
+  )
 }
 
 /** The phone field. When it goes away, its text goes away too. */
@@ -61,7 +85,9 @@ export function AddressPartField({ part, address, messages, locale, disabled, na
   const id = part.part
   const value = values[id] ?? ''
   const usual = usualParts[id]
-  const suggestions = disabled ? [] : listOf(part.suggestions, values)
+  // address-field/focus-stays: a suggestion with the focus stays while the address is disabled.
+  const { held, follow } = useHeldFocus(disabled ?? false)
+  const suggestions = disabled && !held ? [] : listOf(part.suggestions, values)
   const focus = address.focusOf(id)
   const change = (text: string) => address.changePart(id, text)
   const shared = {
@@ -100,12 +126,28 @@ export function AddressPartField({ part, address, messages, locale, disabled, na
       {(part.multiLine ?? usual?.multiLine) ? <TextField {...text} variant="multi-line" /> : <TextField {...text} />}
       {suggestions.length > 0 ? (
         // During a press, the focus stays in the text. Thus the part is not examined before it has the suggestion.
-        <div role="group" aria-label={part.label} data-part="suggestions" {...focus} onMouseDown={(event) => event.preventDefault()} className={addressSuggestions}>
+        <div
+          role="group"
+          aria-label={part.label}
+          data-part="suggestions"
+          onFocus={(event: FocusEvent<HTMLElement>) => {
+            follow(event)
+            focus.onFocus(event)
+          }}
+          onBlur={(event: FocusEvent<HTMLElement>) => {
+            follow(event)
+            focus.onBlur(event)
+          }}
+          onMouseDown={(event) => event.preventDefault()}
+          className={addressSuggestions}
+        >
           {suggestions.map((suggestion) => (
             <button
               key={suggestion}
               type="button"
+              aria-disabled={disabled || undefined}
               onClick={() => {
+                if (disabled) return
                 change(suggestion)
                 address.search(id)
               }}

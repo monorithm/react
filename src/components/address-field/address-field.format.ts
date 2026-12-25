@@ -35,13 +35,22 @@ export interface AddressFieldPart {
   options?: readonly AddressFieldOption[] | ((values: AddressFieldTexts) => readonly AddressFieldOption[])
   /** Texts that fill the part, for example the cities of the region. The part accepts each other text. */
   suggestions?: readonly string[] | ((values: AddressFieldTexts) => readonly string[])
-  /** The parts that lose their value when this part changes: the region removes the city (address-field/dependent). */
+  /**
+   * The parts that lose their value when this part changes: the region removes the city (address-field/dependent). A part that
+   * goes away also removes the parts in its own list.
+   */
   clears?: readonly string[]
   /** The error of an empty part: "Type the city or the town." */
   missing?: string
-  /** The error of a value that is not correct, for example a postal code with an incorrect length. */
+  /**
+   * The error of a value that is not correct, for example a postal code with an incorrect length. This value has no space at its
+   * start and at its end, but the address has the text as the user typed it.
+   */
   validate?: (value: string, values: AddressFieldTexts) => string | null | undefined
-  /** Finds the values of other parts from a correct value, for example the city of a postal code (address-field/fill). */
+  /**
+   * Finds the values of other parts from a correct value, for example the city of a postal code (address-field/fill). A part
+   * that is not in the answer stays, and an empty text removes the value of its part.
+   */
   fill?: (value: string, signal: AbortSignal) => Promise<AddressFieldTexts | null | undefined>
   help?: string
   placeholder?: string
@@ -106,8 +115,10 @@ export function partError(part: AddressFieldPart, text: string, values: AddressF
 export const countryName = (format: AddressFieldFormat, locale?: Intl.LocalesArgument): string =>
   format.name ?? new Intl.DisplayNames(locale, { type: 'region' }).of(format.country) ?? format.country
 
-/** A part in braces, or round brackets that have a part. */
-const PART = /(\([^(){}]*\{[^()]*\)|\{[^{}]*\})/
+/** A part in braces, or round or square brackets that have a part. */
+const PART = /([(\uff08[][^()\uff08\uff09[\]{}]*\{[^()\uff08\uff09[\]]*[)\uff09\]]|\{[^{}]*\})/
+/** Signs that only divide two parts. A different sign belongs to its part, for example the postal mark of Japan. */
+const DIVIDER = /^[\s,;/|\u00b7\u060c\u061b\u2010-\u2015\u2022\u3001\u30fb\uff0c\uff0f\uff1b\uff5c-]+$/
 /**
  * The lines of an address in the format of its country (address-field/lines). An empty part leaves no sign. The name of the
  * country is the last line for a reader in a different country. Show each line in its own element with dir="auto": then a
@@ -124,9 +135,12 @@ export function addressLines(format: AddressFieldFormat, values: AddressFieldTex
         continue
       }
       const content = piece.slice(1, -1)
-      const value = piece.startsWith('(') ? fill(content).replace(/^.+$/, '($&)') : (values[content]?.trim() ?? '')
+      const isPart = piece.startsWith('{')
+      const inner = isPart ? (values[content]?.trim() ?? '') : fill(content)
+      if (inner === '') continue
+      const value = isPart ? inner : `${piece[0]}${inner}${piece.at(-1)}`
       // An empty part takes the signs before it. At the start of the line, it takes the signs after it.
-      if (value !== '') text += (text === '' ? signs.replace(/^[\s,;/-]+$/, '') : signs) + (content === 'phone' ? formatPhone(value, locale) : value)
+      text += (text === '' ? signs.replace(DIVIDER, '').trimStart() : signs) + (content === 'phone' ? formatPhone(value, locale) : value)
     }
     return text === '' ? '' : text + signs
   }

@@ -31,7 +31,7 @@ const formats = [{
   ],
   lines: ['{name}'],
 }]
-const one = () => <form onSubmit={(event) => event.preventDefault()}><AddressField label="Address" formats={formats} locale="en-US" location={{ label: 'Location', pin: true, areas: [{ value: 'a', label: 'Harbor' }, { value: 'b', label: 'Old town' }] }} /><button type="submit" className="send">Continue</button></form>
+const one = () => <form onSubmit={(event) => { event.preventDefault(); window.sent = (window.sent ?? 0) + 1 }}><AddressField label="Address" formats={formats} locale="en-US" location={{ label: 'Location', pin: true, areas: [{ value: 'a', label: 'Harbor' }, { value: 'b', label: 'Old town' }] }} /><button type="submit" className="send">Continue</button></form>
 const cells = { wide: one(), narrow: one(), touch: one(), rtl: one(), light: one(), dark: one() }
 `,
   )
@@ -103,6 +103,27 @@ describe.concurrent('AddressField in Chrome', () => {
     await page.waitForFunction((city) => document.querySelector<HTMLInputElement>(city)?.value === 'Springfield', `${part('light', 'city')} input`)
     await page.keyboard.type('th')
     expect(await input('region').inputValue()).toBe('North')
+  })
+
+  it('address-field/fill: an answer that comes during a press does not move the button, and the press sends the form', async () => {
+    const page = await client.open()
+    const type = (name: string, text: string) => page.fill(`${part('light', name)} ${name === 'phone' ? '[data-part="input"]' : 'input'}`, text)
+    for (const [name, text] of [['name', 'Kim Ray'], ['phone', '2015550123'], ['line1', '1 Long Street']] as const) await type(name, text)
+    const button = page.locator('#light .send')
+    await button.click()
+    await page.waitForSelector('#light [data-part="summary"]')
+    await type('postalCode', '12345')
+    await button.scrollIntoViewIfNeeded()
+    const place = async () => (await button.boundingBox()) as { x: number; y: number; width: number; height: number }
+    const { x, y, width, height } = await place()
+    await page.mouse.move(x + width / 2, y + height / 2)
+    await page.mouse.down()
+    await page.evaluate(() => (window as unknown as { answer: (values: object) => void }).answer({ region: 'South', city: 'Springfield' }))
+    await page.waitForTimeout(50)
+    expect((await place()).y).toBe(y)
+    await page.mouse.up()
+    await page.waitForFunction(() => (window as unknown as { sent?: number }).sent === 1)
+    expect(await page.inputValue(`${part('light', 'city')} input`)).toBe('Springfield')
   })
 
   it('address-field/focus-stays, address-field/reset: a suggestion and a reset keep the focus in the part', async () => {

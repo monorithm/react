@@ -35,7 +35,9 @@ export const addressSuggestions = 'flex flex-wrap gap-(--mono-address-field-sugg
 /** A suggestion: a small button with the full radius. Its target is the minimum target of the density (address-field/density). */
 export const addressSuggestion = [
   'relative inline-flex min-h-(--mono-address-field-suggestion-height) min-w-(--mono-size-target-min) items-center justify-center rounded-mono-full',
-  'px-(--mono-address-field-suggestion-padding) text-mono-small text-mono-fg bg-mono-selected not-disabled:cursor-pointer not-disabled:hover:bg-mono-pressed',
+  'px-(--mono-address-field-suggestion-padding) text-mono-small text-mono-fg bg-mono-selected not-aria-disabled:cursor-pointer not-aria-disabled:hover:bg-mono-pressed',
+  // A suggestion with the focus stays in a disabled address (address-field/focus-stays).
+  'aria-disabled:opacity-(--mono-opacity-disabled)',
   'my-[max(0px,calc((var(--mono-size-target-min)-var(--mono-address-field-suggestion-height))/2))]',
   "after:absolute after:inset-x-0 after:top-1/2 after:h-(--mono-size-target-min) after:-translate-y-1/2 after:content-['']",
   'transition-[background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',

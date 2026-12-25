@@ -37,7 +37,10 @@ export interface AddressFieldLocationSpec {
   pinHelp?: string
   /** The map of the app, with the pin. A press on the map can move the pin with `setPin`. */
   map?: (pin: AddressFieldPosition | undefined, setPin: (position: AddressFieldPosition) => void) => ReactNode
-  /** Reads the location of the device. The default is the Geolocation API of the browser. */
+  /**
+   * Reads the location of the device. The default is the Geolocation API of the browser. A different address of the app stops the
+   * request, because the location is for the address that the user sees at the press.
+   */
   locate?: () => Promise<AddressFieldPosition>
 }
 
@@ -57,6 +60,8 @@ export interface AddressFieldLocationMessages {
   refused: string
   notAvailable: string
   missingLocation: string
+  /** The description of a necessary pin, for assistive technology (address-field/required). */
+  required?: string
 }
 
 export const addressLocationMessages: AddressFieldLocationMessages = {
@@ -71,11 +76,15 @@ export const addressLocationMessages: AddressFieldLocationMessages = {
   refused: 'No permission for the location. Continue with the address, or try again.',
   notAvailable: 'The location is not available. Continue with the address, or try again.',
   missingLocation: 'Select a location.',
+  required: 'Required.',
 }
 
 /** The code of the Geolocation API for a refused permission. */
 const REFUSED = 1
-/** The device gives an error after this time, in ms. With no limit, a device with no signal can wait and never answer. */
+/**
+ * The device gives an error after this time, in ms. With no limit, a device with no signal can wait and never answer. The
+ * button is available again after the same time: a browser gives no answer when the user closes its question.
+ */
 const LOCATE_TIME = 30_000
 const locateDevice = (): Promise<AddressFieldPosition> =>
   new Promise((resolve, reject) => {
@@ -103,6 +112,7 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
   const labelId = useId()
   const errorId = useId()
   const helpId = useId()
+  const requiredId = useId()
   const value = address.value.location
   const pin = value?.type === 'pin' ? value : undefined
   const area = value?.type === 'area' ? value.area : null
@@ -115,17 +125,20 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
   const type = areas.length === 0 ? 'pin' : canPin ? (value?.type ?? selected ?? 'area') : 'area'
 
   const [state, setState] = useState<'idle' | 'locating' | 'refused' | 'failed'>('idle')
-  // A late answer changes nothing after the user selects an area or leaves the page, and in a disabled field.
+  // A late answer changes nothing after the user selects an area or leaves the page, in a disabled field, and in a different
+  // address of the app. The map of the app can also call the function of an old render.
   const request = useRef(0)
-  useEffect(
-    () => () => {
+  const off = useRef(disabled)
+  useEffect(() => {
+    off.current = disabled
+    return () => {
+      off.current = true
       request.current += 1
       setState('idle')
-    },
-    [disabled],
-  )
+    }
+  }, [disabled, address.source])
   const setPin = ({ latitude, longitude, accuracy }: AddressFieldPosition) => {
-    if (disabled) return
+    if (off.current) return
     request.current += 1
     setState('idle')
     address.changeLocation({ type: 'pin', latitude, longitude, accuracy })
@@ -133,6 +146,10 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
   const locate = () => {
     const current = (request.current += 1)
     setState('locating')
+    // address-field/refused: a location that comes after this time still sets the pin.
+    setTimeout(() => {
+      if (current === request.current) setState((now) => (now === 'locating' ? 'failed' : now))
+    }, LOCATE_TIME)
     // A function of the app can also stop with an error before it gives its promise.
     new Promise<AddressFieldPosition>((resolve) => resolve((spec.locate ?? locateDevice)())).then(
       (position) => {
@@ -160,6 +177,8 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
   // During the wait for the device, the user has selected a location.
   const wrong = address.shown.includes(LOCATION) && state !== 'locating'
   const error = wrong ? errorId : undefined
+  // The list of the areas tells it by itself. A group and a button cannot.
+  const required = spec.required && type === 'pin'
   useErrorMoment(emit, wrong || state === 'refused' || state === 'failed')
 
   return (
@@ -228,11 +247,16 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
               loading={state === 'locating'}
               loadingLabel={messages.locating}
               disabled={disabled}
-              aria-describedby={describedBy(Boolean(spec.pinHelp) && helpId, error)}
+              aria-describedby={describedBy(required && requiredId, Boolean(spec.pinHelp) && helpId, error)}
               onClick={locate}
             >
               {messages.locate}
             </Button>
+            {required ? (
+              <span id={requiredId} hidden>
+                {messages.required}
+              </span>
+            ) : null}
             {/* address-field/role: assistive technology hears each new state of the pin. */}
             <div role="status" data-part="location-status" className={addressStatus}>
               {status}
