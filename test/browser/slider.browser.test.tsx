@@ -24,6 +24,7 @@ beforeAll(async () => {
       nested: at(600, 120, 'data-density="pointer" dir="rtl"'),
       stepped: at(600, 240, 'data-density="touch"'),
       app: at(600, 360),
+      saves: at(600, 460),
       // The track ends 20 px from the right edge of the window, and the thumb is at the right end.
       edge: at(860, 640, 'data-density="pointer" dir="rtl"'),
     },
@@ -39,8 +40,17 @@ function App() {
   const [value, setValue] = useState(240)
   return <>{one({ value, onValueChange: setValue })}<button type="button" onClick={() => setValue(100)}>Reset</button></>
 }
+// The app disables the slider while it saves the value. The test ends the save.
+function Saves() {
+  const [off, setOff] = useState(false)
+  const save = () => {
+    setOff(true)
+    window.endSave = () => setOff(false)
+  }
+  return <form>{one({ name: 'price', min: 5, defaultValue: 475, disabled: off, onValueCommitted: save })}</form>
+}
 const cells = {
-  app: <App />, pointer: one(), touch: one(), light: one(), reduced: one(), rtl: one(),
+  app: <App />, saves: <Saves />, pointer: one(), touch: one(), light: one(), reduced: one(), rtl: one(),
   range: one({ defaultValue: [100, 400] }),
   disabled: one({ disabled: true, disabledReason: 'Select a category first.' }),
   nested: <div dir="ltr">{one()}</div>,
@@ -89,7 +99,7 @@ async function point(page: Page, id: string, x: number): Promise<[number, number
 
 // Each test has its own page. Thus the tests run at the same time.
 describe.concurrent('Slider in Chrome', () => {
-  it('slider/target and slider/density: the sizes of the target, the thumb, the track, and the texts', async () => {
+  it('slider/target, slider/density, and slider/look: the sizes of the target, the thumb, the track, the band, and the texts', async () => {
     const page = await client.open()
     const sizes = async (id: string) => [
       (await box(page, `#${id} ${TARGET}`)).height,
@@ -105,11 +115,8 @@ describe.concurrent('Slider in Chrome', () => {
     // The target includes the thumb and its focus ring at the two ends of the track.
     const [track, target] = [await box(page, `#pointer ${TRACK}`), await box(page, `#pointer ${TARGET}`)]
     expect([track.width, track.x - target.x, target.width]).toEqual([400, 12, 424])
-  })
-
-  it('slider/look: the band is 20 px high, 10 px from the label row and 10 px from the limits', async () => {
-    const page = await client.open()
-    const [value, track, limits] = [await box(page, '#pointer [data-part="value"]'), await box(page, `#pointer ${TRACK}`), await box(page, '#pointer [data-part="limits"]')]
+    // The band is 20 px high. It is 10 px from the label row and 10 px from the limits.
+    const [value, limits] = [await box(page, '#pointer [data-part="value"]'), await box(page, '#pointer [data-part="limits"]')]
     const middle = track.y + track.height / 2
     expect(middle - (value.y + value.height)).toBeCloseTo(20, 0)
     expect(limits.y - middle).toBeCloseTo(20, 0)
@@ -136,6 +143,8 @@ describe.concurrent('Slider in Chrome', () => {
     expect([await filled(page, 'rtl'), await centers(page, 'rtl')]).toEqual([[208, 400], [208]])
     // A left-to-right part of a right-to-left page keeps its direction.
     expect([await filled(page, 'nested'), await centers(page, 'nested')]).toEqual([[0, 192], [192]])
+    // A text such as "50 km" keeps the order of its characters.
+    for (const name of ['value', 'limits']) expect(await style(page, `#rtl [data-part="${name}"] > bdi`, 'unicode-bidi')).toBe('isolate')
   })
 
   it('slider/pointer and slider/direction: a press on the track moves the nearest thumb to the press', async () => {
@@ -289,5 +298,32 @@ describe.concurrent('Slider in Chrome', () => {
     expect(await style(page, `#disabled ${TARGET}`, 'cursor')).toBe('not-allowed')
     expect(await centers(page, 'edge')).toEqual([400])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280)
+  })
+
+  it('slider/disabled-focus and slider/form: the thumb keeps the focus while the app saves, and the form gets the value that shows', async () => {
+    const page = await client.open()
+    /** The value that shows, the value of the form, and the state of the control with the focus. */
+    const state = () =>
+      page.evaluate(() => {
+        const control = document.activeElement as HTMLElement
+        const data = new FormData(document.querySelector('#saves form') as HTMLFormElement)
+        return [control.closest('#saves') ? control.getAttribute('aria-valuenow') : control.localName, data.getAll('price').join(), control.getAttribute('aria-disabled')]
+      })
+    const saved = async () => {
+      await page.evaluate(() => (window as unknown as { endSave: () => void }).endSave())
+      await page.waitForSelector('#saves input[type="range"]:not([aria-disabled])', { state: 'attached' })
+    }
+    await page.focus('#saves input')
+    await page.keyboard.press('ArrowRight')
+    expect(await state()).toEqual(['485', '', 'true'])
+    await page.keyboard.press('ArrowRight')
+    await page.mouse.click(...(await point(page, 'saves', 40)))
+    expect(await state()).toEqual(['485', '', 'true'])
+    expect(await style(page, `#saves ${TARGET}`, 'opacity')).toBe('0.4')
+    await saved()
+    // 500 is not a full step from 5: the browser puts its own slider on 495.
+    await page.keyboard.press('End')
+    await saved()
+    expect(await state()).toEqual(['500', '500', null])
   })
 })

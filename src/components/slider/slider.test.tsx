@@ -1,11 +1,13 @@
 // The tests of the Slider. Each name starts with the id of a clause of the contract. The browser test
 // (test/browser/slider.browser.test.tsx) measures the clauses that jsdom cannot compute: the press, the drag, the
 // sizes, the colors, and the motion.
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { type ReactNode, useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { Slider, type SliderProps } from './slider'
@@ -33,16 +35,27 @@ async function press(...keys: string[]) {
   return values
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
+const form = () => screen.getByRole<HTMLFormElement>('form')
+/** The values that the form sends for one name. */
+const sent = (name: string) => new FormData(form()).getAll(name)
+const Form = ({ children, onReset }: { children: ReactNode; onReset?: () => void }) => (
+  <form aria-label="Filters" onReset={onReset}>
+    {children}
+  </form>
+)
+/** The fields change one task after the event. */
+const reset = async () => {
+  form().reset()
+  await act(() => new Promise((resolve) => setTimeout(resolve)))
+}
 
 describe('Slider', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
       [
         'role', 'name', 'value', 'limits', 'help', 'range', 'keyboard', 'larger-step', 'pointer', 'target', 'look', 'density', 'focus',
-        'direction', 'disabled', 'form', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'watch', 'xr',
+        'direction', 'disabled', 'disabled-focus', 'form', 'reset', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv',
+        'watch', 'xr',
       ].map((id) => `slider/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -197,18 +210,145 @@ describe('Slider', () => {
     expect(part('help')?.textContent).toBe('Select a category first.')
   })
 
+  it('slider/disabled-focus: a slider that becomes disabled keeps the focus, and it does not change', async () => {
+    const onValueChange = vi.fn()
+    const onValueCommitted = vi.fn()
+    const events: MomentEvent[] = []
+    const sample = (disabled: boolean) => (
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Form>
+          <Price stepped name="max" disabled={disabled} onValueChange={onValueChange} onValueCommitted={onValueCommitted} />
+        </Form>
+      </MomentProvider>
+    )
+    const { rerender } = render(sample(false))
+    slider().focus()
+    rerender(sample(true))
+    expect([document.activeElement, slider().getAttribute('aria-disabled'), part('target')?.closest('[data-disabled]')]).toEqual([
+      slider(),
+      'true',
+      document.querySelector('[data-mono="slider"]'),
+    ])
+    expect(await press('{ArrowRight}', '{End}')).toEqual([240, 240])
+    expect([onValueChange.mock.calls, onValueCommitted.mock.calls, events, sent('max')]).toEqual([[], [], [], []])
+    // The app enables the slider again, and the user continues.
+    rerender(sample(false))
+    expect(slider().getAttribute('aria-disabled')).toBeNull()
+    expect(await press('{ArrowRight}')).toEqual([250])
+    // When the focus goes out, the slider is a usual disabled slider.
+    rerender(sample(true))
+    await userEvent.tab()
+    expect([slider().disabled, slider().getAttribute('aria-disabled')]).toEqual([true, null])
+  })
+
   it('slider/form: the form sends the value, the two values of a range, and no value of a disabled slider', async () => {
-    const { container } = render(
-      <form>
+    render(
+      <Form>
         <Price name="max" />
         <Range name="price" />
         <Slider label="Distance" name="distance" disabled />
-      </form>,
+      </Form>,
     )
     slider().focus()
     await press('{ArrowRight}')
-    const data = new FormData(container.querySelector('form') as HTMLFormElement)
-    expect([data.getAll('max'), data.getAll('price'), data.getAll('distance')]).toEqual([['250'], ['100', '400'], []])
+    expect([sent('max'), sent('price'), sent('distance')]).toEqual([['250'], ['100', '400'], []])
+  })
+
+  it('slider/form: the form sends the value that shows, also when the value or the maximum is not on a full step', async () => {
+    render(
+      <Form>
+        <Slider label="Weight" name="weight" defaultValue={25} step={10} />
+        <Slider label="Share" name="share" defaultValue={33.33} />
+        <Slider label="Size" name="size" step={30} />
+        <Range name="price" min={5} defaultValue={[5, 305]} />
+        <Slider label="High" name="high" defaultValue={900} />
+      </Form>,
+    )
+    slider('Size').focus()
+    await press('{End}')
+    slider('Price Maximum').focus()
+    await press('{End}')
+    expect(now()).toEqual([25, 33.33, 100, 5, 500, 100])
+    expect(['weight', 'share', 'size', 'price', 'high'].map(sent)).toEqual([['25'], ['33.33'], ['100'], ['5', '500'], ['100']])
+  })
+
+  it('slider/form: a slider outside its form sends its value to the form with the id', () => {
+    render(
+      <>
+        <form id="filters" aria-label="Filters" />
+        <Price name="max" form="filters" />
+      </>,
+    )
+    expect(sent('max')).toEqual(['240'])
+  })
+
+  it('slider/reset: a reset brings the start value back, on the screen and in the form, and emits no moment', async () => {
+    const onValueChange = vi.fn()
+    const onRange = vi.fn()
+    const events: MomentEvent[] = []
+    render(
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Form>
+          <Price name="max" stepped onValueChange={onValueChange} />
+          <Range name="price" onValueChange={onRange} />
+          <Slider label="Distance" name="distance" min={5} />
+        </Form>
+      </MomentProvider>,
+    )
+    slider().focus()
+    await press('{End}')
+    slider('Price Minimum').focus()
+    await press('{ArrowRight}')
+    slider('Distance').focus()
+    await press('{End}')
+    events.length = 0
+    onValueChange.mockClear()
+    onRange.mockClear()
+    await reset()
+    expect(now()).toEqual([240, 100, 400, 5])
+    expect(['max', 'price', 'distance'].map(sent)).toEqual([['240'], ['100', '400'], ['5']])
+    expect([onValueChange.mock.calls, onRange.mock.calls, events]).toEqual([[[240]], [[[100, 400]]], []])
+    // A second reset changes nothing, thus the app gets nothing.
+    await reset()
+    expect([onValueChange, onRange].map((handler) => handler.mock.calls.length)).toEqual([1, 1])
+  })
+
+  it('slider/reset: an app that gives a new pair at each render gets the start values, and a value that the app sets stays', async () => {
+    const changes: unknown[] = []
+    function App({ own }: { own?: number }) {
+      const [resets, setResets] = useState(0)
+      const [[low, high], setPrice] = useState([100, 400])
+      return (
+        <Form
+          onReset={() => {
+            setResets(resets + 1)
+            if (own !== undefined) setPrice([own, 400])
+          }}
+        >
+          <Range
+            name="price"
+            defaultValue={undefined}
+            value={[low as number, high as number]}
+            onValueChange={(next) => {
+              changes.push(next)
+              setPrice(next)
+            }}
+          />
+          <p data-testid="resets">{resets}</p>
+        </Form>
+      )
+    }
+    const { unmount } = render(<App />)
+    slider('Price Minimum').focus()
+    await press('{ArrowRight}')
+    await reset()
+    expect([now(), changes, screen.getByTestId('resets').textContent]).toEqual([[100, 400], [[110, 400], [100, 400]], '1'])
+    unmount()
+    render(<App own={200} />)
+    slider('Price Minimum').focus()
+    await press('{ArrowRight}')
+    await reset()
+    expect(now()).toEqual([200, 400])
   })
 
   it('slider/keyboard: an app that keeps the value keeps the thumb, and each key calls the two handlers one time', async () => {
@@ -218,6 +358,29 @@ describe('Slider', () => {
     slider().focus()
     expect(await press('{ArrowRight}')).toEqual([240])
     expect([onValueChange.mock.calls, onValueCommitted.mock.calls]).toEqual([[[250]], [[250]]])
+  })
+
+  it('the ref gives the thumb, the attributes of the app are on the root, and each thumb has the description', () => {
+    const ref = vi.fn((element: HTMLInputElement | null) => void element)
+    const { container, rerender } = render(<Price ref={ref} id="price" className="own" data-testid="slider" aria-describedby="note" />)
+    const root = container.firstElementChild as HTMLElement
+    expect([ref.mock.calls, root.id, root.classList.contains('own'), root.dataset.testid]).toEqual([[[slider()]], 'price', true, 'slider'])
+    expect(slider().getAttribute('aria-describedby')).toBe('note')
+    rerender(<Range ref={ref} />)
+    expect(ref.mock.calls.at(-1)).toEqual([slider('Price Minimum')])
+  })
+
+  it('onFocus and onBlur tell when the focus comes into the slider and goes out of it, not between two thumbs', async () => {
+    const calls: string[] = []
+    const user = userEvent.setup()
+    render(<Range onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />)
+    await user.tab()
+    // Base UI shows the focus ring again after a key: it moves the focus out of the thumb and back.
+    await user.keyboard('{ArrowRight}')
+    await user.tab()
+    expect(calls).toEqual(['focus'])
+    await user.tab()
+    expect(calls).toEqual(['focus', 'blur'])
   })
 
   it('slider/range: the types keep a number and a pair apart', () => {
@@ -248,13 +411,10 @@ describe('Slider', () => {
   })
 
   it('slider/no-direct-feedback: a change starts no vibration and no audio', async () => {
-    const vibrate = vi.fn()
-    const audio = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    vi.stubGlobal('AudioContext', audio)
+    const feedback = watchFeedback()
     render(<Price stepped />)
     slider().focus()
     await press('{ArrowRight}')
-    expect([vibrate.mock.calls, audio.mock.calls]).toEqual([[], []])
+    feedback.expectNone()
   })
 })
