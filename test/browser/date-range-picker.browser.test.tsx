@@ -246,6 +246,18 @@ describe.concurrent('Date range picker in Chrome', () => {
     await page.waitForSelector(POPUP, { state: 'detached' })
     await page.mouse.click(5, 5)
     await page.waitForSelector(sheet, { state: 'detached' })
+    // Also when the user opens the picker while the sheet still moves.
+    await page.click('#sheet button')
+    await page.waitForSelector(trigger('field'))
+    await page.focus(trigger('field'))
+    await page.keyboard.press('Enter')
+    await page.waitForSelector(POPUP)
+    await settled(page, sheet)
+    await page.waitForFunction((selector) => {
+      const field = document.querySelector(selector)
+      const { x, y, width, height } = field?.getBoundingClientRect() ?? new DOMRect()
+      return field !== null && field.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    }, trigger('field'), { timeout: 5000 })
   })
 
   it('date-range-picker/sheet, date-range-picker/presets: on a phone, the selected preset, the full month, and Apply are in view', async () => {

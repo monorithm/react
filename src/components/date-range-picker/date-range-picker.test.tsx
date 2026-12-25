@@ -3,12 +3,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, type ReactNode, useState } from 'react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { dateFormats } from '../date-picker/date-picker.locale'
 import { DateRangePicker, type DateRangePickerProps } from './date-range-picker'
 import { type DateRangePickerValue, pickDay } from './date-range-picker.presets'
 
@@ -54,8 +57,12 @@ const Form = ({ onSend, children }: { onSend?: () => void; children: ReactNode }
   </form>
 )
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+/** The lists that close from now on stay in the page, the same as during their fade. jsdom has no transitions. */
+const holdFade = () =>
+  Object.defineProperty(HTMLElement.prototype, 'getAnimations', { configurable: true, value: () => [{ finished: new Promise(() => {}) }] })
 
 afterEach(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -64,7 +71,7 @@ describe('Date range picker', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = [
       'role', 'value', 'format', 'presets', 'pick', 'swap', 'apply', 'escape', 'clear', 'summary', 'band', 'calendar', 'months', 'sheet',
-      'field', 'density', 'direction', 'motion', 'moment', 'no-direct-feedback', 'disabled', 'disabled-focus', 'error', 'layer', 'field-focus', 'reset',
+      'field', 'density', 'direction', 'motion', 'moment', 'no-direct-feedback', 'forced-colors', 'disabled', 'disabled-focus', 'error', 'layer', 'field-focus', 'reset',
       'required',
     ].map((id) => `date-range-picker/${id}`)
     const other = contract.clauses.filter((clause) => clause.level === 'SHOULD').map((clause) => clause.id)
@@ -83,6 +90,15 @@ describe('Date range picker', () => {
     expect(within(within(dialog).getByRole('group', { name: 'Presets' })).getAllByRole('button').map((preset) => preset.textContent)).toEqual([
       'Today', 'Yesterday', 'Last 7 days', 'Last 30 days', 'This month', 'Last month', 'Custom',
     ])
+  })
+
+  it('date-range-picker/role: a text that the app does not have keeps its default in English', async () => {
+    const user = userEvent.setup()
+    render(<Period messages={{ presets: undefined, days: undefined, apply: 'Use the dates' }} defaultValue={week} />)
+    await open(user)
+    expect(screen.getByRole('group', { name: 'Presets' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Use the dates' })).not.toBeNull()
+    expect(screen.getByRole('dialog').textContent).toContain('7 days')
   })
 
   it('date-range-picker/role: axe finds no violation at rest, with the picker, with an error, and in the bottom sheet', async () => {
@@ -255,6 +271,64 @@ describe('Date range picker', () => {
     await user.click(screen.getByText('Outside'))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect([onValueChange.mock.calls, sent()]).toEqual([[], ['2026-10-01', '2026-10-07']])
+  })
+
+  it('date-range-picker/escape: a press on the label closes the picker, and the click does not open it again', async () => {
+    const user = userEvent.setup()
+    render(<Period defaultValue={week} />)
+    await open(user)
+    await user.click(day('2026-10-14'))
+    await user.click(screen.getByText('Period'))
+    await wait(50)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger())
+    await user.click(screen.getByText('Period'))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
+  it('date-range-picker/escape: a press on the label of a different field closes the picker, and opens the picker of that field', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <Period defaultValue={week} />
+        <Period label="Other dates" />
+      </>,
+    )
+    await open(user)
+    await user.click(screen.getByText('Other dates'))
+    await wait(50)
+    expect([...document.querySelectorAll('[aria-haspopup="dialog"]')].map((control) => control.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
+  })
+
+  it.each(['popover', 'sheet'] as const)('date-range-picker/escape: while the picker fades out, its content does not change, and the trigger has the focus (%s)', async (container) => {
+    const user = userEvent.setup()
+    render(<Period defaultValue={week} container={container} />)
+    await open(user)
+    await user.click(press('Last 7 days'))
+    const off = () => [...document.querySelectorAll('[data-part="presets"] button')].map((preset) => (preset as HTMLButtonElement).disabled)
+    const before = [on(), off(), summary()]
+    expect(before[0]).toEqual(['Last 7 days'])
+    holdFade()
+    await user.keyboard('{Escape}')
+    expect([trigger().getAttribute('aria-expanded'), document.activeElement]).toEqual(['false', trigger()])
+    expect([on(), off(), summary()]).toEqual(before)
+  })
+
+  it('date-range-picker/format: a server with different data gives a different text, and the page and its focus stay', async () => {
+    const field = <Period defaultValue={week} />
+    const format = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatRangeToParts').mockReturnValue([{ type: 'literal', value: 'Server text of Oct 2026', source: 'shared' }])
+    const html = renderToString(field)
+    format.mockRestore()
+    const page = document.body.appendChild(document.createElement('div'))
+    page.innerHTML = html
+    const control = trigger()
+    control.focus()
+    expect(control.textContent).toBe('Server text of Oct 2026')
+    const onRecoverableError = vi.fn()
+    const root = await act(async () => hydrateRoot(page, field, { onRecoverableError }))
+    expect([plain(control.textContent), document.activeElement, onRecoverableError.mock.calls]).toEqual(['1-7 Oct 2026', control, []])
+    act(() => root.unmount())
+    page.remove()
   })
 
   it('date-range-picker/clear: Clear and Apply remove the range, but not a necessary range', async () => {
@@ -450,6 +524,48 @@ describe('Date range picker', () => {
     await waitFor(() => expect(calls).toEqual(['focus', 'blur']))
   })
 
+  it('date-range-picker/format: a month and a year that are the same show one time, also where the platform has only numbers for a range', () => {
+    const texts = (locale: string, calendar?: string) => {
+      const { range } = dateFormats(locale, calendar)
+      return [range('2026-10-01', '2026-10-28'), range('2026-09-30', '2026-10-28'), range('2025-12-30', '2026-01-02'), range('2026-10-01', '2026-10-01')]
+    }
+    // The year comes first: the second date has only its new parts.
+    expect(texts('ja-JP')).toEqual(['2026\u5e7410\u67081\u65e5\uff5e28\u65e5', '2026\u5e749\u670830\u65e5\uff5e10\u670828\u65e5', '2025\u5e7412\u670830\u65e5\uff5e2026\u5e741\u67082\u65e5', '2026\u5e7410\u67081\u65e5'])
+    expect(texts('zh-CN').slice(0, 2)).toEqual(['2026\u5e7410\u67081\u65e5 \u2013 28\u65e5', '2026\u5e749\u670830\u65e5 \u2013 10\u670828\u65e5'])
+    expect(texts('zh-TW')[0]).toBe('2026\u5e7410\u67081\u65e5\u81f328\u65e5')
+    expect(texts('ja-JP', 'japanese')[0]).toBe('\u4ee4\u548c8\u5e7410\u67081\u65e5\uff5e28\u65e5')
+    // The day comes first: the first date has only its new parts.
+    expect(texts('cs-CZ').slice(0, 3)).toEqual(['1.\u201328. \u0159\u00edjna 2026', '30. z\u00e1\u0159\u00ed \u2013 28. \u0159\u00edjna 2026', '30. prosince 2025 \u2013 2. ledna 2026'])
+    // The platform forgets the first month in Swahili: "30 - 28 Okt 2026".
+    expect(texts('sw').slice(0, 2)).toEqual(['1 \u2013 28 Okt 2026', '30 Sep \u2013 28 Okt 2026'])
+    // In the Chinese calendar, the platform has the year two times.
+    expect(texts('af', 'chinese').slice(0, 3)).toEqual(['2026 M08 21 \u2013 M09 19', '2026 M08 20 \u2013 M09 19', '2025 M11 11 \u2013 14'])
+    // In the other languages, the text comes from the platform.
+    expect(texts('ko-KR')[0]).toBe('2026\ub144 10\uc6d4 1\uc77c~28\uc77c')
+    expect(texts('en-US').slice(0, 3)).toEqual(['Oct 1 \u2013 28, 2026', 'Sep 30 \u2013 Oct 28, 2026', 'Dec 30, 2025 \u2013 Jan 2, 2026'])
+  })
+
+  it('date-range-picker/field-focus: Tab in the picker goes to the next field, and the blur comes before the focus of that field', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    render(
+      <>
+        <Period onFocus={() => calls.push('first')} onBlur={() => calls.push('first blur')} />
+        <button type="button" onFocus={() => calls.push('second')}>
+          Next
+        </button>
+      </>,
+    )
+    await open(user)
+    act(() => press('Apply').focus())
+    await user.tab()
+    expect(document.activeElement?.textContent).toBe('Next')
+    expect(calls).toEqual(['first', 'first blur', 'second'])
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await wait(50)
+    expect(calls).toEqual(['first', 'first blur', 'second'])
+  })
+
   it('date-range-picker/reset: the first range comes back, the app gets it one time, and there is no moment', async () => {
     const user = userEvent.setup()
     const onValueChange = vi.fn()
@@ -560,6 +676,7 @@ describe('Date range picker', () => {
       </form>,
     )
     await user.click(trigger())
+    await wait(50)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect((trigger() as HTMLButtonElement).disabled).toBe(true)
     expect(part('help')?.textContent).toBe('The report is complete')
@@ -583,6 +700,7 @@ describe('Date range picker', () => {
     expect(trigger().hasAttribute('data-disabled')).toBe(true)
     await user.keyboard('{Enter} ')
     await user.click(trigger())
+    await wait(50)
     expect([screen.queryByRole('dialog'), onSend.mock.calls]).toEqual([null, []])
     rerender(sample(false))
     expect(state()).toEqual([true, false, null, [week.start, week.end]])

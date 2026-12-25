@@ -2,6 +2,7 @@
 // field (../text-field/text-field.variants), and the calendar and the popup are the parts of the date picker. Each size
 // comes from --mono-date-range-picker-* (components.css).
 import { FOCUS } from '@monorithm/react/lib/row'
+import { boxFocus } from '../combobox/combobox.variants'
 import { calendarPadding, textOfLocale } from '../date-picker/date-picker.variants'
 import { fieldBox } from '../text-field/text-field.variants'
 
@@ -14,6 +15,7 @@ export const rangeVars = [
 /** The trigger: the full box is the button (date-range-picker/field, date-range-picker/density). */
 export const rangeTrigger = [
   fieldBox,
+  boxFocus,
   'flex w-full min-h-(--mono-size-control-md) min-w-0 items-center gap-(--mono-date-range-picker-field-icon-gap)',
   'px-(--mono-date-range-picker-field-padding) text-start text-mono-body outline-none',
   'not-data-[disabled]:cursor-pointer data-[disabled]:cursor-not-allowed',
@@ -38,6 +40,9 @@ export const rangePreset = [
   'min-h-(--mono-size-control-md) shrink-0 rounded-mono-sm px-(--mono-date-range-picker-preset-padding-inline) text-start text-mono-small',
   'not-aria-pressed:text-mono-fg aria-pressed:bg-mono-selected aria-pressed:font-mono-strong aria-pressed:text-mono-fg-strong',
   'not-disabled:cursor-pointer not-disabled:not-aria-pressed:hover:bg-mono-hover disabled:cursor-not-allowed disabled:opacity-(--mono-opacity-disabled)',
+  // date-range-picker/forced-colors: the browser removes the fill. The system colors then show the selected preset.
+  'forced-colors:aria-pressed:forced-color-adjust-none forced-colors:aria-pressed:bg-[Highlight] forced-colors:aria-pressed:text-[HighlightText]',
+  'forced-colors:aria-pressed:focus-visible:outline-[CanvasText]',
   FOCUS,
 ].join(' ')
 
