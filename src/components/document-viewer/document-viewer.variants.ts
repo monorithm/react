@@ -4,6 +4,7 @@
 //
 // A media query cannot read a custom property. Thus the two variants come from the breakpoint token breakpoint.tablet
 // (768 px). A test compares it with the geometry narrow.below-width.
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 
 /** The layer of a modal surface. The class is on the outer element, thus a menu that opens in the viewer finds its layer. */
 export const place = 'fixed inset-0 z-(--mono-layer-dialog) flex items-center justify-center'
@@ -26,13 +27,15 @@ export const viewer = [
   'data-[ending-style]:duration-[var(--viewer-out,var(--mono-duration-fast))] data-[ending-style]:ease-(--mono-easing-in)',
   'motion-reduce:[--viewer-in:var(--mono-duration-fast)] motion-reduce:[--viewer-out:var(--mono-duration-press)]',
   '[[data-motion=reduced]_&]:[--viewer-in:var(--mono-duration-fast)] [[data-motion=reduced]_&]:[--viewer-out:var(--mono-duration-press)]',
+  // document-viewer/forced-colors: the browser removes the shadow and the fills. An edge then shows the viewer and each page.
+  EDGE,
 ].join(' ')
 
 export const header = [
   'flex shrink-0 items-center border-0 border-b-(length:--mono-document-viewer-header-line) border-solid border-mono-line-subtle',
-  'mono-tablet:h-(--mono-document-viewer-header-height) mono-tablet:gap-(--mono-document-viewer-header-gap)',
+  'mono-tablet:min-h-(--mono-document-viewer-header-height) mono-tablet:gap-(--mono-document-viewer-header-gap)',
   'mono-tablet:ps-(--mono-document-viewer-header-padding-start) mono-tablet:pe-(--mono-document-viewer-header-padding-end)',
-  'max-mono-tablet:h-[calc(var(--mono-document-viewer-narrow-header-height)+env(safe-area-inset-top,0px))] max-mono-tablet:pt-[env(safe-area-inset-top,0px)]',
+  'max-mono-tablet:min-h-[calc(var(--mono-document-viewer-narrow-header-height)+env(safe-area-inset-top,0px))] max-mono-tablet:pt-[env(safe-area-inset-top,0px)]',
   'max-mono-tablet:gap-(--mono-document-viewer-narrow-header-gap) max-mono-tablet:px-(--mono-document-viewer-narrow-header-padding)',
 ].join(' ')
 export const title = 'm-0 min-w-0 flex-1 text-mono-body font-mono-strong text-mono-fg-strong'
@@ -76,14 +79,18 @@ export const page = [
   '[--page-width:calc(min(100cqi-2*var(--viewer-pad),var(--mono-document-viewer-page-max-width))*var(--viewer-zoom,1))]',
   // The size of the app, or the portrait ratio, until the page has its image.
   'aspect-[var(--page-ratio,var(--mono-ratio-portrait))] data-[phase=loaded]:aspect-auto',
+  EDGE,
 ].join(' ')
 /**
  * document-viewer/pages: a rendered page has the portrait ratio, and it is higher with more content. Safari cuts the content
  * of a box with a ratio, thus the ratio gives the minimum height here.
  */
 export const pageRendered = '[--page-ratio:auto] min-h-[calc(var(--page-width)/var(--mono-ratio-portrait))]'
-/** A rendered page keeps its layout: it has the width of 100 %, and the zoom makes it larger. */
-export const rendered = 'wrap-anywhere [zoom:var(--viewer-zoom,1)]'
+/**
+ * A rendered page keeps its layout: it has the width of 100 %, and the zoom makes it larger. The alignment starts here,
+ * because Safari gives a list item the alignment of the layout, and the page has the direction of its own text.
+ */
+export const rendered = 'text-start wrap-anywhere [zoom:var(--viewer-zoom,1)]'
 export const image = 'block h-auto w-full transition-opacity duration-(--mono-duration-fast) ease-(--mono-easing-standard) group-data-[phase=loading]/page:opacity-0'
 
 /** The spinner or the text at the center of the area or of a page. */

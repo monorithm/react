@@ -6,7 +6,7 @@ import { cx } from '@monorithm/react/lib/cx'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { IconClose, IconDownload, IconMinus, IconPlus, IconShare } from '@monorithm/react/icons'
-import { FileName } from '../document-row/document-row.name'
+import { FileName, TextScale } from '../document-row/document-row.name'
 import { MAX_ZOOM } from '../gallery/gallery.zoom'
 import { IconButton } from '../icon-button/icon-button'
 import { mediaPill } from '../image-frame/image-frame.on-media'
@@ -88,7 +88,9 @@ export function ViewerContent({ name, pages = [], failed = false, onRetry, onDow
       <div data-part="header" className={look.header}>
         {narrow ? close : null}
         <Dialog.Title className={cx(look.title, narrow && !onShare && !onDownload && look.titleAtEdge)}>
-          <FileName name={name} />
+          <TextScale contentClass="block">
+            <FileName name={name} />
+          </TextScale>
         </Dialog.Title>
         {counter && !narrow ? (
           // Assistive technology gets the position from the name of each page.

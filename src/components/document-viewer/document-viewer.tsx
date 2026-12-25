@@ -12,6 +12,7 @@ import type { DocumentViewerPage } from './document-viewer.page'
 import { type DocumentViewerMessages, ENGLISH } from './document-viewer.messages'
 import { place, viewer } from './document-viewer.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 
 export interface DocumentViewerProps {
@@ -134,7 +135,7 @@ export function DocumentViewer({
               onDownload={onDownload}
               onShare={onShare}
               onClose={close}
-              messages={{ ...ENGLISH, ...messages }}
+              messages={withMessages(ENGLISH, messages)}
               locale={locale}
               areaRef={areaRef}
             />

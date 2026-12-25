@@ -3,11 +3,12 @@
 // computer. Each test name starts with the id of a clause of ir/contracts/document-viewer.json.
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { axeFindings, giveImage, type Live, live, type LiveOptions, longWord, ROOT } from './media.live'
+import { misfits } from './fits'
+import { axeFindings, giveImage, live, type Live, type LiveOptions, longWord, ROOT, SHOW, textSize } from './media.live'
 
 const ENTRY = `import { createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
 import { DocumentViewer } from '${ROOT}/src/components/document-viewer'
+${SHOW}
 const text = Array.from({ length: 40 }, (_, i) => 'word' + i).join(' ')
 const kinds = {
   images: Array.from({ length: 3 }, (_, i) => ({ src: '/' + (i + 1) + '.svg', width: 600, height: 900 })),
@@ -15,7 +16,7 @@ const kinds = {
   rendered: [{ render: h('p', { id: 'text', style: { margin: 0, padding: 20 } }, text) }],
   long: [{ render: h('p', { style: { margin: 0, padding: 20 } }, Array(6).fill(text).join(' ')) }],
 }
-window.mount = (kind, name) => createRoot(document.getElementById('app')).render(
+window.mount = (kind, name) => show(
   h(DocumentViewer, { name, pages: kinds[kind], locale: 'en', onDownload: () => {}, onShare: () => {}, trigger: h('button', { id: 'view' }, 'View') }))`
 
 const files = { ...Object.fromEntries(['#a33', '#3a3', '#33a'].map((color, i) => [`/${i + 1}.svg`, giveImage(color, 600, 900)])), '/slide.svg': giveImage('#a3a', 1600, 900) }
@@ -260,6 +261,9 @@ describe('DocumentViewer in Chrome', () => {
     // The page has the direction of its own text.
     await open(WIDE, { attrs: { dir: 'rtl' }, kind: 'rendered' })
     expect([await css('[data-part="header"]', 'direction'), await css('#text', 'direction')]).toEqual(['rtl', 'ltr'])
+    // Safari gives each list item the alignment of the layout.
+    await part('pages').evaluate((el) => el.querySelectorAll('li').forEach((item) => (item.style.textAlign = 'right')))
+    expect(await css('#text', 'text-align')).toBe('start')
   })
 
   it('document-viewer/zoom-actions: with the keyboard, the area has a ring, and the actions show in the full screen', async () => {
@@ -334,6 +338,10 @@ describe('DocumentViewer in Chrome', () => {
         getSelection()?.getRangeAt(0).startContainer.parentElement?.dispatchEvent(event)
         return event.clipboardData?.getData('text/plain')
       })
+    // With a text size of 200 %, the name wraps in the header.
+    await textSize(page, 200)
+    expect([await misfits(page, '[data-part="header"]'), (await box('[data-part="name"]'))[3] > 100]).toEqual([[], true])
+    await textSize(page, 100)
     const [nameX, nameY, nameWidth, nameHeight] = await box('[data-part="name"]')
     await page.mouse.move(nameX + 1, nameY + nameHeight / 2)
     await page.mouse.down()
