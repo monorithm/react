@@ -76,7 +76,7 @@ describe('Toast', () => {
       'toast/queue-full', 'toast/queue-order', 'toast/no-repeat', 'toast/time', 'toast/time-danger', 'toast/pause',
       'toast/loading', 'toast/loading-result', 'toast/action', 'toast/action-press', 'toast/close', 'toast/close-press',
       'toast/close-name', 'toast/no-focus-move', 'toast/keyboard', 'toast/focus', 'toast/focus-return', 'toast/target',
-      'toast/hover', 'toast/press', 'toast/disabled', 'toast/direction', 'toast/motion', 'toast/motion-stack',
+      'toast/hover', 'toast/forced-colors', 'toast/press', 'toast/disabled', 'toast/direction', 'toast/motion', 'toast/motion-stack',
       'toast/reduced-motion', 'toast/moment', 'toast/moment-queue', 'toast/moment-loading', 'toast/no-open-close',
       'toast/button-moment', 'toast/no-direct-feedback', 'toast/tv', 'toast/car', 'toast/watch', 'toast/xr', 'toast/dismiss',
     ])
@@ -243,7 +243,7 @@ describe('Toast', () => {
     const r = region()
     expect(r.dataset.mono).toBe('toast')
     expect(r.className).toContain('fixed')
-    expect(r.className).toContain('mono-tablet:end-(--mono-space-4) mono-tablet:w-(--mono-toast-container-width)')
+    expect(r.className).toContain('mono-tablet:end-[calc(var(--mono-space-4)+var(--bottom-sheet-side,0px))] mono-tablet:w-(--mono-toast-container-width)')
     expect(r.className).toContain('env(safe-area-inset-bottom,0px)')
     expect(r.className).toContain('max-mono-tablet:[:root:has([data-mono=tab-bar])_&]:[--toast-tab-bar:var(--mono-size-tab-bar)]')
     expect(clause('toast/position-tablet')?.level).toBe('SHOULD')
@@ -609,7 +609,7 @@ describe('Toast', () => {
   it('toast/hover and toast/press: the close button has the selected fill at hover (measured in Chrome)', () => {
     setup()
     add(notSaved)
-    expect(screen.getByRole('button', { name: 'Close' }).className).toContain('[[data-part=container]_&]:[--btn-fill-hover:var(--mono-color-role-selected)]')
+    expect(screen.getByRole('button', { name: 'Close' }).className).toContain('[--btn-fill-hover:var(--mono-color-role-selected)]')
   })
 
   it('toast/disabled: a disabled action stays in the focus order, does not act, and the text tells why', async () => {
@@ -627,7 +627,7 @@ describe('Toast', () => {
   it('toast/direction: the DOM order is the disc, the text, the action, and the close button; the corner is logical (measured in Chrome)', () => {
     setup()
     add(undo())
-    expect(region().className).toContain('mono-tablet:end-(--mono-space-4)')
+    expect(region().className).toContain('mono-tablet:end-[calc(var(--mono-space-4)+var(--bottom-sheet-side,0px))]')
     expect(containers()[0]?.className).toContain('ps-(--mono-toast-container-padding-start)')
   })
 

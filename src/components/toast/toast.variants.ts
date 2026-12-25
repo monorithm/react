@@ -1,6 +1,7 @@
 // The look of the Toast (contract: ir/contracts/toast.json). The geometry comes from --mono-toast-* (components.css): the
 // region and each container have data-mono="toast". A state sets a local custom property, and one class reads it with a
 // fallback. Thus two classes never set the same property.
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 import type { ToastKind } from './toast.types'
 
@@ -14,8 +15,10 @@ export const toastRegion = [
   // toast/position, toast/position-phone, toast/position-keyboard, toast/not-obscured: the largest of the offsets.
   'bottom-[max(calc(var(--toast-tab-bar,0px)+env(safe-area-inset-bottom,0px)+var(--mono-space-4)),calc(var(--toast-keyboard,0px)+var(--mono-space-4)),calc(var(--toast-lift,0px)+var(--mono-space-4)))]',
   // toast/width, toast/position, toast/position-tablet, toast/direction: in a window of 768 px or more (mono-tablet), a
-  // toast is 340 px wide, 16 px from the end edge: the right edge, or the left edge in a right-to-left layout.
-  'mono-tablet:end-(--mono-space-4) mono-tablet:w-(--mono-toast-container-width)',
+  // toast is 340 px wide, 16 px from the end edge: the right edge, or the left edge in a right-to-left layout. An open side
+  // sheet is at this edge, and it has controls in its corner: the toasts are next to it (--bottom-sheet-side).
+  'mono-tablet:end-[calc(var(--mono-space-4)+var(--bottom-sheet-side,0px))] mono-tablet:w-(--mono-toast-container-width)',
+  'mono-tablet:max-w-[calc(100vw-var(--bottom-sheet-side,0px)-2*var(--mono-space-4))]',
   // toast/width and toast/position-phone: in a narrower window, a toast is 16 px from each side, in the safe area.
   'max-mono-tablet:left-[calc(env(safe-area-inset-left,0px)+var(--mono-space-4))]',
   'max-mono-tablet:right-[calc(env(safe-area-inset-right,0px)+var(--mono-space-4))]',
@@ -34,6 +37,7 @@ export const toastContainer = [
   'h-[var(--toast-height,auto)]',
   // toast/surface: the raised fill, the overlay shadow, and the large radius.
   'rounded-mono-lg bg-mono-raised shadow-mono-overlay',
+  EDGE,
   // toast/padding
   'py-(--mono-toast-container-padding-block) ps-(--mono-toast-container-padding-start) pe-(--mono-toast-container-padding-end)',
   FOCUS,
@@ -79,12 +83,6 @@ export const toastText = 'flex min-w-0 flex-1 flex-col gap-(--mono-toast-text-ga
 export const toastTitle = 'text-mono-small font-mono-strong text-mono-fg-strong'
 /** toast/density and toast/text-color: the caption size and the secondary text color. */
 export const toastTextLine = 'text-mono-caption text-mono-fg-2'
-
-/**
- * toast/hover: at hover, the close button gets the selected fill, not the hover fill of a ghost button. The selector has
- * the container, thus it has a higher specificity than the class of the ghost variant.
- */
-export const toastClose = '[[data-part=container]_&]:[--btn-fill-hover:var(--mono-color-role-selected)]'
 
 /**
  * The spinner: one turn in duration.spin, linear. With reduced motion, it does not turn: it pulses its opacity in
