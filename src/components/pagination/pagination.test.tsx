@@ -1,6 +1,6 @@
 // The tests of the Pagination. Each name starts with the id of a clause of ir/contracts/pagination.json.
 import fs from 'node:fs'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { type ComponentProps, createRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -111,9 +111,6 @@ describe('Pagination', () => {
     expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([2])
     rerender(<Pagination layout="pages" page={2.5} pageCount={5} />)
     expect(current()).toEqual(['2'])
-    // The number of the pages is not known before the list loads.
-    rerender(<Pagination layout="pages" page={1} pageCount={Number.NaN} />)
-    expect(screen.queryByRole('navigation')).toBeNull()
   })
 
   it('pagination/role: the name of a page has the number that shows', () => {
@@ -144,6 +141,12 @@ describe('Pagination', () => {
     expect(document.activeElement).toBe(button('Next page'))
     await userEvent.click(button('Next page'))
     expect(onPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('pagination/focus: each button is a stop of the Tab key, also in Safari and also when it is disabled', () => {
+    render(<Pagination layout="pages" page={1} pageCount={3} />)
+    // Safari goes past a native button that does not have this value.
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('tabindex'))).toEqual(['0', '0', '0', '0', '0'])
   })
 
   it('pagination/one-page: one page shows no pages', () => {
@@ -260,10 +263,67 @@ describe('Pagination', () => {
     expect(document.activeElement).toBe(next)
   })
 
-  it('pagination/focus: when the page with the focus goes away, the current page gets the focus', () => {
+  it('pagination/focus-stays: when the page with the focus goes away, the current page gets the focus', () => {
     const { rerender } = render(<Pagination layout="pages" page={5} pageCount={10} />)
     button('Page 5').focus()
     rerender(<Pagination layout="pages" page={10} pageCount={10} />)
     expect(document.activeElement).toBe(button('Page 10'))
+  })
+
+  it('pagination/one-page: while the number of the pages is not known, the pages and the focus stay', () => {
+    const { rerender } = render(<Pagination layout="pages" page={1} pageCount={Number.NaN} />)
+    expect(screen.queryByRole('navigation')).toBeNull()
+    rerender(<Pagination layout="pages" page={1} pageCount={5} />)
+    const next = button('Next page')
+    next.focus()
+    rerender(<Pagination layout="pages" page={2} pageCount={Number.NaN} />)
+    expect([document.activeElement, button('Page 2').getAttribute('aria-current'), button('Page 5').isConnected]).toEqual([next, 'page', true])
+    rerender(<Pagination layout="pages" page={2} pageCount={3} />)
+    expect([document.activeElement, screen.queryByRole('button', { name: 'Page 5' })]).toEqual([next, null])
+  })
+
+  it('pagination/focus-stays: a browser can keep the focus on a control that the layout hides', () => {
+    const changes = new Set<() => void>()
+    const list = { matches: true, addEventListener: (_: string, change: () => void) => changes.add(change), removeEventListener: () => {} }
+    vi.stubGlobal('matchMedia', () => list)
+    HTMLElement.prototype.checkVisibility = function () {
+      return !this.closest('[style*="none"]')
+    }
+    const { container } = render(<Pagination page={2} pageCount={5} shown={20} total={100} />)
+    button('Next page').focus()
+    container.querySelector<HTMLElement>('[data-part="pages"]')!.style.display = 'none'
+    list.matches = false
+    act(() => changes.forEach((change) => change()))
+    expect(document.activeElement).toBe(screen.getByRole('status'))
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(HTMLElement.prototype, 'checkVisibility')
+  })
+
+  it('pagination/focus-stays: when no page shows, the nearest control gets the focus', () => {
+    const list = (pageCount: number) => (
+      <>
+        <button type="button">Filter</button>
+        <Pagination layout="pages" page={2} pageCount={pageCount} />
+        <a href="#help">Help</a>
+      </>
+    )
+    const { rerender } = render(list(5))
+    button('Next page').focus()
+    rerender(list(0))
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Help' }))
+  })
+
+  it('pagination/focus-stays: when the app removes the pagination, the nearest control gets the focus', async () => {
+    const list = (more: boolean) => (
+      <main>
+        <button type="button">Filter</button>
+        {more ? <Pagination layout="load-more" shown={20} total={40} /> : null}
+        <a href="#help">Help</a>
+      </main>
+    )
+    const { rerender } = render(list(true))
+    button('Load more').focus()
+    rerender(list(false))
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Help' })))
   })
 })

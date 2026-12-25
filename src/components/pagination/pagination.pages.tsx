@@ -1,7 +1,7 @@
 // The pages of the Pagination (contract: ir/contracts/pagination.json). Each page is a link when the app gives its URL,
 // or a button. Base UI (useRender) gives the render prop for the link of the router.
 import { useRender } from '@base-ui/react/use-render'
-import type { MouseEvent, ReactElement, ReactNode } from 'react'
+import { type MouseEvent, type ReactElement, type ReactNode, useState } from 'react'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevronRight } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
@@ -14,6 +14,7 @@ import { pageWindow } from './pagination.window'
 export interface PaginationPagesProps {
   /** The current page. The first page is 1. When a list becomes shorter, the last page replaces a page that is not there. */
   page: number
+  /** The number of the pages. While the app does not know it, give NaN: the last number then stays (pagination/one-page). */
   pageCount: number
   /** Called when the user selects a different page. The moment select comes first (pagination/moment). */
   onPageChange?: (page: number, event: MouseEvent<HTMLElement>) => void
@@ -32,9 +33,12 @@ interface PagesProps extends PaginationPagesProps {
   layout: keyof typeof pagesLayouts
 }
 
-export function PaginationPages({ page: pageProp, pageCount, onPageChange, href, render, label = 'Pagination', text, number, layout }: PagesProps) {
+export function PaginationPages({ page: pageProp, pageCount: countProp, onPageChange, href, render, label = 'Pagination', text, number, layout }: PagesProps) {
   const emit = useMoment('pagination')
-  // pagination/one-page. The number of the pages can be NaN before the list loads.
+  // pagination/one-page: the number of the pages can be NaN while a list loads. The last number stays, and thus also the focus.
+  const [known, setKnown] = useState(countProp)
+  const pageCount = Number.isNaN(countProp) ? known : countProp
+  if (!Object.is(pageCount, known)) setKnown(pageCount)
   if (!(pageCount > 1)) return null
   // pagination/current: a filter can make the list shorter than the page of the app. Then the last page is the current page.
   // A page from an address can have a value that is not a number. Then the first page is the current page.
@@ -97,7 +101,8 @@ function PageControl({ part, target, name, state, href, render, onSelect, childr
     defaultTagName: isLink ? 'a' : 'button',
     render: disabled ? undefined : render?.(target),
     props: {
-      ...(isLink ? {} : { type: 'button' }),
+      // Safari goes past a native button that has no tabindex.
+      ...(isLink ? {} : { type: 'button', tabIndex: 0 }),
       ...(href && !disabled ? { href: href(target) } : {}),
       ...(bare ? { role: 'link', tabIndex: 0 } : {}),
       'data-part': part,
