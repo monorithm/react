@@ -2,13 +2,14 @@
 // (data-table/list, data-table/long-press).
 import { Fragment, type ReactNode } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
+import { Badge } from '../badge'
 import { SkeletonShape } from '../progress/progress.skeleton'
 import { CellValue } from './data-table.cell'
 import { useLongPress } from './data-table.hooks'
 import type { RowsProps } from './data-table.rows'
 import { RangeSelect, RowMenu } from './data-table.table'
 import type { DataTableColumn, DataTablePlace } from './data-table.types'
-import { item, itemActions, itemDetails, itemLine, itemLink, itemPress, itemSelect, itemText, list, skeleton } from './data-table.variants'
+import { item, itemActions, itemDetails, itemLine, itemLink, itemPress, itemSelect, itemText, list, skeleton, skeletonActions, skeletonDetails } from './data-table.variants'
 
 /** The place of each column in an item. The app can set it. The default comes from the type of the column. */
 export function placesOf<Row>(columns: readonly DataTableColumn<Row>[]): (readonly [DataTableColumn<Row>, DataTablePlace])[] {
@@ -30,6 +31,8 @@ export function ListRows<Row>(props: ListProps<Row>) {
   const press = useLongPress(props.onLongPress, selectable, choosing)
   const places = placesOf(columns)
   const at = (place: DataTablePlace) => places.filter(([, p]) => p === place).map(([column]) => column)
+  // An item with only an identifier and a status has one line, and its skeleton too (data-table/states).
+  const hasDetails = at('detail').length + at('value').length > 0
   const value = (column: DataTableColumn<Row>, record: Row, asText = false) => (
     <CellValue
       column={column}
@@ -79,21 +82,23 @@ export function ListRows<Row>(props: ListProps<Row>) {
                   </span>
                 ))}
               </div>
-              <div className={itemLine}>
-                <span className={itemDetails}>
-                  {details.map((column, i) => (
-                    <Fragment key={column.id}>
-                      {i > 0 ? <span aria-hidden="true">{' \u00b7 '}</span> : null}
-                      {named(column, record)}
-                    </Fragment>
-                  ))}
-                </span>
-                {at('value').map((column) => (
-                  <span key={column.id} className="shrink-0">
-                    {named(column, record)}
+              {hasDetails ? (
+                <div className={itemLine}>
+                  <span className={itemDetails}>
+                    {details.map((column, i) => (
+                      <Fragment key={column.id}>
+                        {i > 0 ? <span aria-hidden="true">{' \u00b7 '}</span> : null}
+                        {named(column, record)}
+                      </Fragment>
+                    ))}
                   </span>
-                ))}
-              </div>
+                  {at('value').map((column) => (
+                    <span key={column.id} className="shrink-0">
+                      {named(column, record)}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
             {rowActions && !choosing ? (
               <span data-part="actions" className={itemActions}>
@@ -106,9 +111,18 @@ export function ListRows<Row>(props: ListProps<Row>) {
       {Array.from({ length: skeletons }, (_, r) => (
         <li key={r} aria-hidden="true" data-part="skeleton" className={item}>
           <div className={itemText}>
-            <SkeletonShape className={skeleton.start} />
-            <SkeletonShape className={skeleton.end} />
+            <div className={itemLine}>
+              <SkeletonShape className={skeleton.start} />
+              {/* data-table/states: a line with a status is higher than its text. The skeleton has the same height. */}
+              {at('status').some((column) => column.type === 'status') ? (
+                <span className="invisible shrink-0">
+                  <Badge dot>{'\u00a0'}</Badge>
+                </span>
+              ) : null}
+            </div>
+            {hasDetails ? <SkeletonShape className={cx(skeleton.end, at('value').length === 0 && skeletonDetails)} /> : null}
           </div>
+          {rowActions && !choosing ? <span className={skeletonActions} /> : null}
         </li>
       ))}
     </ul>

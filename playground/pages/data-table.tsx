@@ -62,7 +62,12 @@ const base = {
 } satisfies DataTableProps<Invoice>
 
 const actions = {
-  bulkActions: [{ label: 'Export selected', icon: <IconExport />, onSelect: () => {} }],
+  // The bar shows the actions that fit. The others are in its menu, for example on a phone.
+  bulkActions: [
+    { label: 'Export selected', icon: <IconExport />, onSelect: () => {} },
+    { label: 'Change the status', onSelect: () => {} },
+    { label: 'Delete', destructive: true, onSelect: () => {} },
+  ],
   rowActions: (r: Invoice) => ({
     items: [
       { label: 'Duplicate', onSelect: () => {} },

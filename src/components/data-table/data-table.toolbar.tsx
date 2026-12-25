@@ -1,15 +1,17 @@
 // The toolbar and the bulk bar of the Data table (data-table/filter, data-table/search, data-table/bulk).
-import type { ReactNode } from 'react'
-import { IconClose, IconSearch } from '@monorithm/react/icons'
+import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { IconClose, IconMore, IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { Button } from '../button/button'
 import { Chip } from '../chip/chip'
 import { ChipGroup } from '../chip/chip.group'
 import { IconButton } from '../icon-button/icon-button'
+import { Menu } from '../menu/menu'
 import { fieldBox, textFieldGroup, textFieldIcon, textFieldInput, textFieldInputEnd, textFieldInputStart, textFieldVars } from '../text-field/text-field.variants'
+import { useFitting } from './data-table.hooks'
 import type { DataTableMessages } from './data-table.messages'
 import type { DataTableBulkAction, DataTableStatus } from './data-table.types'
-import { bulkActions, bulkBar, bulkCount, chipCount, chipSet, search, spacer } from './data-table.variants'
+import { bulkAction, bulkActions, bulkBar, bulkCount, chipCount, chipSet, search } from './data-table.variants'
 
 export type DataTableLayout = 'table' | 'list'
 
@@ -91,21 +93,59 @@ interface BulkBarProps {
 
 /** The bulk bar: the count, the actions, and Clear selection. The announcer of the table tells the count. */
 export function BulkBar({ text, selected, actions, onClear, layout }: BulkBarProps): ReactNode {
+  const row = useRef<HTMLDivElement>(null)
+  const fit = useFitting(row, actions.length)
+  const rest = actions.slice(fit)
+  // data-table/focus-stays: with less space, an action goes into the menu, and with more space, the menu goes away. If the
+  // control that goes away has the focus, the control at the end of the row gets it.
+  const focused = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (!focused.current || (focused.current.isConnected && !focused.current.closest('[data-away]'))) return
+    focused.current = null
+    const last = row.current?.lastElementChild
+    ;(last?.querySelector('button') ?? (last as HTMLElement | null | undefined))?.focus({ preventScroll: true })
+  }, [fit])
+  // The menu has one place for an action that removes data: the last one, after a separator.
+  const removes = rest.length > 1 ? rest.findLast((action) => action.destructive) : undefined
+  const item = ({ label, icon, onSelect }: DataTableBulkAction) => ({ label, icon, onSelect: () => onSelect(selected) })
   return (
     <div role="region" aria-label={text.bulkActions} data-part="bulk-bar" className={bulkBar[layout]}>
       <bdi className={bulkCount}>{text.selected(selected.length)}</bdi>
-      {layout === 'table' ? <span className={spacer} /> : null}
-      <div data-part="bulk-actions" className={bulkActions[layout]}>
-        {actions.map((action) => (
+      <div
+        ref={row}
+        data-part="bulk-actions"
+        // The menu is in a portal, but its events come here too.
+        onFocus={(event) => {
+          focused.current = event.target
+        }}
+        onBlur={() => {
+          focused.current = null
+        }}
+        className={bulkActions}
+      >
+        {actions.map((action, i) => (
           <Button
-            key={action.label}
+            // An action can get a new label, for example "Exporting": its button stays and keeps the focus. With a different
+            // number of actions, each button is new. Thus the focus never stays on a button that now has a different action.
+            key={`${actions.length} ${i}`}
             variant={action.destructive ? 'destructive' : 'secondary'}
             startIcon={action.icon}
             onClick={() => action.onSelect(selected)}
+            data-away={i < fit ? undefined : ''}
+            className={bulkAction}
           >
             {action.label}
           </Button>
         ))}
+        {rest.length > 0 ? (
+          <Menu
+            label={text.moreActions}
+            icon={<IconMore />}
+            variant="secondary"
+            items={rest.filter((action) => action !== removes).map(item)}
+            destructive={removes && item(removes)}
+          />
+        ) : null}
       </div>
       {layout === 'table' ? (
         <Button variant="ghost" onClick={onClear}>
