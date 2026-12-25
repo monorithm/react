@@ -13,20 +13,16 @@ import {
 } from 'libphonenumber-js/min'
 import data from 'libphonenumber-js/min/metadata'
 import examples from 'libphonenumber-js/mobile/examples'
+import { latinDigit } from '../code-entry/code-entry.digits'
 
 /** The maximum count of digits of a number in E.164, with the country code (phone-field/value). */
 const E164_DIGITS = 15
 
-const DIGIT = /\p{Nd}/u
-/** The value of a digit of each script. The digits of a script are a run of ten code points, from zero to nine. */
-function latinDigit(character: string): string {
-  const code = character.codePointAt(0) ?? 0
-  let value = 0
-  while (value < 9 && DIGIT.test(String.fromCodePoint(code - value - 1))) value++
-  return String(value)
-}
-/** The text with the digits 0 to 9 and with the usual signs (phone-field/signs). */
-export const toLatin = (text: string): string => text.normalize('NFKC').replace(/\p{Nd}/gu, latinDigit).trim()
+/**
+ * The text with the digits 0 to 9 and with the usual signs (phone-field/signs). A copy from a list of contacts or from a
+ * right-to-left page can have signs that do not show, for example for the direction.
+ */
+export const toLatin = (text: string): string => text.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\p{Nd}/gu, latinDigit).trim()
 
 /** The country code of a region, for example "49" for "DE". */
 export const callingCode = (country: string): string => getCountryCallingCode(country as CountryCode)
@@ -37,6 +33,13 @@ export const allCountries = (): readonly string[] => getCountries()
 export const mainCountry = (code: string): string | undefined => {
   const region = data.country_calling_codes[code]?.[0]
   return isCountry(region) ? region : undefined
+}
+
+/** The words that also find a region in a list: its code and its short name, for example "GB UK". */
+export function regionWords(locale?: Intl.LocalesArgument): (region: string) => string {
+  const long = new Intl.DisplayNames(locale, { type: 'region' })
+  const short = new Intl.DisplayNames(locale, { type: 'region', style: 'short' })
+  return (region) => (short.of(region) === long.of(region) ? region : `${region} ${short.of(region)}`)
 }
 
 /** The region of a locale, or of the first locale of a list: "DE" for "de". */

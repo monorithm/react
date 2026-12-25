@@ -1,6 +1,7 @@
 // The look of the phone field (contract: ir/contracts/phone-field.json). The box has the shared look of a field
 // (../text-field/text-field.variants), and the country list is the list of the combobox. Each size comes from
 // --mono-phone-field-* (components.css).
+import { boxFocus } from '../combobox/combobox.variants'
 import { fieldBox } from '../text-field/text-field.variants'
 
 /** The local custom properties of the shared look of a field, from the geometry of the contract. */
@@ -10,7 +11,7 @@ export const phoneFieldVars = [
 ].join(' ')
 
 /** The box: the country button and the input (phone-field/density). */
-export const phoneFieldBox = `${fieldBox} flex h-(--mono-size-control-md) min-w-0 items-stretch data-[disabled]:cursor-not-allowed`
+export const phoneFieldBox = `${fieldBox} ${boxFocus} flex min-h-(--mono-size-control-md) min-w-0 items-stretch data-[disabled]:cursor-not-allowed`
 
 /**
  * The country button: the full height of the box, with a line at its end side (phone-field/country-button). Its corners
@@ -27,7 +28,7 @@ export const phoneFieldCountry = [
 
 /** The input. The number keeps its left-to-right sequence, at the right edge of a right-to-left layout (phone-field/direction). */
 export const phoneFieldInput = [
-  'min-w-0 flex-1 bg-transparent px-(--mono-phone-field-field-padding) text-mono-body text-mono-fg tabular-nums outline-none rtl:text-right',
+  'w-full min-w-0 flex-1 bg-transparent px-(--mono-phone-field-field-padding) text-mono-body text-mono-fg tabular-nums outline-none rtl:text-right',
   'placeholder:text-mono-fg-muted disabled:cursor-not-allowed',
 ].join(' ')
 

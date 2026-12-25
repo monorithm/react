@@ -22,6 +22,7 @@ beforeAll(async () => {
       error: at(660, 200),
       press: at(980, 200),
       saves: at(20, 380),
+      arabic: at(340, 380, 'data-density="pointer" dir="rtl"'),
     },
     `
 import { useState } from 'react'
@@ -34,6 +35,7 @@ const cells = {
   saves: <Saves />,
   pointer: one(), touch: one(), rtl: one(), light: one(), reduced: one(), disabled: one({ disabled: true }), error: one({ error: 'Use a different number' }),
   press: one({ defaultValue: '+4930', help: '' }),
+  arabic: one({ messages: { example: (_, example) => '\\u0645\\u062b\\u0627\\u0644: ' + example } }),
 }
 `,
   )
@@ -93,6 +95,18 @@ describe.concurrent('PhoneField in Chrome', () => {
     expect(await style(page, part('rtl', 'input'), 'text-align')).toBe('right')
     expect(await style(page, part('rtl', 'country bdi'.split(' ')[0] as string), 'direction')).toBe('rtl')
     expect(await page.locator(`${part('rtl', 'country')} bdi`).evaluate((e) => getComputedStyle(e).direction)).toBe('ltr')
+    // The groups of the example go from left to right, also after a right-to-left word.
+    const places = await page.locator(part('arabic', 'help')).evaluate((help) => {
+      const text = document.createTreeWalker(help, NodeFilter.SHOW_TEXT).nextNode() as Text
+      return [...text.data.matchAll(/\d+/g)].map((group) => {
+        const range = document.createRange()
+        range.setStart(text, group.index)
+        range.setEnd(text, group.index + group[0].length)
+        return range.getBoundingClientRect().x
+      })
+    })
+    expect(places.length).toBeGreaterThan(1)
+    expect(places).toEqual(places.toSorted((a, b) => a - b))
     await show(page, 'rtl')
     const list = await box(page, LIST)
     expect(Math.abs(list.x + list.width - (button.x + button.width))).toBeLessThanOrEqual(1)
