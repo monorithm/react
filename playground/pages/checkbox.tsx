@@ -12,15 +12,16 @@ export default function CheckboxPage() {
   return (
     <>
       <Section title="States" column>
-        <Checkbox label="Send me a copy" description="To the address of your account" defaultChecked />
+        <Checkbox label="Send me a copy" help="To the address of your account" defaultChecked />
         <Checkbox label="Remember this device" />
         <Checkbox label="I accept the terms" required />
+        <Checkbox label="I read the notice" required error="Read the notice, then select this option" />
         <Checkbox label="Share the usage data" disabled disabledReason="Your organization controls this option" />
       </Section>
       <Section title="Mixed" column>
         <Checkbox
           label="All files"
-          description={`${on.length} of ${names.length} selected`}
+          help={`${on.length} of ${names.length} selected`}
           checked={on.length === names.length}
           mixed={on.length > 0 && on.length < names.length}
           onCheckedChange={(all) => setOn(all ? names : [])}
