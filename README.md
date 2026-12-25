@@ -7,10 +7,10 @@ The package has the components of the language. New components come with each ve
 | Group | Components |
 | --- | --- |
 | Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl`, `ActionBar` |
-| Forms | `TextField`, `MoneyField`, `PhoneField`, `Select`, `Combobox`, `MultiCombobox`, `DatePicker`, `DateRangePicker`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `Slider`, `CodeEntry` |
-| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `KeyValueList`, `Timeline`, `DeadlineNotice`, `Accordion`, `DataTable` |
+| Forms | `Form` and `FormSection`, `TextField`, `MoneyField`, `PhoneField`, `AddressField`, `Select`, `Combobox`, `MultiCombobox`, `LocalePicker`, `DatePicker`, `DateRangePicker`, `Checkbox`, `RadioGroup` and `Radio`, `OptionGroup`, `Switch`, `Slider`, `Stepper`, `CodeEntry` |
+| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `List` and `ListRow`, `KeyValueList`, `Timeline`, `DeadlineNotice`, `Accordion`, `DataTable` |
 | Navigation | `Tabs`, `TabBar`, `Breadcrumb`, `Steps`, `Pagination`, `AppBar`, `Sidebar`, `NavigationRail`, `AppShell` |
-| Overlays | `Menu`, `CommandMenu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `ToastProvider` and `useToast` |
+| Overlays | `Menu`, `CommandMenu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `NotificationList`, `ToastProvider` and `useToast` |
 | Text | `Text`, `Heading`, `TextLink` |
 | Moments | `FeedbackProvider`, `MomentProvider`, `useMoment` |
 
@@ -20,8 +20,11 @@ Some parts have their own entry point, thus an app loads only the parts that it 
 | --- | --- |
 | `@monorithm/react/icons` | The icons of the language, for example `IconClose`. An icon has the size of the text and its color. The prop `title` gives an accessible name |
 | `@monorithm/react/charts` | `Chart`: lines, areas, and bars, with a table of the same values |
-| `@monorithm/react/rich-text` | `Prose`, and the functions that read, clean, and write a rich text: `parseProse`, `cleanProse`, `writeProse`, `proseLength` |
-| `@monorithm/react/media` | `ImageFrame`, `DocumentRow`, `DocumentList`, `AudioPlayer`, `AudioRecorder` |
+| `@monorithm/react/rich-text` | `Prose` shows a rich text. The functions `parseProse`, `cleanProse`, `writeProse`, and `proseLength` read, clean, and write one |
+| `@monorithm/react/rich-text-editor` | `RichTextEditor`, on Lexical |
+| `@monorithm/react/media` | `ImageFrame`, `Gallery`, `VideoPlayer`, `FeedVideo` and `VideoFeed`, `AudioPlayer`, `AudioRecorder`, `FileUpload`, `DocumentRow` and `DocumentList`, `DocumentViewer` |
+
+The editor is the only part that needs Lexical. Install these packages if you use it: `lexical`, `@lexical/code`, `@lexical/history`, `@lexical/list`, `@lexical/markdown`, `@lexical/rich-text`, and `@lexical/selection`.
 
 ## Use the package
 
@@ -45,6 +48,8 @@ npmScopes:
 ```
 
 3. Install `@monorithm/react`, `react`, `react-dom`, and `tailwindcss` 4. The fonts of the language are Inter, and JetBrains Mono for code. The package does not contain them: load them in your app, or the fonts of the system apply.
+
+   Set `lang` on the `html` element, and on each part in a different language: it selects the letter spacing, the line height, and the font of the script. An overlay gets the language of the place that opens it. For a small language that has no rule, also write the script in the tag, for example `ghe-Deva`. For a script that is not Latin, Cyrillic, or Greek, also load its Noto Sans font, for example Noto Sans Arabic, Noto Sans Hebrew, or Noto Sans JP.
 4. In the CSS of the app, import Tailwind, the theme, the tokens, and the geometry of the components. Let Tailwind scan the package:
 
 ```css
@@ -55,13 +60,19 @@ npmScopes:
 @source "../node_modules/@monorithm/react/dist";
 ```
 
-5. Use a component. Put one `FeedbackProvider` at the root of the app: it plays the haptics and the sounds of the moments. The haptics are on, and the sound is off until you set `sound` to `alerts` or `all`. An app that has its own feedback uses `MomentProvider` in its place:
+5. Give the page the ground, the font, and the text color of the language. `antialiased` keeps the text thin on macOS:
+
+```html
+<body class="bg-mono-bg font-mono-text text-mono-body text-mono-fg antialiased">
+```
+
+6. Use a component. Put one `FeedbackProvider` at the root of the app: it plays the haptics and the sounds of the moments. The haptics are on, and the sound is off until you set `sound` to `alerts` or `all`. An app that has its own feedback uses `MomentProvider` in its place:
 
 ```tsx
 import { Button, FeedbackProvider, Switch } from '@monorithm/react'
 
 <FeedbackProvider sound="alerts" onMoment={(e) => console.log(e.moment, e.variant)}>
-  <Switch label="Alerts" description="Get a message for each new order" />
+  <Switch label="Alerts" help="Get a message for each new order" />
   <Button variant="primary">Save</Button>
 </FeedbackProvider>
 ```
