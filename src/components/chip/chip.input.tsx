@@ -5,6 +5,8 @@ import { useFocusAfter } from '@monorithm/react/hooks/use-focus-after'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconClose } from '@monorithm/react/icons'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { useTip } from '../tooltip/tooltip.tip'
+import { TIP } from '../tooltip/tooltip.trigger'
 import { setOf } from './chip.context'
 import { chipInput, chipInputLabel, chipRemove } from './chip.variants'
 
@@ -65,6 +67,9 @@ export function InputChip({
   const reasonId = useId()
   const reason = disabled && disabledReason ? reasonId : undefined
 
+  // chip/trigger: a tooltip of the app around the chip is for the full chip. Then the button has no tip of its own.
+  const { trigger, node: tip } = useTip({ label: TIP in native ? undefined : (disabled && disabledReason) || removeLabel(children) })
+
   useFocusAfter(chip, nearChip)
 
   const remove = () => {
@@ -80,6 +85,7 @@ export function InputChip({
         <bdi>{children}</bdi>
       </span>
       <BaseButton
+        {...trigger}
         data-part="remove"
         // chip/input-disabled: the button stays in the focus order. Base UI stops the press.
         disabled={disabled}
@@ -98,6 +104,7 @@ export function InputChip({
       >
         <IconClose />
       </BaseButton>
+      {tip}
       {reason ? (
         <span id={reasonId} hidden>
           {disabledReason}

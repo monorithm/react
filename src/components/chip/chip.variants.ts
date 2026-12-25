@@ -3,6 +3,7 @@
 // custom properties of that base: the fill, the border, and the label color. Thus two classes never set the same
 // property. Each size comes from the tokens of the density and from --mono-chip-* (components.css).
 import { buttonBase, buttonIcon } from '../button/button.variants'
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS, OWN_HEIGHT } from '@monorithm/react/lib/row'
 
 /** The container: the target, the fill, and the border. It has the full radius. */
@@ -68,6 +69,8 @@ export const chipInput = [
   'inline-flex max-w-full items-center gap-(--mono-chip-input-gap) min-h-(--mono-chip-input-height)',
   'ps-(--mono-chip-input-padding-start) pe-(--mono-chip-input-padding-end) rounded-mono-sm bg-mono-selected',
   'text-mono-small text-mono-fg-strong',
+  // chip/forced-colors: the browser removes the fill. An outline then shows the edge.
+  EDGE,
   // chip/input-disabled
   'data-[disabled]:opacity-(--mono-opacity-disabled)',
 ].join(' ')
