@@ -72,13 +72,14 @@ export const textFieldCounter = 'shrink-0 text-mono-small text-mono-fg-muted tab
 
 /** The group of a single-line field: the box around the add-ons and the input (text-field/focus-group). */
 export const textFieldGroup = [
-  'flex h-(--mono-size-control-md) min-w-0 items-stretch overflow-hidden',
+  'flex min-h-(--mono-size-control-md) min-w-0 items-stretch overflow-hidden',
   'not-data-[disabled]:cursor-text data-[disabled]:cursor-not-allowed',
 ].join(' ')
 
 /** The input of a single-line field. The text is 14 px for pointer and 16 px for touch (text-field/density, text-field/no-zoom). */
 export const textFieldInput = [
-  'min-w-0 flex-1 bg-transparent text-mono-body text-mono-fg outline-none placeholder:text-mono-fg-muted',
+  // The full width: without it, the 20 characters of a native input make a narrow container too wide.
+  'w-full min-w-0 flex-1 bg-transparent text-mono-body text-mono-fg outline-none placeholder:text-mono-fg-muted',
   'data-[disabled]:cursor-not-allowed',
 ].join(' ')
 
@@ -116,7 +117,7 @@ export const textFieldSuffix = `${textFieldAffix} border-s-(length:--mono-text-f
  */
 export const textFieldHint = [
   'hidden pointer-fine:flex shrink-0 items-center justify-center self-center me-(--tf-gap)',
-  'h-(--mono-text-field-hint-height) min-w-(--mono-text-field-hint-height) px-(--mono-text-field-hint-radius) rounded-(--mono-text-field-hint-radius)',
+  'min-h-(--mono-text-field-hint-height) min-w-(--mono-text-field-hint-height) px-(--mono-text-field-hint-radius) rounded-(--mono-text-field-hint-radius)',
   'border-(length:--mono-text-field-input-border) border-mono-line-strong bg-mono-selected text-mono-small text-mono-fg-2',
   // A key is in the code font, thus it has no letter spacing.
   'tracking-(--mono-letter-spacing-code)',

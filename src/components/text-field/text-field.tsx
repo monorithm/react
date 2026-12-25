@@ -23,6 +23,7 @@ import {
 import { IconSearch } from '@monorithm/react/icons'
 import { currencyAffix } from './text-field.amount'
 import { FieldError, FieldHelp, FieldWarning } from './text-field.message'
+import { createSaveState } from './text-field.save'
 import { type AutoCapitalize, type AutoComplete, type EnterKeyHint, type TextFieldType, fieldTypes, type InputMode } from './text-field.types'
 import {
   fieldBox,
@@ -49,6 +50,7 @@ import { giveRef } from '@monorithm/react/lib/give-ref'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
+import { useHydrating } from '@monorithm/react/hooks/use-hydrating'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 
 export type TextFieldVariant = 'single-line' | 'multi-line'
@@ -69,8 +71,8 @@ interface CommonProps {
   disabledReason?: ReactNode
   /**
    * An error from the app, for example from the server after the form sends. Tell how to correct the value
-   * (text-field/error-text). It shows at once when the input does not have the focus. While the user types, a new error
-   * waits for the blur (text-field/error-timing).
+   * (text-field/error-text). It shows at once. Only while the user types, a new error waits for the blur or for Enter
+   * (text-field/error-timing). It does not stop onSave: for a check of the value, use validate.
    */
   error?: string
   /** A warning from the app: the value is valid, but the user must see a condition (text-field/warning-sign). */
@@ -81,9 +83,10 @@ interface CommonProps {
    */
   validate?: (value: string) => TextFieldValidation
   /**
-   * For a field that saves its own value: called at the blur and at Enter, when the user changed the value and it has no
-   * error (text-field/save). When it resolves, the field emits the moment success. If it rejects, the next blur calls it
-   * again. A field in a form does not save: the form emits success (text-field/moment-success).
+   * For a field that saves its own value: called at the blur and at Enter, when the user changed the value and validate
+   * gives no error (text-field/save). When it resolves, the field emits the moment success. If it rejects, the next blur
+   * calls it again. Thus the app can show the cause with the property error, and the corrected value saves. A field in a form
+   * does not save: the form emits success (text-field/moment-success).
    */
   onSave?: (value: string) => unknown
   value?: string
@@ -158,13 +161,26 @@ export interface TextFieldMultiLineProps extends CommonProps {
 
 export type TextFieldProps = TextFieldSingleLineProps | TextFieldMultiLineProps
 
-type Shown = { kind: 'error' | 'warning'; text: string } | null
+interface Messages {
+  error?: string
+  warning?: string
+}
 
-/** The message on the screen: the error, else the warning. */
-const visible = (error?: string, warning?: string): Shown =>
-  error ? { kind: 'error', text: error } : warning ? { kind: 'warning', text: warning } : null
-const same = (a: Shown, b: Shown) => a?.kind === b?.kind && a?.text === b?.text
-const fromValidation = (r: TextFieldValidation): { error?: string; warning?: string } =>
+/** The message on the screen, and its source: the app, or the check of the field. */
+type Shown = { kind: 'error' | 'warning'; text: string; by: 'app' | 'check' } | null
+
+/** The message to show: the error, else the warning. The message of the app comes before the message of the check. */
+function visible(app: Messages, check: Messages): Shown {
+  for (const kind of ['error', 'warning'] as const) {
+    for (const [by, messages] of [['app', app], ['check', check]] as const) {
+      const text = messages[kind]
+      if (text) return { kind, text, by }
+    }
+  }
+  return null
+}
+const same = (a: Shown, b: Shown) => a?.kind === b?.kind && a?.text === b?.text && a?.by === b?.by
+const fromValidation = (r: TextFieldValidation): Messages =>
   typeof r === 'string' ? { error: r || undefined } : { error: r?.error || undefined, warning: r?.warning || undefined }
 
 const segmenters = new Map<string, Intl.Segmenter>()
@@ -188,10 +204,14 @@ export function TextField(props: TextFieldProps) {
 
 /** The rules of a field that has a value which is not its text: the Money field. */
 export interface TextFieldRules {
+  /** The value of the field. The app can refuse or limit the value of a text. The default is the text. */
+  current?: unknown
   /** The value of a text. Two texts can have the same value, for example 25 and 25.00. The default is the text. */
   toValue?: (text: string) => unknown
-  /** Called after each validation of the field: at the blur, at Enter, and when the form sends. */
-  onCheck?: () => void
+  /** Called at each change of the text, in place of onValueChange. isTyping: the user is in the field. */
+  onText?: (text: string, isTyping: boolean) => void
+  /** Called after the user ends an edit: at the blur, at Enter, and when the form sends. */
+  onEditEnd?: () => void
   /** false: a reset of the form does not change the text, because the other field does it. */
   resets?: boolean
   /** The hidden input that sends the value. It is in the root, thus a form finds the field of its name. */
@@ -201,7 +221,7 @@ export interface TextFieldRules {
 const asText = (text: string): unknown => text
 
 /** The Text field for the other fields of the language. An app uses TextField or MoneyField. */
-export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden, ...props }: TextFieldProps & TextFieldRules) {
+export function TextFieldBase({ current: fieldValue, toValue = asText, onText, onEditEnd, resets = true, hidden, ...props }: TextFieldProps & TextFieldRules) {
   const {
     label,
     optional,
@@ -235,21 +255,27 @@ export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden
   const counterId = useId()
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const focused = useRef(false)
+  // The task in which the focus goes out: the app can correct the text in its own onBlur.
+  const leaving = useRef(false)
+  // The user changed the text after the last validation (text-field/error-timing).
+  const edited = useRef(false)
   const composing = useRef(false)
   // The result of validate at the last validation of the field.
-  const checked = useRef<{ error?: string; warning?: string }>({})
+  const checked = useRef<Messages>({})
   const [first, setFirst] = useState(defaultValue ?? value ?? '')
-  // text-field/save: the last value that the app has.
-  const saved = useRef(toValue(value ?? defaultValue ?? ''))
-  // The value at the last blur. If the value is different at the next focus, it came from the app and not from the user.
-  const left = useRef(saved.current)
-  // The user changed the text, and the field did not save it.
-  const changed = useRef(false)
+  // The text: the value of the app, or the last text of the user or of a reset.
+  const [own, setOwn] = useState(value ?? defaultValue ?? '')
+  const text = value ?? own
+  const current = fieldValue === undefined ? toValue(text) : fieldValue
+  // The last text of the user. A field with a different value has it from the app.
+  const typed = useRef<string | null>(null)
+  const [saves] = useState(() => createSaveState(current))
   // The message on the screen. At the mount, it is the message of the app.
-  const [shown, setShown] = useState<Shown>(() => visible(error, warning))
+  const [shown, setShown] = useState<Shown>(() => visible({ error, warning }, {}))
   const shownRef = useRef(shown)
-  // The text of the counter: it changes only after the composition ends (text-field/counter-count).
-  const [counted, setCounted] = useState(value ?? defaultValue ?? '')
+  // text-field/counter-count: during a composition, the counter keeps the count of the text before it.
+  const [frozen, setFrozen] = useState<string | null>(null)
+  const counted = frozen ?? text
   const afterPress = useAfterPress()
   // text-field/disabled-focus: a field that becomes disabled while it has the focus is read-only until the blur.
   const { held, follow } = useHeldFocus(Boolean(disabled))
@@ -271,7 +297,9 @@ export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden
   /** Shows a message. With add false (the user types), a message can only stay or go: a new message waits. */
   function show(next: Shown, add: boolean) {
     const prev = shownRef.current
-    const n = add ? next : next && prev && next.kind === prev.kind ? prev : null
+    // The message stays while its source has a message of the same type: the app, or the check of the field.
+    const source = prev?.by === 'app' ? { error, warning } : checked.current
+    const n = add ? next : prev && next?.kind === prev.kind && source[prev.kind] ? prev : null
     if (same(n, prev)) return
     shownRef.current = n
     setShown(n)
@@ -281,78 +309,106 @@ export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden
   }
 
   /** The message now: from the app, else from the last validation. */
-  const messageNow = () => visible(error || checked.current.error, warning || checked.current.warning)
+  const messageNow = () => visible({ error, warning }, checked.current)
 
   /** The validation of the text. The message shows later at a blur (text-field/press), and at once in validateField. */
-  function check(): Shown {
+  function check() {
     checked.current = fromValidation(validate?.(textNow()))
-    onCheck?.()
-    return messageNow()
+    edited.current = false
+    onEditEnd?.()
   }
 
   /** The validation of the field at Enter and when the form sends (text-field/error-timing). */
-  function validateField(): Shown {
-    if (disabled) return null
-    const next = check()
-    show(next, true)
-    return next
+  function validateField() {
+    if (disabled) return
+    check()
+    show(messageNow(), true)
   }
 
-  // text-field/press: during the press, the app can change its message, and the field can go away.
+  // text-field/press: during the press, the app can change its message, and the field can go away. A press on the label moves
+  // the focus back to the field.
   const showMessage = useEffectEvent(() => {
-    if (inputRef.current && !disabled) show(messageNow(), true)
+    if (inputRef.current && !disabled && !focused.current) show(messageNow(), true)
   })
 
   /** At a change of the value: the message goes when the value is correct. No new message shows (text-field/no-key-moment). */
-  function recheck(text: string) {
+  function recheck(now: string) {
     if (!shownRef.current || composing.current) return
-    checked.current = fromValidation(validate?.(text))
+    checked.current = fromValidation(validate?.(now))
     show(messageNow(), false)
   }
 
   /**
-   * text-field/save: the field saves only a change of the user. text-field/moment-success: it emits success when the value
-   * saves. After a save that fails, the change is still there, thus the next blur saves it.
+   * text-field/save: the field saves only a change of the user, and only an error of the check stops it. The app can show the
+   * failure of the last save as an error, and the user then corrects the value. text-field/moment-success: the field emits
+   * success when the value saves.
    */
-  function save(result: Shown) {
-    const text = textNow()
-    const next = toValue(text)
-    if (!onSave || disabled || readOnly || result?.kind === 'error' || !changed.current || next === saved.current) return
-    const before = saved.current
-    saved.current = next
-    changed.current = false
+  function save() {
+    if (!onSave || disabled || readOnly || checked.current.error) return
+    const now = textNow()
+    const one = saves.start(now === text ? current : toValue(now))
+    if (!one) return
     Promise.resolve()
-      .then(() => onSave(text))
+      .then(() => onSave(now))
       .then(
-        () => emit('success'),
         () => {
-          // A later save can be in progress. Then its value stays.
-          if (saved.current !== next) return
-          saved.current = before
-          changed.current = true
+          saves.end(one, true)
+          emit('success')
         },
+        () => saves.end(one, false),
       )
   }
 
-  // text-field/error-timing: a new message of the app shows at once when the input does not have the focus. While the
-  // user types, it waits for the blur. The ref keeps the last props: thus a second run of the effect does nothing.
+  /** The user changes the text. */
+  function change(next: string) {
+    typed.current = next
+    saves.change()
+    if (focused.current) edited.current = true
+    setOwn(next)
+    if (onText) onText(next, focused.current)
+    else onValueChange?.(next)
+  }
+
+  // text-field/error-timing: a new message of the app shows at once. While the user types, it waits for the blur or for
+  // Enter. The ref keeps the last props: thus a second run of the effect does nothing.
   const lastProps = useRef({ error, warning })
   useLayoutEffect(() => {
     if (lastProps.current.error === error && lastProps.current.warning === warning) return
     lastProps.current = { error, warning }
-    show(messageNow(), !focused.current)
+    show(messageNow(), !edited.current)
   }, [error, warning])
 
-  // A new value can also come from the app. If it is correct, the message goes, as at a key of the user.
-  const current = toValue(value ?? '')
-  const onNewValue = useEffectEvent((next: string) => {
-    if (composing.current) return
-    setCounted(next)
-    recheck(next)
+  // A new text, after the answer of the app: the app can change or refuse the text of a key. If the text is correct, the
+  // message goes. The value of the app can also change with the same text, for example with a limit.
+  const onNewText = useEffectEvent(() => {
+    if (typed.current === null || !Object.is(current, toValue(typed.current))) {
+      saves.give(current, focused.current || leaving.current)
+      typed.current = null
+    }
+    recheck(text)
   })
-  useEffect(() => {
-    if (value !== undefined) onNewValue(value)
-  }, [value, current])
+  const last = useRef({ text, current })
+  useLayoutEffect(() => {
+    if (last.current.text === text && Object.is(last.current.current, current)) return
+    last.current = { text, current }
+    onNewText()
+  }, [text, current])
+
+  // text-field/early-text: before the page runs, the user can type in the HTML of the server. React keeps this text only until
+  // the next render, thus the field reads it as a change of the user.
+  const hydrating = useHydrating()
+  const onHydrated = useEffectEvent(() => {
+    const input = inputRef.current
+    if (!input || !hydrating || typed.current !== null) return
+    focused.current = input === input.ownerDocument.activeElement
+    // The browser can write a text in a different form, for example with one type of new line.
+    const server = input.cloneNode() as HTMLInputElement | HTMLTextAreaElement
+    server.value = text
+    if (input.value !== server.value) change(input.value)
+  })
+  useLayoutEffect(() => {
+    onHydrated()
+  }, [])
 
   // The form sends: the validation of the field.
   const onFormSubmit = useEffectEvent(() => {
@@ -361,7 +417,10 @@ export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden
   useEffect(() => {
     const owner = inputRef.current?.form
     if (!owner) return undefined
-    const submit = () => onFormSubmit()
+    const submit = (event: SubmitEvent) => {
+      // A button with formNoValidate sends the form with no check, for example "Save the draft".
+      if (!(event.submitter as HTMLButtonElement | null)?.formNoValidate) onFormSubmit()
+    }
     owner.addEventListener('submit', submit, true)
     return () => owner.removeEventListener('submit', submit, true)
   }, [form])
@@ -372,13 +431,15 @@ export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden
     inputRef,
     (setByApp) => {
       checked.current = {}
-      changed.current = false
+      edited.current = false
+      typed.current = null
       shownRef.current = null
       setShown(null)
       if (setByApp) setFirst(value ?? '')
       const start = resets && !setByApp ? (defaultValue ?? first) : (value ?? '')
-      if (start !== (value ?? counted)) onValueChange?.(start)
-      setCounted(start)
+      if (start !== text) onValueChange?.(start)
+      setOwn(start)
+      saves.reset(start === text ? current : toValue(start))
     },
     form,
     value === undefined ? undefined : () => value,
@@ -433,36 +494,36 @@ export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden
     spellCheck: spec.plain ? false : undefined,
     // text-field/direction-end: digits, phone numbers, and codes keep their left-to-right order.
     dir: spec.ltr ? 'ltr' : undefined,
-    onValueChange: (next: string) => {
-      changed.current = true
-      // An autofill can change a field that does not have the focus. It is a change of the user.
-      if (!focused.current) left.current = toValue(next)
-      if (!composing.current) {
-        setCounted(next)
-        recheck(next)
-      }
-      onValueChange?.(next)
-    },
+    onValueChange: change,
     onFocus: (event: FocusEvent<HTMLElement>) => {
       follow(event)
       focused.current = true
-      const now = toValue(textNow())
-      if (now !== left.current) {
-        saved.current = now
-        changed.current = false
+      // The app can also write the text of a field that keeps its own value, with the ref.
+      if (value === undefined && textNow() !== own) {
+        typed.current = null
+        saves.give(toValue(textNow()), false)
+        setOwn(textNow())
       }
       props.onFocus?.(event)
     },
     onBlur: (event: FocusEvent<HTMLElement>) => {
       follow(event)
       focused.current = false
-      if (!disabled) {
-        save(check())
+      leaving.current = true
+      setTimeout(() => {
+        leaving.current = false
+      })
+      if (disabled) {
+        // text-field/disabled-focus: the app can disable the field during the edit. The edit ends here too.
+        edited.current = false
+        onEditEnd?.()
+      } else {
+        check()
+        save()
         // text-field/press: the message can move the pressed control, thus it waits. The save does not wait: the press can
         // remove the field.
         afterPress(showMessage)
       }
-      left.current = toValue(textNow())
       props.onBlur?.(event)
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement> & { preventBaseUIHandler: () => void }) => {
@@ -476,17 +537,19 @@ export function TextFieldBase({ toValue = asText, onCheck, resets = true, hidden
           // text-field/disabled-focus: a read-only input sends the form at Enter, and a disabled input does not.
           event.preventDefault()
         } else {
-          save(validateField())
+          validateField()
+          save()
         }
       }
       props.onKeyDown?.(event)
     },
     onCompositionStart: () => {
       composing.current = true
+      setFrozen(textNow())
     },
     onCompositionEnd: (event: { currentTarget: { value: string } }) => {
       composing.current = false
-      setCounted(event.currentTarget.value)
+      setFrozen(null)
       recheck(event.currentTarget.value)
     },
   } as const
