@@ -6,7 +6,7 @@ import { buttonBase } from '../button/button.variants'
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg'
 
 /** person: round. organization: a rounded square (avatar/shape). */
-export type AvatarVariant = 'person' | 'organization'
+export type AvatarKind = 'person' | 'organization'
 
 /**
  * The container: the photo and the initials at the center. avatar/not-a-control: it has no focus, no hover state, and no
@@ -26,7 +26,7 @@ export const avatarSizes: Record<AvatarSize, string> = {
 }
 
 /** avatar/shape: a person is round. An organization is a rounded square, with a radius of 28% of the size. */
-export const avatarShapes: Record<AvatarVariant, Record<AvatarSize, string>> = {
+export const avatarShapes: Record<AvatarKind, Record<AvatarSize, string>> = {
   person: { xs: 'rounded-mono-full', sm: 'rounded-mono-full', md: 'rounded-mono-full', lg: 'rounded-mono-full' },
   organization: {
     xs: 'rounded-(--mono-avatar-xs-organization-radius)',

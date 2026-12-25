@@ -32,7 +32,7 @@ const sizes = (
       <Avatar key={`p-${s}`} name="Ama Mensah" size={s} />
     ))}
     {SIZES.map((s) => (
-      <Avatar key={`o-${s}`} name="Kente Shop" variant="organization" size={s} />
+      <Avatar key={`o-${s}`} name="Kente Shop" kind="organization" size={s} />
     ))}
     <AvatarButton name="Ama Mensah" />
   </>
@@ -52,7 +52,7 @@ const directed = (
       <Avatar name="Ama Mensah" handle="@amamensah" />
     </div>
     <Avatar name="Ama Mensah" size="lg" className="latin" />
-    <Avatar name="דוד לוי" size="lg" className="hebrew" />
+    <Avatar name={'\u05d3\u05d5\u05d3 \u05dc\u05d5\u05d9'} size="lg" className="hebrew" />
   </>
 )
 
@@ -281,6 +281,26 @@ describe('Avatar in Chrome', () => {
     const h = await box(page, `${l} [data-part="handle"]`)
     expect(a.x - (n.x + n.width)).toBeCloseTo(8, 1)
     expect(n.x - (h.x + h.width)).toBeCloseTo(8, 1)
+  })
+
+  it('avatar/direction: in right-to-left, the sign @ stays before the handle, and the sign + stays before the count', async () => {
+    const x = (selector: string, characters: [number, number]) =>
+      page.evaluate(
+        ([sel, at]) => {
+          const text = document.querySelector(sel)?.firstChild as Text
+          return at.map((i) => {
+            const range = document.createRange()
+            range.setStart(text, i)
+            range.setEnd(text, i + 1)
+            return range.getBoundingClientRect().left
+          })
+        },
+        [selector, characters] as const,
+      )
+    for (const selector of [`${line('dir-rtl')} [data-part="handle"]`, `${group('dir-rtl')} [data-part="count"] > bdi`]) {
+      const [sign, next] = await x(selector, [0, 1])
+      expect(sign as number, selector).toBeLessThan(next as number)
+    }
   })
 
   it('avatar/initials-direction: Latin initials go from left to right also in right-to-left; Hebrew initials go from right to left also in left-to-right', async () => {

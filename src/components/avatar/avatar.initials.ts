@@ -1,6 +1,6 @@
 // The initials of a name (avatar/initials): the first letter of the first word and of the last word, as capitals.
 
-/** The graphemes of a word. A letter with its marks, for example "É", is one grapheme. */
+/** The graphemes of a word. A letter with its marks, for example E with an acute accent, is one grapheme. */
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 /** A letter or a digit. The first one of a word is its initial. */
 const LETTER = /[\p{L}\p{N}]/u
