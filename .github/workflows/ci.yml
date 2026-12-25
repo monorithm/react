@@ -4,6 +4,7 @@
 #   unit        the clause tests in jsdom, in shards
 #   browser     the browser tests in the Chrome of the runner (no browser download), in shards
 #   result      the required check: it fails if a different job fails, stops, or does not run
+#   release     after a merge to main, if all checks pass: the next version, its changelog, and GitHub Packages
 # To change the number of the shards, change the list of the matrix. The total comes from the list.
 # Each action has a full commit SHA and a comment with its version.
 name: CI
@@ -112,3 +113,42 @@ jobs:
           for result in $RESULTS; do
             [ "$result" = success ] || exit 1
           done
+
+  release:
+    name: Release
+    needs: result
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release
+    permissions:
+      contents: write # the tag and the GitHub release
+      packages: write # the package
+    steps:
+      # The version comes from the commits after the last tag, thus the job reads the full history.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Install the release tools
+        run: yarn install --immutable
+        working-directory: .github/release
+
+      # The release puts the notes of the new version above these notes.
+      - name: Get the notes of the earlier versions
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false) | .body' > CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Release
+        run: yarn release
+        working-directory: .github/release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          YARN_NPM_AUTH_TOKEN: ${{ github.token }}

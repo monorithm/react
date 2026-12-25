@@ -1,0 +1,19 @@
+{
+  "name": "@monorithm/react-release",
+  "private": true,
+  "description": "The tools that give @monorithm/react its versions and its changelog. Only the job Release of the CI installs them.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monorithm/react.git"
+  },
+  "scripts": {
+    "release": "semantic-release"
+  },
+  "devDependencies": {
+    "@semantic-release/changelog": "7.0.0",
+    "@semantic-release/exec": "7.1.0",
+    "conventional-changelog-conventionalcommits": "9.3.1",
+    "semantic-release": "25.0.9"
+  }
+}

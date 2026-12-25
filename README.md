@@ -22,10 +22,27 @@ Some parts have their own entry point, thus an app loads only the parts that it 
 
 ## Use the package
 
-The package is not on npm at this time.
+The package is on GitHub Packages, not on npm. GitHub Packages asks for a token, also for a public package.
 
-1. Install `@monorithm/react`, `react`, `react-dom`, and `tailwindcss` 4.
-2. In the CSS of the app, import Tailwind, the theme, the tokens, and the geometry of the components. Let Tailwind scan the package:
+1. On GitHub, make a personal access token (classic) with the scope `read:packages`. Put it in the environment variable `GITHUB_TOKEN`. Do not put the token in a file.
+2. Tell your package manager where the scope `@monorithm` is. For npm and pnpm, add these lines to `.npmrc`:
+
+```ini
+@monorithm:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+For Yarn 4, add these lines to `.yarnrc.yml`:
+
+```yaml
+npmScopes:
+  monorithm:
+    npmRegistryServer: "https://npm.pkg.github.com"
+    npmAuthToken: "${GITHUB_TOKEN}"
+```
+
+3. Install `@monorithm/react`, `react`, `react-dom`, and `tailwindcss` 4.
+4. In the CSS of the app, import Tailwind, the theme, the tokens, and the geometry of the components. Let Tailwind scan the package:
 
 ```css
 @import "tailwindcss";
@@ -35,7 +52,7 @@ The package is not on npm at this time.
 @source "../node_modules/@monorithm/react/dist";
 ```
 
-3. Use a component. Put one `FeedbackProvider` at the root of the app: it plays the haptics and the sounds of the moments. The haptics are on, and the sound is off until you set `sound` to `alerts` or `all`. An app that has its own feedback uses `MomentProvider` in its place:
+5. Use a component. Put one `FeedbackProvider` at the root of the app: it plays the haptics and the sounds of the moments. The haptics are on, and the sound is off until you set `sound` to `alerts` or `all`. An app that has its own feedback uses `MomentProvider` in its place:
 
 ```tsx
 import { Button, FeedbackProvider, Switch } from '@monorithm/react'
@@ -61,6 +78,21 @@ The language is the dev dependency `@monorithm/design`, at one exact version. Un
 | Drift check | `yarn check` | Stops with an error if a file of the IR does not match its checksum in the manifest. Also stops if a generated file differs from the output of the emitter |
 
 Do not edit a file in `src/tokens/`. Change the language source in `monorithm/design`, tag a version, then change the version here and emit again.
+
+## The versions
+
+Each merge to `main` can publish a version. The types of its commits give the version ([Conventional Commits](https://www.conventionalcommits.org/)):
+
+| Commit | Version |
+| --- | --- |
+| `fix: ...` | A patch version, for example 0.1.0 to 0.1.1 |
+| `feat: ...` | A minor version, for example 0.1.0 to 0.2.0 |
+| `feat!: ...`, or `BREAKING CHANGE:` in the text | A minor version until 1.0.0, then a major version |
+| `build`, `ci`, `docs`, `refactor`, `test` | No version |
+
+The changelog is on the page [Releases](https://github.com/monorithm/react/releases), and in `CHANGELOG.md` of the package. The subject of a commit becomes a line of the changelog, thus write it for the user of the package. The name of the component is the scope, for example `fix(combobox): keep a value that is not in the options`.
+
+The version in `package.json` stays 0.0.0. The job Release of the CI sets the version in the package only. Its tools and its rules are in `.github/release/`.
 
 ## The layout of the source
 
