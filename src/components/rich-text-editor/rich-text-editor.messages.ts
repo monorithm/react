@@ -23,6 +23,8 @@ export interface RichTextEditorMessages {
   overLimit: (over: string, amount: number) => string
   /** How to go out of the text with the keyboard, for assistive technology (rich-text-editor/escape). */
   leave: string
+  /** The same for the full-screen editor. Escape closes it when the text has no change (rich-text-editor/draft). */
+  leaveScreen: string
   /** The button that opens the full-screen editor. */
   edit: (label: string) => string
   cancel: string
@@ -52,6 +54,7 @@ export const englishMessages: RichTextEditorMessages = {
   count: (count, limit, amount) => (limit === undefined ? `${count} ${amount === 1 ? 'character' : 'characters'}` : `${count} of ${limit} characters`),
   overLimit: (over, amount) => `${over} ${amount === 1 ? 'character' : 'characters'} over the limit`,
   leave: 'Press Escape to go to the formats. Then press Tab to go to the next control.',
+  leaveScreen: 'After a change, Escape goes to the formats, and Tab then goes to the next control. With no change, Escape closes the editor.',
   edit: (label) => `Edit ${label}`,
   cancel: 'Cancel',
   done: 'Done',

@@ -59,7 +59,7 @@ export function useDirectionOf(ref: RefObject<Element | null>): 'ltr' | 'rtl' {
  */
 const KEYBOARD = 120
 
-function subscribeToView(onChange: () => void): () => void {
+export function subscribeToView(onChange: () => void): () => void {
   const view = window.visualViewport
   view?.addEventListener('resize', onChange)
   view?.addEventListener('scroll', onChange)
@@ -69,23 +69,36 @@ function subscribeToView(onChange: () => void): () => void {
   }
 }
 
-/** The height of the on-screen keyboard, or 0. A zoom with two fingers also makes the view small: it is not a keyboard. */
-function keyboardHeight(): number {
-  const view = window.visualViewport
-  if (!view || view.scale > 1.01) return 0
-  const height = Math.round(window.innerHeight - view.height - view.offsetTop)
+/** A zoom with two fingers also makes the visual viewport small. It is not a keyboard, and it changes no layout. */
+export const isZoomed = (): boolean => (window.visualViewport?.scale ?? 1) > 1.01
+
+/** A value of the visual viewport. During a zoom, the value from before the zoom stays. */
+function useView<T extends string | number>(read: (view: VisualViewport) => T, none: T): T {
+  const now = useSyncExternalStore(
+    subscribeToView,
+    () => (isZoomed() ? null : window.visualViewport ? read(window.visualViewport) : none),
+    () => none,
+  )
+  const [kept, setKept] = useState(none)
+  if (now !== null && now !== kept) setKept(now)
+  return now ?? kept
+}
+
+/**
+ * The height of the on-screen keyboard, or 0. The user can move the visual viewport down in the window (offsetTop). The
+ * height of the keyboard stays the same.
+ */
+const keyboardHeight = (view: VisualViewport): number => {
+  const height = Math.round(window.innerHeight - view.height)
   return height > KEYBOARD ? height : 0
 }
-export const useKeyboardHeight = (): number => useSyncExternalStore(subscribeToView, keyboardHeight, () => 0)
+export const useKeyboardHeight = (): number => useView(keyboardHeight, 0)
 
-/** The part of the window that the keyboard does not cover, as the style of a full-screen surface. */
-const viewStyle = (): string => {
-  const view = window.visualViewport
-  return view && view.scale <= 1.01 ? `${Math.round(view.offsetTop)} ${Math.round(view.height)}` : ''
-}
-export function useViewStyle(): Record<string, string> {
-  const [top, height] = useSyncExternalStore(subscribeToView, viewStyle, () => '').split(' ')
-  return height ? { '--rte-view-top': `${top}px`, '--rte-view-height': `${height}px` } : {}
+/** The part of the window that the keyboard does not cover: the top and the height of a full-screen surface, in px. */
+const viewPart = (view: VisualViewport): string => `${Math.round(view.offsetTop)} ${Math.round(view.height)}`
+export function useViewPart(): { top: number; height: number } | null {
+  const [top, height] = useView(viewPart, '').split(' ').map(Number)
+  return height ? { top: top!, height } : null
 }
 
 /** True when the text is higher than its box. */

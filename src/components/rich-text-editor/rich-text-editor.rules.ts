@@ -45,7 +45,8 @@ export function registerRules(editor: LexicalEditor): () => void {
           // An item that has only a list of the second level shows no number.
           const numbers = list.getChildren().filter((item) => !$isListItemNode(item) || !$isListNode(item.getFirstChild())).length
           const space = list.getListType() === 'number' ? numberSpace(list.getStart(), numbers) : undefined
-          editor.getElementByKey(key)?.style.setProperty('--prose-number-space', space ?? '')
+          // Not an empty value: a list of the second level has an item of its own, and the styles would count it.
+          editor.getElementByKey(key)?.style.setProperty('--prose-number-space', space ?? '0px')
         }
       }),
     ),

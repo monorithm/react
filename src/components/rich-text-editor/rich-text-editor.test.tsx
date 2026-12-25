@@ -192,12 +192,12 @@ describe('Rich text editor', () => {
     })
 
     it('rich-text-editor/look: a saved list with long numbers has the same indent in the editor and in the text for the reader', async () => {
-      const markdown = '2026. a\n2027. b\n\nc\n\n1. d'
+      const markdown = '2026. a\n2027. b\n\nc\n\n1. d\n\ne\n\n98. f\n99. g'
       await open({ defaultValue: markdown })
       const { container } = render(<Prose markdown={markdown} />)
       const spaces = (root: Element) => [...root.querySelectorAll('ol')].map((list) => list.style.getPropertyValue('--prose-number-space'))
-      expect(spaces(text())).toEqual(['5ch', ''])
-      expect(spaces(container)).toEqual(['5ch', ''])
+      expect(spaces(text())).toEqual(['5ch', '0px', '3ch'])
+      expect(spaces(container)).toEqual(['5ch', '', '3ch'])
     })
 
     it('rich-text-editor/allowlist: a different format from the app, from a command, or from the clipboard becomes plain text', async () => {
@@ -736,6 +736,21 @@ describe('Rich text editor', () => {
       expect(names).toEqual(['Bold', 'Italic', 'Strikethrough', 'Inline code', '|', 'Bulleted list', 'Numbered list', 'Quote', 'Code block', '|', 'Undo', 'Redo'])
       await user.click(inScreen('Cancel'))
       expect(moments.map((m) => m.moment)).toEqual(['open', 'close'])
+    })
+
+    it('rich-text-editor/name: the text of the full-screen editor has the description of the field, and it tells what Escape does', async () => {
+      const described = () => text().getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent)
+      const { user, rerender } = await open({ help: 'Help', 'aria-describedby': 'more', limit: 5 })
+      const more = document.body.appendChild(Object.assign(document.createElement('p'), { id: 'more', textContent: 'More' }))
+      await user.click(edit())
+      // A screen reader reads the text at the open only. Thus it tells the two effects of Escape (rich-text-editor/draft).
+      expect(described()).toEqual(['More', 'Help', '0 of 5 characters', 'After a change, Escape goes to the formats, and Tab then goes to the next control. With no change, Escape closes the editor.'])
+      expect(text().getAttribute('aria-invalid')).toBeNull()
+      await user.click(inScreen('Cancel'))
+      rerender(<RichTextEditor label="Description" help="Help" error="Write a description." />)
+      await user.click(edit())
+      expect([described()?.[0], text().getAttribute('aria-invalid')]).toEqual(['Write a description.', 'true'])
+      more.remove()
     })
 
     it('rich-text-editor/draft: Done gives the text to the field, and Cancel keeps the text of before', async () => {

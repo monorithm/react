@@ -20,10 +20,17 @@ beforeAll(async () => {
       light: cell('data-density="pointer" data-theme="light"'),
       long: cell(),
       reduced: cell('data-density="pointer" data-motion="reduced"'),
+      error: cell(),
+      code: cell('data-density="touch"'),
+      wrapped: cell('data-density="touch"'),
+      levels: cell('data-density="touch"'),
     },
     `
 import { useState } from 'react'
+import { Prose } from '@monorithm/react/components/prose/prose'
 import { RichTextEditor } from '@monorithm/react/components/rich-text-editor'
+const code = ['\`\`\`', ...Array.from({ length: 60 }, (_, i) => 'row ' + (i + 1)), '\`\`\`'].join('\\n')
+const levels = Array.from({ length: 6 }, (_, i) => (i + 1) + '. Step\\n   - part').join('\\n')
 const lines = Array.from({ length: 60 }, (_, i) => 'Line ' + (i + 1)).join('\\n\\n')
 function Kept(props) {
   const [value, setValue] = useState(props.start ?? '')
@@ -32,6 +39,8 @@ function Kept(props) {
 const cells = {
   main: <Kept start="one two" placeholder="Write" />, touch: <Kept start="one two" />, narrow: <Kept start="one" />, light: <Kept start="one two" />,
   rtl: <Kept start={'\\u0648\\u0627\\u062d\\u062f\\n\\nabc'} />, long: <Kept start={lines} />, reduced: <Kept start="one two" />,
+  error: <Kept error="Write a description." limit={100} />,
+  code: <Kept start={code} />, wrapped: <Kept start={'word '.repeat(200).trim()} />, levels: <><Kept start={levels} /><Prose markdown={levels} /></>,
 }
 `,
   )
@@ -77,8 +86,50 @@ async function selectWord(page: Page, id = 'main', word = 'two') {
   await page.mouse.dblclick(x, y)
   return { x, y }
 }
+/** An on-screen keyboard with this height, in px. The user can move the visual viewport down (offset), and zoom with two fingers. */
+const keyboard = (page: Page, height: number, { offset = 0, scale = 1 } = {}) =>
+  page.evaluate(
+    ([h, top, zoom]) => {
+      const value = { height: (innerHeight - h) / zoom, offsetTop: top, scale: zoom }
+      for (const [name, v] of Object.entries(value)) Object.defineProperty(window.visualViewport, name, { configurable: true, value: v })
+      window.visualViewport?.dispatchEvent(new Event('resize'))
+    },
+    [height, offset, scale] as const,
+  )
+/** The line of the caret, and the top of the toolbar of its editor. */
+const caret = (page: Page) =>
+  page.evaluate(() => {
+    const { startContainer: node, startOffset } = getSelection()!.getRangeAt(0)
+    const range = document.createRange()
+    range.setStart(node, startOffset)
+    // An empty line has a line break. At the start of a line that wraps, the last place is the line of the caret.
+    const { top, bottom } = [...range.getClientRects()].at(-1) ?? ((node.childNodes[startOffset] ?? node.lastChild) as Element).getBoundingClientRect()
+    return { top, bottom, toolbar: document.activeElement!.closest('[data-mono="rich-text-editor"]')!.querySelector('[data-part="toolbar"]')!.getBoundingClientRect().top }
+  })
+/** Taps on the text box, at the start or at the end of a line that is in the lower part of the window. */
+async function tapLine(page: Page, id: string, find: string | number) {
+  const at = await text(page, id).evaluate((element, target) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    const boxOf = (node: Node, i: number) => (range.setStart(node, i), range.setEnd(node, i + 1), range.getBoundingClientRect())
+    let [node, place] = [walker.nextNode()!, 0]
+    if (typeof target === 'string') while (node.textContent !== target) node = walker.nextNode()!
+    else for (let line = 0; line < target; place++) if (boxOf(node, place + 1).top > boxOf(node, place).top + 5) line++
+    const last = typeof target === 'string' ? target.length - 1 : place
+    element.scrollTop += boxOf(node, last).top - element.getBoundingClientRect().top - element.clientHeight / 2
+    // The box that scrolls: the page, or the dialog.
+    const box = element.closest<HTMLElement>('[data-scrolls]') ?? document.scrollingElement!
+    box.scrollTop += boxOf(node, last).top - 700
+    const { left, right, top } = boxOf(node, last)
+    return { x: typeof target === 'string' ? right - 1 : left + 1, y: top + 8 }
+  }, find)
+  await page.touchscreen.tap(at.x, at.y)
+}
 /** The colors of an element: the text and the fill. */
 const colors = async (locator: Locator) => locator.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor])
+
+// A computer with much other work is slow. The usual limit of one second is then too short.
+const SLOW = { timeout: 10_000, interval: 50 }
 
 // Each test has its own page. Thus the tests run at the same time.
 describe.concurrent('Rich text editor in Chrome', () => {
@@ -91,8 +142,29 @@ describe.concurrent('Rich text editor in Chrome', () => {
       document.execCommand('insertText', false, 'x')
       element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
     })
-    await vi.waitFor(async () => expect(await value(page)).toContain('ax'))
+    await vi.waitFor(async () => expect(await value(page)).toContain('ax'), SLOW)
     expect(await focused(page)).toBe('button undo')
+  })
+
+  it('rich-text-editor/escape: in the full-screen editor, Tab goes past the text one time after Escape, and then the text is a stop again', async () => {
+    const page = await client.open({ width: 390, height: 844 })
+    const stops = async (key: string, count: number) => {
+      const all: string[] = []
+      for (let i = 0; i < count; i += 1) {
+        await page.keyboard.press(key)
+        await wait(page, 50)
+        all.push(await focused(page))
+      }
+      return all
+    }
+    await page.locator('#main [data-part="open"]').click()
+    await page.keyboard.type('x')
+    await page.keyboard.press('Escape')
+    expect(await focused(page)).toBe('button bold')
+    expect(await stops('Tab', 5)).toEqual(['cancel', 'done', 'text', 'button bold', 'cancel'])
+    await text(page, 'main').or(page.locator('[data-part="screen"] [data-part="text"]')).first().focus()
+    await page.keyboard.press('Escape')
+    expect(await stops('Shift+Tab', 5)).toEqual(['done', 'cancel', 'button bold', 'text', 'done'])
   })
 
   it('rich-text-editor/keys: the keys of the computer set the formats, and typed marks and undo work in the real text', async () => {
@@ -114,7 +186,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
     // The keyboard only: Escape closes the selection menu, and the next Escape goes to the toolbar. The selection stays.
     await page.keyboard.press('Enter')
     await page.keyboard.type('c d')
-    await vi.waitFor(async () => expect(await value(page)).toBe('*a* `b`\n\nc d'))
+    await vi.waitFor(async () => expect(await value(page)).toBe('*a* `b`\n\nc d'), SLOW)
     await page.keyboard.press(isMac ? 'Alt+Shift+ArrowLeft' : 'Control+Shift+ArrowLeft')
     await menu(page).waitFor()
     await page.keyboard.press('Escape')
@@ -174,7 +246,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
       await text(page, id).click()
       await page.keyboard.press(`${command}+b`)
       const on = [await role('fg-strong'), await role('selected')]
-      await vi.waitFor(async () => expect(await colors(bold)).toEqual(on))
+      await vi.waitFor(async () => expect(await colors(bold)).toEqual(on), SLOW)
       expect(await style(page, `#${id} [data-format="undo"]`, 'opacity')).toBe('0.4')
       expect(await style(page, `#${id} [data-part="box"]`, 'border-top-color')).toBe(await role('ring'))
     }
@@ -188,14 +260,14 @@ describe.concurrent('Rich text editor in Chrome', () => {
     expect(await bar.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
     await text(page, 'narrow').click()
     await page.keyboard.type('x')
-    await vi.waitFor(async () => expect(await value(page, 'narrow')).toContain('x'))
+    await vi.waitFor(async () => expect(await value(page, 'narrow')).toContain('x'), SLOW)
     await page.keyboard.press('Escape')
     await page.keyboard.press('ArrowLeft')
     expect(await focused(page)).toBe('button codeBlock')
     await vi.waitFor(async () => {
       const [last, area] = [await box(page, '#narrow [data-format="codeBlock"]'), await box(page, '#narrow [data-part="toolbar"]')]
       expect(right(last)).toBeLessThanOrEqual(right(area))
-    })
+    }, SLOW)
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Undo' }).click()
@@ -216,6 +288,18 @@ describe.concurrent('Rich text editor in Chrome', () => {
     await page.keyboard.press('ArrowLeft')
     expect(await focused(page)).toBe('button bold')
     expect(await page.locator('#rtl [data-part="text"] p').evaluateAll((all) => all.map((p) => getComputedStyle(p).direction))).toEqual(['rtl', 'ltr'])
+    // The count starts with a number. In a right-to-left page, the number stays before its words.
+    const count = await page.locator('#rtl [data-part="count"]').evaluate((element) => {
+      const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode() as Text
+      const left = (at: number) => {
+        const range = document.createRange()
+        range.setStart(node, at)
+        range.setEnd(node, at + 1)
+        return range.getBoundingClientRect().left
+      }
+      return { text: node.data, isBefore: left(0) < left(node.length - 1) }
+    })
+    expect(count).toEqual({ text: '7 characters', isBefore: true })
     const undo = page.locator('#main [data-format="undo"] svg')
     await page.locator('#main').evaluate((e) => e.setAttribute('dir', 'rtl'))
     expect(await undo.evaluate((e) => `${getComputedStyle(e).transform} ${getComputedStyle(e).scale}`)).toMatch(/-1/)
@@ -275,6 +359,19 @@ describe.concurrent('Rich text editor in Chrome', () => {
       await wait(page, 300)
       expect([await menu(page).count(), await focused(page), await page.evaluate(() => getSelection()?.toString())]).toEqual([0, 'text', 'two'])
     }
+    // The selection goes away while the menu waits. A scroll then opens no menu.
+    await text(page).click()
+    await text(page).evaluate(async (element) => {
+      const time = (ms: number) => new Promise((done) => setTimeout(done, ms))
+      const word = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!
+      getSelection()?.setBaseAndExtent(word, 0, word, 3)
+      await time(50)
+      getSelection()?.collapse(word, 3)
+      await time(250)
+      scrollBy(0, 20)
+      await time(250)
+    })
+    expect([await menu(page).count(), await focused(page), await page.evaluate(() => getSelection()?.isCollapsed)]).toEqual([0, 'text', true])
     await show()
     await page.keyboard.press('Escape')
     await staysAway()
@@ -340,12 +437,8 @@ describe.concurrent('Rich text editor in Chrome', () => {
     expect(await style(page, `[data-part="screen"] ${icon}`, 'color')).toBe(await style(page, '[data-part="screen"] [data-part="text"]', 'color'))
     await page.keyboard.type(' x')
     expect(await page.locator('[data-part="screen"] [data-part="text"]').textContent()).toBe('one two x')
-    // The on-screen keyboard: 291 px of the window.
-    await page.evaluate(() => {
-      Object.defineProperties(window.visualViewport, { height: { configurable: true, value: innerHeight - 291 }, offsetTop: { configurable: true, value: 0 } })
-      window.visualViewport?.dispatchEvent(new Event('resize'))
-    })
-    await vi.waitFor(async () => expect(bottom((await parts())[2] as { y: number; height: number })).toBe(844 - 291))
+    await keyboard(page, 291)
+    await vi.waitFor(async () => expect(bottom((await parts())[2] as { y: number; height: number })).toBe(844 - 291), SLOW)
   })
 
   it('rich-text-editor/layout-change: a new width keeps the text, the draft, and the focus', async () => {
@@ -367,28 +460,204 @@ describe.concurrent('Rich text editor in Chrome', () => {
 
   it('rich-text-editor/keyboard-toolbar: on a tablet, the toolbar is above the keyboard, and with a hardware keyboard at the top of the box', async () => {
     const page = await client.open({ width: 820, height: 900, hasTouch: true })
-    const keyboard = (height: number) =>
-      page.evaluate((h) => {
-        Object.defineProperties(window.visualViewport, { height: { configurable: true, value: innerHeight - h }, offsetTop: { configurable: true, value: 0 } })
-        window.visualViewport?.dispatchEvent(new Event('resize'))
-      }, height)
     const top = await box(page, '#main [data-part="toolbar"]')
     await text(page).click()
     // The bar of a hardware keyboard is about 70 px high.
-    await keyboard(70)
+    await keyboard(page, 70)
     expect(await box(page, '#main [data-part="toolbar"]')).toEqual(top)
-    await keyboard(350)
+    await keyboard(page, 350)
     await page.waitForSelector('#main [data-place="keyboard"]')
     const bar = await box(page, '#main [data-part="toolbar"]')
     expect([bar.x, bar.width, bar.height, bottom(bar)]).toEqual([0, 820, 52, 900 - 350])
     await page.locator('#main [data-format="bold"]').click()
     expect(await focused(page)).toBe('text')
-    await keyboard(0)
+    await keyboard(page, 0)
     await page.waitForSelector('#main [data-place="field"]')
     // A different field with the focus: the toolbar of the first field is in its box.
     await text(page, 'touch').click()
-    await keyboard(350)
+    await keyboard(page, 350)
     await page.waitForSelector('#touch [data-place="keyboard"]')
     expect(await page.locator('#main [data-part="toolbar"]').getAttribute('data-place')).toBe('field')
+  })
+
+  it('rich-text-editor/caret: when the keyboard opens, the line with the caret is above it and above the toolbar', async ({ expect }) => {
+    // A phone: the text is longer than the space, and the caret is at its end.
+    const phone = await client.open({ width: 390, height: 844, hasTouch: true })
+    await phone.locator('#long [data-part="open"]').click()
+    await still(phone, '[data-part="screen"]')
+    const inView = async (page: Page, start: number) => {
+      const { top, bottom: end, toolbar } = await caret(page)
+      return [top >= start, end <= toolbar]
+    }
+    await keyboard(phone, 291)
+    await expect.poll(async () => (await caret(phone)).toolbar, SLOW).toBe(844 - 291 - 52)
+    await expect.poll(() => inView(phone, 52), SLOW).toEqual([true, true])
+    // An empty line has no text. The user scrolls to the start: the text stays there until the space becomes smaller again.
+    await phone.keyboard.press('Enter')
+    const scroller = phone.locator('[data-part="scroller"]')
+    await scroller.evaluate((e) => void (e.scrollTop = 0))
+    await keyboard(phone, 0)
+    await expect.poll(async () => (await caret(phone)).toolbar, SLOW).toBe(844 - 52)
+    expect(await scroller.evaluate((e) => e.scrollTop)).toBe(0)
+    await keyboard(phone, 400)
+    await expect.poll(() => inView(phone, 52), SLOW).toEqual([true, true])
+    await phone.keyboard.type('word '.repeat(30))
+    await expect.poll(() => inView(phone, 52), SLOW).toEqual([true, true])
+
+    // A tablet: the text scrolls in its box, and then the page scrolls. The app has a scroll padding of its own.
+    const tablet = await client.open({ width: 820, height: 900, hasTouch: true })
+    await tablet.evaluate(() => {
+      document.body.style.paddingBottom = '900px'
+      document.documentElement.style.scrollPaddingBottom = '10px'
+      document.querySelector('#long')!.scrollIntoView({ block: 'end' })
+    })
+    const area = await box(tablet, '#long [data-part="text"]')
+    await tablet.touchscreen.tap(area.x + 60, bottom(area) - 30)
+    const before = await caret(tablet)
+    await keyboard(tablet, 350)
+    await expect.poll(async () => (await caret(tablet)).toolbar, SLOW).toBe(900 - 350 - 52)
+    expect(before.bottom).toBeGreaterThan(900 - 350 - 52)
+    await expect.poll(() => inView(tablet, 0), SLOW).toEqual([true, true])
+    await tablet.keyboard.press(isMac ? 'Meta+ArrowDown' : 'Control+End')
+    for (const line of ['a', 'b', 'c']) {
+      await tablet.keyboard.press('Enter')
+      await tablet.keyboard.type(line)
+      await expect.poll(() => inView(tablet, 0), { ...SLOW, message: line }).toEqual([true, true])
+    }
+    // The browser itself writes the letters of a long paragraph and moves the caret. It does not know the toolbar.
+    await tablet.keyboard.type('word '.repeat(60))
+    await expect.poll(() => inView(tablet, 0), SLOW).toEqual([true, true])
+    await wait(tablet, 100)
+    await tablet.evaluate(() => scrollBy(0, -150))
+    expect((await inView(tablet, 0))[1]).toBe(false)
+    await tablet.keyboard.press('ArrowLeft')
+    await expect.poll(() => inView(tablet, 0), SLOW).toEqual([true, true])
+    await keyboard(tablet, 0)
+    await tablet.waitForSelector('#long [data-place="field"]')
+    expect(await tablet.evaluate(() => document.documentElement.style.scrollPaddingBottom)).toBe('10px')
+  })
+
+  const TOP = 900 - 350 - 52
+  /** A tablet with a long page. The keyboard opens after a tap on a line at 700 px. */
+  const writeAt = async (id: string, line: string | number, { fixed = false } = {}) => {
+    const page = await client.open({ width: 820, height: 900, hasTouch: true })
+    await page.evaluate(
+      ([name, isFixed]) => {
+        document.body.style.padding = '900px 0'
+        const box = document.getElementById(name)!
+        if (isFixed) box.style.cssText = 'position:fixed;inset:60px;overflow:auto;padding:420px 0 900px'
+        if (isFixed) box.dataset.scrolls = ''
+        scrollTo(0, 300)
+      },
+      [id, fixed] as const,
+    )
+    await tapLine(page, id, line)
+    await keyboard(page, 350)
+    await page.waitForSelector(`#${id} [data-place="keyboard"]`)
+    const scrolled = () => page.evaluate(() => scrollY)
+    /** The free space between the line of the caret and the toolbar: 0 or more, and less than 400 px. */
+    const free = async () => {
+      const { top, bottom: end, toolbar } = await caret(page)
+      return top >= 0 && end <= toolbar && toolbar === TOP
+    }
+    return { page, scrolled, free }
+  }
+
+  it('rich-text-editor/caret: in a long code block, a new line stays in view, and the text does not jump', async ({ expect }) => {
+    const { page, scrolled, free } = await writeAt('code', 'row 30')
+    await expect.poll(free, SLOW).toBe(true)
+    for (const key of ['Enter', 'x', 'Enter', 'Enter']) {
+      const [before, start] = [(await caret(page)).top, await scrolled()]
+      await page.keyboard.press(key)
+      await wait(page, 60)
+      expect(await free(), key).toBe(true)
+      expect([Math.abs((await caret(page)).top - before) <= 30, Math.abs((await scrolled()) - start) <= 30], key).toEqual([true, true])
+    }
+  })
+
+  it('rich-text-editor/caret: at the start of a line that wraps, the full line is above the toolbar', async ({ expect }) => {
+    const { page, free } = await writeAt('wrapped', 7)
+    await expect.poll(free, SLOW).toBe(true)
+    // The caret is before the first letter of a line, not at the end of the line before it.
+    expect(await page.evaluate(() => getSelection()!.focusNode!.textContent!.slice(0, getSelection()!.focusOffset).endsWith(' '))).toBe(true)
+  })
+
+  it('rich-text-editor/caret: in a dialog, the line goes above the toolbar, and the page behind does not move', async ({ expect }) => {
+    const { page, scrolled, free } = await writeAt('touch', 'one two', { fixed: true })
+    await expect.poll(free, SLOW).toBe(true)
+    for (const key of ['a', 'Enter', 'b', 'Enter', 'Enter', 'c']) {
+      await page.keyboard.press(key)
+      await expect.poll(free, { ...SLOW, message: key }).toBe(true)
+      expect(await scrolled(), key).toBe(300)
+    }
+    // A surface that cannot scroll, and a line below the toolbar: the page behind cannot help, and it does not move.
+    const small = await client.open({ width: 820, height: 900, hasTouch: true })
+    await small.evaluate(() => {
+      document.body.style.padding = '900px 0'
+      document.getElementById('touch')!.style.cssText = 'position:fixed;inset:400px 60px 0;overflow:hidden'
+      scrollTo(0, 300)
+    })
+    await text(small, 'touch').click()
+    await keyboard(small, 350)
+    await small.waitForSelector('#touch [data-place="keyboard"]')
+    const { top } = await caret(small)
+    await small.evaluate((move) => void (document.getElementById('touch')!.style.top = `${400 + move}px`), TOP + 14 - top)
+    for (const key of ['a', 'ArrowLeft', 'b']) {
+      await small.keyboard.press(key)
+      await wait(small, 60)
+      expect([(await caret(small)).bottom > TOP, await small.evaluate(() => scrollY)], key).toEqual([true, 300])
+    }
+  })
+
+  it('rich-text-editor/keyboard-toolbar: when the user moves or zooms the page, the toolbar stays above the keyboard, and the text does not jump', async ({ expect }) => {
+    const { page, scrolled } = await writeAt('long', 'Line 30')
+    await wait(page, 60)
+    await page.evaluate(() => scrollBy(0, 700))
+    const start = await scrolled()
+    const bar = page.locator('#long [data-part="toolbar"]')
+    for (const offset of [100, 60, 0, 350, 300, 0]) {
+      await keyboard(page, 350, { offset })
+      await expect.poll(async () => (await bar.boundingBox())!.y, { ...SLOW, message: `${offset}` }).toBe(TOP + offset)
+    }
+    for (const scale of [1.6, 1]) {
+      await keyboard(page, 350, { scale })
+      await wait(page, 60)
+      expect([(await bar.boundingBox())!.y, await scrolled()], `${scale}`).toEqual([TOP, start])
+    }
+    // The full-screen editor of a phone: the user reads the start of the text and zooms.
+    const phone = await client.open({ width: 390, height: 844, hasTouch: true })
+    await phone.locator('#long [data-part="open"]').click()
+    await still(phone, '[data-part="screen"]')
+    await keyboard(phone, 291)
+    const scroller = phone.locator('[data-part="scroller"]')
+    await expect
+      .poll(async () => {
+        const { bottom: end, toolbar } = await caret(phone)
+        return [toolbar, end <= toolbar]
+      }, SLOW)
+      .toEqual([844 - 291 - 52, true])
+    await wait(phone, 60)
+    await scroller.evaluate((e) => void (e.scrollTop = 0))
+    for (const scale of [1.6, 1]) {
+      await keyboard(phone, 291, { scale })
+      await wait(phone, 60)
+      expect([await scroller.evaluate((e) => e.scrollTop), (await box(phone, '[data-part="screen"]')).height], `${scale}`).toEqual([0, 844 - 291])
+    }
+  })
+
+  it('rich-text-editor/look: a list with parts has the same indent in the editor and in the text for the reader', async ({ expect }) => {
+    const page = await client.open({ width: 820, height: 900 })
+    const indents = await page.locator('#levels').evaluate((e) => [...e.querySelectorAll('ol')].map((list) => getComputedStyle(list).paddingInlineStart))
+    expect(indents).toEqual(['24px', '24px'])
+  })
+
+  it('rich-text-editor/name: assistive technology reads the error of the field with the text of the full-screen editor', async () => {
+    const page = await client.open({ width: 390, height: 844 })
+    await page.locator('#error [data-part="open"]').click()
+    await still(page, '[data-part="screen"]')
+    const { nodes } = await (await page.context().newCDPSession(page)).send('Accessibility.getFullAXTree')
+    const box = nodes.find((node) => node.role?.value === 'textbox' && node.name?.value === 'Description')
+    expect(box?.description?.value).toBe('Write a description. 0 of 100 characters After a change, Escape goes to the formats, and Tab then goes to the next control. With no change, Escape closes the editor.')
+    expect(box?.properties?.find((p) => p.name === 'invalid')?.value.value).toBe('true')
   })
 })
