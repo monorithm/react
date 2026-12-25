@@ -375,6 +375,7 @@ describe('the answers of the app', () => {
         <TextField label="Name" defaultValue="Sam" onValueChange={log} />
         <City />
         <TextField label="Note" variant="multi-line" defaultValue={'a\r\nb'} onValueChange={log} />
+        <TextField label="Message" variant="multi-line" defaultValue="Hello" onValueChange={log} />
       </form>
     )
     const root = document.createElement('div')
@@ -383,11 +384,12 @@ describe('the answers of the app', () => {
     const fields = [...root.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]), textarea')]
     const values = () => fields.map((field) => field.value)
     for (const [n, text] of ['25.5', 'Samantha', 'Alex'].entries()) (fields[n] as HTMLInputElement).value = text
+    ;(fields[4] as HTMLInputElement).value = 'Hello Sam'
     fields[0]?.focus()
     const app = await act(async () => hydrateRoot(root, <App />))
     // The user is in the first field: the limit of the app does not change the text during the edit.
-    expect([values(), sent()]).toEqual([['25.5', 'Samantha', 'Alex', 'a\nb'], '2000'])
-    expect(texts).toEqual([2550, 'Samantha', 'Alex'])
+    expect([values(), sent()]).toEqual([['25.5', 'Samantha', 'Alex', 'a\nb', 'Hello Sam'], '2000'])
+    expect(texts).toEqual([2550, 'Samantha', 'Alex', 'Hello Sam'])
     act(() => fields[0]?.blur())
     expect(values()[0]).toBe('20.00')
     act(() => app.unmount())
