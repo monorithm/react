@@ -28,14 +28,36 @@ const auto = [
   'max-mono-tablet:[&_[data-mono=button]]:h-(--mono-size-control-lg) max-mono-tablet:[&_[data-mono=button]]:w-full',
 ].join(' ')
 
-/** action-bar/bottom and action-bar/keyboard-inset: above the screen keyboard and the bottom safe area. */
+/**
+ * action-bar/bottom and action-bar/keyboard-inset: above the screen keyboard and the bottom safe area. A low window, for
+ * example at a zoom of 400%, keeps its height for the content.
+ *
+ * action-bar/tab-bar: above the tab bar of the page, which also has the safe area. The app shell gives the true height of the
+ * tab bar. A dialog and a sheet cover the tab bar, thus a bar in them stays at their bottom edge.
+ */
 const bottom = [
-  'sticky bottom-[var(--ab-keyboard,0px)] z-10 bg-mono-surface border-t-(length:--mono-action-bar-bar-line-width) border-mono-line-subtle',
-  'px-(--mono-space-4) pt-(--mono-space-4) pb-[calc(var(--mono-space-4)+var(--ab-safe,env(safe-area-inset-bottom,0px)))]',
+  '[@media(min-height:320px)]:sticky bottom-[max(var(--ab-keyboard,0px),var(--ab-tab-bar,0px))] z-10 border-t-(length:--mono-action-bar-bar-line-width)',
+  'pt-(--mono-space-4) pb-[calc(var(--mono-space-4)+var(--ab-safe,env(safe-area-inset-bottom,0px)))]',
+  'max-mono-tablet:[:root:has([data-mono=tab-bar])_&:not([role$=dialog]_*)]:[--ab-tab-bar:var(--app-shell-tab-bar,calc(var(--mono-size-tab-bar)_+_env(safe-area-inset-bottom,0px)))]',
+  'max-mono-tablet:[:root:has([data-mono=tab-bar])_&:not([role$=dialog]_*)]:[--ab-safe:0px]',
 ].join(' ')
 
-export function actionBar(layout: ActionBarLayout, placement: ActionBarPlacement): string {
-  return cx(base, layout === 'stack' && stack, layout === 'auto' && auto, placement === 'bottom' && bottom)
+/** The fill and the line are in the box of the bar, with a padding at the sides. */
+const filled = 'px-(--mono-space-4) border-mono-line-subtle bg-mono-surface'
+
+/**
+ * action-bar/flush: the fill and the line go over the margin of the page. An image of the border can be larger than the box,
+ * and it does not make the page wider, as a margin or an element does. Its first pixel is the line. The width of the window
+ * sets the margin, as in the app shell.
+ */
+const flushed = [
+  '[--ab-margin:var(--mono-space-4)] mono-tablet:[--ab-margin:var(--mono-space-6)] mono-desktop:[--ab-margin:var(--mono-space-10)]',
+  'border-transparent [border-image-slice:0_fill] [border-image-width:0] [border-image-outset:0_var(--ab-margin)]',
+  '[border-image-source:linear-gradient(var(--mono-color-role-line-subtle)_var(--mono-action-bar-bar-line-width),var(--mono-color-role-surface)_0)]',
+].join(' ')
+
+export function actionBar(layout: ActionBarLayout, placement: ActionBarPlacement, flush: boolean): string {
+  return cx(base, layout === 'stack' && stack, layout === 'auto' && auto, placement === 'bottom' && cx(bottom, flush ? flushed : filled))
 }
 
 /** The start content: it takes the free space of the row, thus the actions stay at the end side (action-bar/start). */
