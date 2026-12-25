@@ -64,6 +64,7 @@ describe('Popover', () => {
       [
         'role', 'trigger-state', 'use', 'title', 'pointer', 'keyboard', 'tab', 'escape', 'close-action', 'position', 'look', 'width', 'density',
         'trigger-hidden', 'trigger-look', 'layer', 'axes', 'phone', 'direction', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'car', 'watch', 'xr',
+        'forced-colors',
       ].map((id) => `popover/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -238,7 +239,7 @@ describe('Popover', () => {
       await user.click(trigger())
       await user.click(await screen.findByRole('button', { name: 'Remove' }))
       const dialog = await screen.findByRole('alertdialog', { name: 'Remove the list?' })
-      // The focus is on the trigger for one frame, and its tip shows. Escape closes the tip first (tooltip/escape).
+      // The focus is on the trigger for one frame. The app moved it, thus no tip shows (tooltip/focus): Escape is for the dialog.
       await waitFor(() => expect([popover(), document.querySelector('[role="tooltip"]'), dialog.contains(document.activeElement)]).toEqual([null, null, true]))
       await user.keyboard('{Escape}')
       await waitFor(() => expect([screen.queryByRole('alertdialog'), document.activeElement]).toEqual([null, trigger()]))
