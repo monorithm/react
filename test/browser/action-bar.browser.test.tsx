@@ -7,10 +7,12 @@ import { type Client, openClient } from './bundle'
 import { box, style } from './harness'
 
 let client: Client
+/** A page of the App shell, with its tab bar. The tab bar changes the bar in each page that has one. */
+let shell: Client
 const wide = 'style="width:600px"'
 
 beforeAll(async () => {
-  client = await openClient(
+  const opened = openClient(
     {
       auto: `data-density="pointer"`,
       row: `data-density="pointer" ${wide}`,
@@ -19,23 +21,41 @@ beforeAll(async () => {
       narrow: `data-density="pointer" style="width:240px"`,
       bottom: `data-density="pointer" data-theme="dark" style="width:320px;height:200px;overflow:auto"`,
       light: `data-density="pointer" data-theme="light" style="width:320px;height:200px;overflow:auto"`,
+      flush: `data-density="touch" data-theme="dark" style="width:390px;height:260px;overflow:auto;padding:0 16px"`,
     },
     `
 import { ActionBar } from '@monorithm/react/components/action-bar/action-bar'
 import { Button } from '@monorithm/react/components/button/button'
 const one = (props) => <ActionBar secondary={<Button variant="ghost">Cancel</Button>} primary={<Button variant="primary">Save</Button>} start="Saved" {...props} />
 const long = one({ layout: 'row', start: undefined, secondary: <Button variant="ghost">Go back to the list</Button>, primary: <Button variant="primary">Save the account</Button> })
-const page = <><div style={{ height: 600 }}>Content</div>{one({ placement: 'bottom', layout: 'row' })}</>
-const cells = { auto: one(), row: one({ layout: 'row' }), rtl: one({ layout: 'row' }), stack: one({ layout: 'stack' }), narrow: long, bottom: page, light: page }
+const page = (props) => <><div style={{ height: 600 }}>Content</div>{one({ placement: 'bottom', layout: 'row', ...props })}</>
+const cells = { auto: one(), row: one({ layout: 'row' }), rtl: one({ layout: 'row' }), stack: one({ layout: 'stack' }), narrow: long, bottom: page(), light: page(), flush: page({ layout: 'stack', flush: true }) }
 `,
   )
+  shell = await openClient(
+    { shell: `data-density="touch" data-theme="light"` },
+    `
+import { ActionBar } from '@monorithm/react/components/action-bar/action-bar'
+import { AppShell } from '@monorithm/react/components/app-shell/app-shell'
+import { Button } from '@monorithm/react/components/button/button'
+import { IconSearch } from '@monorithm/react/icons'
+// The label of the last destination has two lines at 360 px: the tab bar is higher than its token.
+const destinations = ['Home', 'Orders', 'Reports of the last month and of the year'].map((label) => ({ value: label, label, icon: <IconSearch />, href: '#' + label }))
+const fields = Array.from({ length: 14 }, (_, i) => <input key={i} aria-label={'Field ' + i} style={{ display: 'block', height: 44, marginBottom: 40 }} />)
+const bar = <ActionBar placement="bottom" flush secondary={<Button variant="ghost">Cancel</Button>} primary={<Button variant="primary">Save</Button>} />
+const cells = { shell: <AppShell label="Main" current="Home" groups={[{ destinations }]}><div>{fields}{bar}</div></AppShell> }
+`,
+  )
+  client = await opened
 }, 60_000)
 
 afterAll(async () => {
-  await client?.browser.close()
+  await Promise.all([client?.browser.close(), shell?.browser.close()])
 })
 
 const BAR = '[data-mono="action-bar"]'
+/** The time limit of a poll on a slow computer. */
+const SLOW = { timeout: 10_000 }
 const parts = async (page: Page, id: string) => ({
   bar: await box(page, `#${id} ${BAR}`),
   start: await box(page, `#${id} [data-part="start"]`),
@@ -98,6 +118,80 @@ describe.concurrent('ActionBar in Chrome', () => {
     }
   })
 
+  it('action-bar/flush: the actions align with the content, and the fill and the line go over the margin with no scroll to the side', async () => {
+    const page = await client.open({ width: 600, height: 2000 })
+    const cell = await box(page, '#flush')
+    const { bar, save } = await parts(page, 'flush')
+    expect([bar.x - cell.x, bar.width, save.x - cell.x, save.width]).toEqual([16, 358, 16, 358])
+    expect(await page.locator('#flush').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    // The two margins, and the box between them, have the same line and the same fill.
+    for (const x of [cell.x + 4, cell.x + 200, cell.x + 385]) {
+      expect(await pixel(page, x, bar.y)).toBe('rgb(37, 37, 37)')
+      expect(await pixel(page, x, bar.y + 8)).toBe('rgb(20, 20, 20)')
+      expect(await pixel(page, x, bar.y - 2)).not.toBe('rgb(20, 20, 20)')
+    }
+    // The margin of the App shell: the width of the window sets it, not the density.
+    for (const [width, margin] of [[600, 16], [800, 24], [1100, 40]] as const) {
+      await page.setViewportSize({ width, height: 2000 })
+      expect(await style(page, `#flush ${BAR}`, 'border-image-outset')).toBe(`0 ${margin}px`)
+    }
+  })
+
+  it('action-bar/bottom: in a window that is less than 320 px high, the bar stays at the end of the content', async () => {
+    expect(await style(await client.open({ height: 320 }), `#light ${BAR}`, 'position')).toBe('sticky')
+    const page = await client.open({ height: 319 })
+    const cell = await box(page, '#light')
+    expect((await box(page, `#light ${BAR}`)).y).toBeGreaterThan(cell.y + cell.height)
+  })
+
+  it('action-bar/tab-bar: on a phone, the bar stays above the tab bar, also above a tab bar with a label on two lines', async () => {
+    const page = await shell.open({ width: 360, height: 640, hasTouch: true })
+    const tabs = await box(page, '[data-mono="tab-bar"]')
+    const bar = await box(page, BAR)
+    expect(tabs.height).toBeGreaterThan(56)
+    expect(bar.y + bar.height).toBeCloseTo(tabs.y, 0)
+    // Each action is on the screen, and nothing covers it.
+    for (const name of ['Save', 'Cancel']) await page.getByRole('button', { name }).click({ trial: true, timeout: 2000 })
+    // A tab bar that is not in the App shell has the height of its token.
+    await page.evaluate(() => document.documentElement.style.removeProperty('--app-shell-tab-bar'))
+    const second = await box(page, BAR)
+    expect(second.y + second.height).toBe(640 - 56)
+    // A dialog covers the tab bar, thus its bar stays at the bottom edge.
+    await page.locator(BAR).evaluate((el) => el.parentElement?.setAttribute('role', 'dialog'))
+    const third = await box(page, BAR)
+    expect(third.y + third.height).toBe(640)
+    // From 768 px, no tab bar shows, and the bar is at the bottom edge.
+    const wideBar = await box(await shell.open({ width: 800, height: 640 }), BAR)
+    expect(wideBar.y + wideBar.height).toBe(640)
+  })
+
+  // A poll finds its test only with the expect of the test, because the tests run at the same time.
+  it('action-bar/focus-hidden: the bar does not cover the control that gets the focus, and a press ends before the page scrolls', async ({ expect }) => {
+    const page = await shell.open({ width: 360, height: 640, hasTouch: true })
+    const read = (name: string) =>
+      page.getByLabel(name, { exact: true }).evaluate((field, bar) => {
+        const edge = document.querySelector(bar)?.getBoundingClientRect().top ?? 0
+        const { top, bottom } = field.getBoundingClientRect()
+        return { focus: field === document.activeElement, top, free: Math.round(edge - bottom), scroll: Math.round(scrollY) }
+      }, BAR)
+    // The bar covers 24 px of a field, and a press is on the part that shows.
+    const first = await read('Field 6')
+    await page.evaluate((distance) => scrollBy(0, distance), -first.free - 24)
+    const before = await read('Field 6')
+    expect(before.free).toBe(-24)
+    await page.mouse.move(60, before.top + 4)
+    await page.mouse.down()
+    await page.waitForTimeout(100)
+    expect(await read('Field 6')).toEqual({ ...before, focus: true })
+    await page.mouse.up()
+    await expect.poll(async () => (await read('Field 6')).free, SLOW).toBeGreaterThanOrEqual(8)
+    for (const name of Array.from({ length: 7 }, (_, i) => `Field ${i + 7}`)) {
+      await page.keyboard.press('Tab')
+      await expect.poll(() => read(name), SLOW).toMatchObject({ focus: true })
+      await expect.poll(async () => (await read(name)).free, SLOW).toBeGreaterThanOrEqual(8)
+    }
+  })
+
   it('action-bar/order: the keyboard focus shows the ring on each action', async () => {
     const page = await client.open()
     await page.keyboard.press('Tab')
@@ -105,3 +199,17 @@ describe.concurrent('ActionBar in Chrome', () => {
     expect(await style(page, '#auto [data-variant="ghost"]', 'outline-width')).toBe('2px')
   })
 })
+
+/** The color of one pixel of the page, as the text of a computed color. */
+async function pixel(page: Page, x: number, y: number): Promise<string> {
+  const image = await page.screenshot({ clip: { x: Math.floor(x), y: Math.floor(y), width: 1, height: 1 } })
+  return page.evaluate(async (data) => {
+    const picture = new Image()
+    picture.src = `data:image/png;base64,${data}`
+    await picture.decode()
+    const context = document.createElement('canvas').getContext('2d')
+    if (!context) throw new Error('No 2D context')
+    context.drawImage(picture, 0, 0)
+    return `rgb(${[...context.getImageData(0, 0, 1, 1).data].slice(0, 3).join(', ')})`
+  }, image.toString('base64'))
+}
