@@ -12,6 +12,7 @@ import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { Popover } from '../popover'
 import { Tooltip } from '../tooltip'
 import { IconButton } from './icon-button'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 
 const contract = loadContract('icon-button')
 
@@ -25,7 +26,7 @@ describe('IconButton', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'icon-button/role', 'icon-button/name', 'icon-button/keyboard', 'icon-button/square', 'icon-button/target',
-      'icon-button/icon', 'icon-button/round', 'icon-button/primary', 'icon-button/destructive', 'icon-button/badge', 'icon-button/direction', 'icon-button/hover',
+      'icon-button/icon', 'icon-button/round', 'icon-button/primary', 'icon-button/destructive', 'icon-button/badge', 'icon-button/forced-colors', 'icon-button/direction', 'icon-button/hover',
       'icon-button/press', 'icon-button/focus', 'icon-button/disabled', 'icon-button/motion', 'icon-button/moment',
       'icon-button/no-direct-feedback',
     ])
@@ -139,6 +140,11 @@ describe('IconButton', () => {
     expect(button.querySelector('[data-part="badge"]')?.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('icon-button/forced-colors: a color of the system shows the badge (measured in Chrome)', () => {
+    const { container } = render(<IconButton label="Notifications" icon={<Bell />} badge="New items" />)
+    expect(container.querySelector('[data-part="badge"]')?.className).toContain('forced-colors:bg-[LinkText]')
+  })
+
   it('icon-button/direction: the badge is at the end side, thus at the left in right-to-left (measured in Chrome)', () => {
     render(<IconButton label="Notifications" badge="New items" icon={<Bell />} />)
     expect(screen.getByRole('button').querySelector('[data-part="badge"]')?.className).toContain('inset-e-(--mono-icon-button-badge-inset)')
@@ -201,12 +207,11 @@ describe('IconButton', () => {
     expect(calls).toEqual(['icon-button toggle on', 'click', 'icon-button toggle off', 'click'])
   })
 
-  it('icon-button/no-direct-feedback: a press calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('icon-button/no-direct-feedback: a press starts no vibration and no sound', async () => {
+    const feedback = watchFeedback()
     render(<IconButton label="Search" icon={<Bell />} />)
     await userEvent.setup().click(screen.getByRole('button'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('icon-button/role: the icon button gives the attributes of a trigger to its element', () => {
