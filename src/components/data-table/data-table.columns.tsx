@@ -2,12 +2,12 @@
 // language has only actions. Thus this part uses the menu of Base UI, with the look of the Menu and of the Checkbox.
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Menu as Base } from '@base-ui/react/menu'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { IconCheck, IconSettings } from '@monorithm/react/icons'
 import type { Moment } from '@monorithm/react/lib/moments'
 import { buttonIcon, buttonLayer } from '../button/button.variants'
 import { checkboxBox } from '../checkbox/checkbox.variants'
-import { axesOf, NO_AXES } from '../menu/menu.axes'
+import { NO_AXES, useMenuAxes } from '../menu/menu.axes'
 import { menuBackdrop, menuItem, menuItemLabel, menuPopup, menuPositioner, menuRoot, menuTrigger } from '../menu/menu.variants'
 import { columnMark } from './data-table.variants'
 
@@ -22,11 +22,8 @@ interface Props {
 export function ColumnsMenu({ label, columns, hidden, onToggle, emit }: Props) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const [axes, setAxes] = useState(NO_AXES)
   // The menu is in a portal: it gets the theme, the density, the motion, the language, and the direction of the trigger.
-  useLayoutEffect(() => {
-    if (open) setAxes(axesOf(trigger.current))
-  }, [open])
+  const axes = useMenuAxes(open, trigger)
   return (
     <span data-mono="menu" className={menuRoot}>
       <Base.Root
