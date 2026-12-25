@@ -471,6 +471,13 @@ describe('Chart', () => {
     expect(ticks()).toEqual(['0%', '5%', '10%', '15%'])
   })
 
+  it('chart/names: a search for the name or for the date of a category finds only its label', () => {
+    const { rerender } = render(<Chart {...base} variant="bar" summary="Three types." categories={['Photos', 'Documents and tables', 'Music']} series={[{ label: 'Files', values: [1, 2, 3] }]} />)
+    for (const name of ['Photos', 'Documents and tables', 'Music']) expect(screen.getAllByText(name)).toHaveLength(1)
+    rerender(<Chart {...base} summary="Four months." />)
+    for (const date of ['Jan', 'Feb', 'Mar', 'Apr']) expect(screen.getAllByText(date)).toHaveLength(1)
+  })
+
   it('chart/locale: the locale gives the digits, the separators, and the dates', () => {
     const { rerender } = render(<Chart {...base} locale="de-DE" />)
     expect(point('Bus, M\u00e4rz 2026, 33.000 trips')).toBeTruthy()
