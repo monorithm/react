@@ -3,21 +3,22 @@
 // and the geometry of the contract give the look (command-menu.variants.ts, components.css).
 import { Dialog as Base } from '@base-ui/react/dialog'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { type CSSProperties, type ReactElement, useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ReactElement, type Ref, useCallback, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
+import { giveRef } from '@monorithm/react/lib/give-ref'
 import { useKeyboardInset } from '../action-bar/action-bar.keyboard'
 import { axesOf, NO_AXES } from '../popover/popover.axes'
 import { type CommandMenuKeys, keyShortcuts, useBack, useCommandKeys } from './command-menu.keys'
 import { CommandList } from './command-menu.list'
 import { matchCommands } from './command-menu.match'
-import { type Command, type CommandGroup, type CommandMenuMessages, commandMenuMessages } from './command-menu.types'
+import { type CommandMenuCommand, type CommandMenuGroup, type CommandMenuMessages, commandMenuMessages } from './command-menu.types'
 import { commandScrim, commandSurface, commandViewport } from './command-menu.variants'
 
 export interface CommandMenuProps {
   /** The commands, in groups with a name. The menu keeps their sequence (command-menu/match). */
-  groups: readonly CommandGroup[]
+  groups: readonly CommandMenuGroup[]
   /** A button that also opens the menu, for a user who does not know the keys (command-menu/trigger). */
   trigger?: ReactElement
   /** The keys that open the menu. ctrl-k turns off the / key. none turns off the two keys (command-menu/slash-off). */
@@ -33,21 +34,56 @@ export interface CommandMenuProps {
   /** The app gets the commands from a server. The commands on the screen stay (command-menu/loading). */
   loading?: boolean
   messages?: Partial<CommandMenuMessages>
+  /** The id of the surface. The data attributes also go to the surface. A closed menu has no surface. */
+  id?: string
+  /** The classes of the surface. */
   className?: string
+  /** The description of the surface, for assistive technology. */
+  'aria-describedby'?: string
+  /** The surface. */
+  ref?: Ref<HTMLElement>
 }
 
-export function CommandMenu(props: CommandMenuProps) {
-  const { groups, trigger, openKeys = 'all', onOpenChange, onQueryChange, filter = true, loading = false, className } = props
+export function CommandMenu({
+  groups,
+  trigger,
+  openKeys = 'all',
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
+  onQueryChange,
+  filter = true,
+  loading = false,
+  messages: ownMessages,
+  id,
+  className,
+  ref,
+  // The description and the data attributes go to the surface.
+  ...native
+}: CommandMenuProps) {
+  const messages = { ...commandMenuMessages, ...ownMessages }
   const emit = useMoment('command-menu')
-  const [state, setState] = useState(props.defaultOpen ?? false)
+  const [state, setState] = useState(defaultOpen)
   const [query, setQuery] = useState('')
   const [axes, setAxes] = useState(NO_AXES)
-  const controlled = props.open !== undefined
-  const open = props.open ?? state
+  const controlled = openProp !== undefined
+  const open = openProp ?? state
   const keyboard = useKeyboardInset(open)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const placeRef = useRef<HTMLSpanElement>(null)
+  const surfaceId = useId()
   const surfaceRef = useRef<HTMLDivElement>(null)
+  const surface = useCallback(
+    (element: HTMLDivElement) => {
+      surfaceRef.current = element
+      const takeBack = giveRef<HTMLElement>(ref, element)
+      return () => {
+        surfaceRef.current = null
+        takeBack()
+      }
+    },
+    [ref],
+  )
   const inputRef = useRef<HTMLInputElement>(null)
   const origin = useRef<HTMLElement | null>(null)
   const returned = useRef(false)
@@ -95,7 +131,7 @@ export function CommandMenu(props: CommandMenuProps) {
 
   // command-menu/select: the menu closes, the focus goes back, and then the app does the command. Thus a command can move
   // the focus, and a dialog that it opens knows the place of the user.
-  const run = (command: Command) => {
+  const run = (command: CommandMenuCommand) => {
     emit('select')
     returned.current = true
     flushSync(() => setOpen(false))
@@ -116,18 +152,20 @@ export function CommandMenu(props: CommandMenuProps) {
       {trigger ? (
         <Base.Trigger ref={triggerRef} render={trigger} aria-keyshortcuts={keyShortcuts[openKeys]} />
       ) : (
-        // The menu gets the theme, the density, the motion, and the direction of this place.
+        // The menu gets the theme, the density, the motion, the language, and the direction of this place.
         <span ref={placeRef} hidden />
       )}
       <DirectionProvider direction={axes.dir}>
-        <Base.Portal data-theme={axes.theme} data-density={axes.density} data-motion={axes.motion} dir={axes.dir}>
+        <Base.Portal data-theme={axes.theme} data-density={axes.density} data-motion={axes.motion} lang={axes.lang} dir={axes.dir}>
           <Base.Backdrop data-part="scrim" className={commandScrim} />
           <Base.Viewport data-mono="command-menu" style={{ '--cmd-keyboard': `${keyboard}px` } as CSSProperties} className={commandViewport}>
             <Base.Popup
-              ref={surfaceRef}
+              {...native}
+              ref={surface}
+              id={id ?? surfaceId}
               data-part="surface"
               aria-modal="true"
-              aria-label={props.messages?.label ?? commandMenuMessages.label}
+              aria-label={messages.label}
               initialFocus={inputRef}
               finalFocus={finalFocus}
               className={cx(commandSurface, className)}
@@ -137,7 +175,7 @@ export function CommandMenu(props: CommandMenuProps) {
                 query={query}
                 onQuery={change}
                 loading={loading}
-                messages={{ ...commandMenuMessages, ...props.messages }}
+                messages={messages}
                 inputRef={inputRef}
                 onRun={run}
               />
