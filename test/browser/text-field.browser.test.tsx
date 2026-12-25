@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TextField } from '@monorithm/react/components/text-field/text-field'
 import { MoneyField } from '@monorithm/react/components/text-field/text-field.money'
+import { type Client, openClient } from './bundle'
 import { box, buildCss, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -441,5 +442,95 @@ describe('Text field in Chrome', () => {
     expect(await page.locator(part('money', 'end', 'control')).inputValue()).toBe('1.234,50')
     // The hidden input of the form takes no space.
     expect(await page.locator('#money input[type="hidden"]').first().evaluate((el) => getComputedStyle(el).display)).toBe('none')
+  })
+})
+
+// The static page above has no script. These clauses need one.
+describe('TextField with a script in Chrome', () => {
+  let client: Client
+  const ROW = 'data-density="touch" style="position:absolute;top:20px;width:300px;left:'
+
+  beforeAll(async () => {
+    client = await openClient(
+      { press: `${ROW}20px"`, saves: `${ROW}400px"` },
+      `
+import { useState } from 'react'
+import { MoneyField, TextField } from '@monorithm/react/components/text-field'
+window.clicks = 0
+// The app disables the fields while it saves. The test ends the save.
+function Saves() {
+  const [off, setOff] = useState(false)
+  const save = () => {
+    setOff(true)
+    window.endSave = () => setOff(false)
+  }
+  return (
+    <form>
+      <TextField label="Name" name="name" onSave={save} disabled={off} />
+      <TextField label="Note" name="note" variant="multi-line" onKeyDown={(e) => e.key === 'Enter' && save()} disabled={off} />
+      <MoneyField label="Price" name="price" currency="EUR" locale="en" onSave={save} disabled={off} />
+    </form>
+  )
+}
+const cells = {
+  press: <><TextField label="User name" validate={(v) => (v.includes(' ') ? 'Use no spaces.' : null)} /><button type="button" onClick={() => (window.clicks += 1)} style={{ height: 20 }}>Next</button></>,
+  saves: <Saves />,
+}
+`,
+    )
+  }, 60_000)
+
+  afterAll(async () => {
+    await client?.browser.close()
+  })
+
+  it('text-field/press: one press on a control below the field operates, also when the error of the field shows', async () => {
+    for (const touch of [false, true]) {
+      const target = await client.open(touch ? { hasTouch: true } : {})
+      const clicks = () => target.evaluate(() => (window as unknown as { clicks: number }).clicks)
+      const button = await box(target, '#press button')
+      const [x, y] = [button.x + button.width / 2, button.y + 4] as const
+      await target.fill('#press input', 'sam k')
+      if (touch) await target.touchscreen.tap(x, y)
+      else {
+        await target.mouse.move(x, y)
+        await target.mouse.down()
+        // The user holds the button for some frames: nothing moves.
+        await target.waitForTimeout(100)
+        expect([(await box(target, '#press button')).y, await target.locator('#press [data-part="error"]').count()]).toEqual([button.y, 0])
+        await target.mouse.up()
+      }
+      await target.waitForSelector('#press [data-part="error"]')
+      expect([await clicks(), (await box(target, '#press button')).y > button.y + 10]).toEqual([1, true])
+    }
+  })
+
+  it('text-field/disabled-focus: the field keeps the focus while the app saves, and the user continues at the same place', async () => {
+    const target = await client.open()
+    const state = () =>
+      target.evaluate(() => {
+        const control = document.activeElement as HTMLInputElement
+        const form = document.querySelector('#saves form') as HTMLFormElement
+        return [control.value, control.getAttribute('aria-disabled'), [...new FormData(form).keys()].join()]
+      })
+    const endSave = () => target.evaluate(() => (window as unknown as { endSave: () => void }).endSave())
+    for (const [n, at, typed, shows] of [[1, 'input', 'Sam', 'Sam'], [2, 'textarea', 'Sam', 'Sam'], [3, 'input:not([type="hidden"])', '9', '9.00']] as const) {
+      const field = `#saves form > :nth-child(${n}) ${at}`
+      await target.focus(field)
+      await target.keyboard.type(typed)
+      await target.keyboard.press('Enter')
+      await target.waitForSelector(`${field}[aria-disabled="true"]`)
+      await target.keyboard.type('5')
+      expect(await state()).toEqual([shows, 'true', ''])
+      expect(await target.locator(field).evaluate((el) => getComputedStyle(el.closest('[data-part="input"]') as Element).opacity)).toBe('0.4')
+      await endSave()
+      await target.waitForSelector(`${field}:not([aria-disabled])`)
+      await target.keyboard.type('5')
+      expect(await state()).toEqual([`${shows}5`, null, 'name,note,price'])
+      // The end of the test of this field: the focus goes out, and the field saves.
+      await target.focus('#press button')
+      await endSave()
+      await target.waitForFunction(() => !document.querySelector('#saves :disabled:not([type="hidden"])'))
+    }
   })
 })

@@ -3,9 +3,9 @@ export {
   type TextFieldMultiLineProps,
   type TextFieldProps,
   type TextFieldSingleLineProps,
+  type TextFieldValidation,
   type TextFieldVariant,
-  type Validation,
 } from './text-field'
-export { type FieldType, type FieldTypeSpec, fieldTypes } from './text-field.types'
+export { type TextFieldType, type TextFieldTypeSpec, fieldTypes } from './text-field.types'
 export { MoneyField, type MoneyFieldProps } from './text-field.money'
-export { type CurrencyAffix, currencyAffix, formatMinor, parseAmount, parseMinor, type StoredAmount } from './text-field.amount'
+export { currencyAffix, formatMinor, type MoneyFieldAffix, type MoneyFieldAmount, parseAmount, parseMinor } from './text-field.amount'

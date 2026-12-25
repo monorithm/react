@@ -5,7 +5,7 @@
 import type { HTMLAttributes, InputHTMLAttributes } from 'react'
 
 /** The types of the contract. "text" is the default. */
-export type FieldType =
+export type TextFieldType =
   | 'text'
   | 'email'
   | 'phone'
@@ -22,7 +22,7 @@ export type EnterKeyHint = HTMLAttributes<HTMLInputElement>['enterKeyHint']
 export type AutoComplete = InputHTMLAttributes<HTMLInputElement>['autoComplete']
 export type AutoCapitalize = 'none' | 'sentences' | 'words' | 'characters'
 
-export interface FieldTypeSpec {
+export interface TextFieldTypeSpec {
   /** The HTML type of the input. It adds no check of the value. */
   html: 'text' | 'tel' | 'search' | 'password'
   /** The keys of the on-screen keyboard. */
@@ -39,7 +39,7 @@ export interface FieldTypeSpec {
 }
 
 /** The table of the types (text-field/keyboards, text-field/keyboards-2, text-field/autofill). */
-export const fieldTypes: Record<FieldType, FieldTypeSpec> = {
+export const fieldTypes: Record<TextFieldType, TextFieldTypeSpec> = {
   // A name, a description, or a different text: the keyboard and the enter key of the platform.
   text: { html: 'text' },
   // Email: letters with the at sign and the period, and Next.

@@ -79,7 +79,7 @@ export const textFieldGroup = [
 /** The input of a single-line field. The text is 14 px for pointer and 16 px for touch (text-field/density, text-field/no-zoom). */
 export const textFieldInput = [
   'min-w-0 flex-1 bg-transparent text-mono-body text-mono-fg outline-none placeholder:text-mono-fg-muted',
-  'disabled:cursor-not-allowed',
+  'data-[disabled]:cursor-not-allowed',
 ].join(' ')
 
 /** The inline padding of the input: the padding of the contract at an edge, the add-on gap after an icon or before a hint. */
@@ -94,10 +94,11 @@ export const textFieldLtr = 'rtl:text-right'
 
 /** A multi-line input: 96 px high or more, and the user can make it higher (text-field/multi-line). */
 export const textFieldArea = [
-  'block w-full min-h-(--mono-text-field-multi-line-min-height) resize-y disabled:resize-none',
+  'block w-full min-h-(--mono-text-field-multi-line-min-height) resize-y data-[disabled]:resize-none',
   'py-(--mono-text-field-multi-line-padding-block) px-(--mono-text-field-input-padding-inline)',
-  'text-mono-body leading-(--mono-text-field-multi-line-line-height) text-mono-fg outline-none placeholder:text-mono-fg-muted',
-  'disabled:cursor-not-allowed',
+  // text/scripts: a script with high letters, for example Arabic, needs more than the line height of the contract.
+  'text-mono-body leading-[max(var(--mono-text-field-multi-line-line-height),var(--mono-line-height-body))] text-mono-fg outline-none placeholder:text-mono-fg-muted',
+  'data-[disabled]:cursor-not-allowed',
 ].join(' ')
 
 /** The leading icon: the icon size of the density, in the muted text color (text-field/search). */
@@ -117,4 +118,6 @@ export const textFieldHint = [
   'hidden pointer-fine:flex shrink-0 items-center justify-center self-center me-(--tf-gap)',
   'h-(--mono-text-field-hint-height) min-w-(--mono-text-field-hint-height) px-(--mono-text-field-hint-radius) rounded-(--mono-text-field-hint-radius)',
   'border-(length:--mono-text-field-input-border) border-mono-line-strong bg-mono-selected text-mono-small text-mono-fg-2',
+  // A key is in the code font, thus it has no letter spacing.
+  'tracking-(--mono-letter-spacing-code)',
 ].join(' ')
