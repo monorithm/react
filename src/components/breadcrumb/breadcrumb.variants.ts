@@ -5,11 +5,18 @@
 export const list = 'm-0 flex min-w-0 list-none items-center p-0'
 
 /**
- * The item of a level. breadcrumb/long: a level becomes shorter before the current page. It has a minimum width: the start
- * of its name always shows, thus the user sees where the link goes.
+ * breadcrumb/long: each item starts with the width of the start of its name, thus the user always sees where a link goes. It has
+ * the first letter also with a text of 200 %. Then the item grows to the width of its full name: first the current page, and
+ * after that the levels. A name that is shorter than the start has only its own width. If there is no space for each start, for
+ * example with a large text in a small header, each name becomes a little shorter. Nothing goes out of the header.
  */
-export const levelItem = 'flex min-w-(--mono-breadcrumb-level-min-width) shrink-[9999] items-center'
-export const pageItem = 'flex min-w-0 shrink items-center'
+const item = [
+  'flex max-w-max min-w-0 shrink items-center',
+  'has-data-[part=icon]:[--breadcrumb-icon:calc(var(--mono-size-icon)+var(--mono-breadcrumb-icon-gap))]',
+  '[--breadcrumb-start:calc(var(--breadcrumb-icon,0px)+var(--mono-breadcrumb-level-min-text)+2*var(--mono-breadcrumb-padding-inline))]',
+].join(' ')
+export const levelItem = `${item} grow basis-[calc(var(--breadcrumb-start)+var(--mono-breadcrumb-separator-width))]`
+export const pageItem = `${item} grow-9999 basis-(--breadcrumb-start)`
 
 const crumb = [
   'flex min-w-0 items-center gap-(--mono-breadcrumb-icon-gap) rounded-mono-sm',
