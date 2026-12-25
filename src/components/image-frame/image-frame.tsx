@@ -7,7 +7,8 @@ import { cx } from '@monorithm/react/lib/cx'
 import { SkeletonShape } from '../progress/progress.skeleton'
 import { FailedMessage, ProcessingMessage } from './image-frame.message'
 import { useImagePhase } from './image-frame.phase'
-import { frame, frameImage, frameRadii, frameRatios, frameShape, frameThumbnail, type ImageFrameRadius, type ImageFrameRatio } from './image-frame.variants'
+import { SharedMotion, sharedStyle } from './image-frame.shared'
+import { frame, frameEmpty, frameImage, frameRadii, frameRatios, frameShape, frameShared, frameThumbnail, type ImageFrameRadius, type ImageFrameRatio } from './image-frame.variants'
 
 export interface ImageFrameProps {
   /**
@@ -37,6 +38,13 @@ export interface ImageFrameProps {
   processingLabel?: string
   failedLabel?: string
   retryLabel?: string
+  /**
+   * The name of a photo that is on a card and on the page that the card opens (image-frame/shared-element). Give the image
+   * on the card and the image on the page the same name, for example the id of the item: the photo then moves from the one
+   * place to the other. At most one image with this name shows at one time. The app starts the transition, for example with
+   * document.startViewTransition or with its router. A browser with no view transitions changes the page with no motion.
+   */
+  transitionName?: string
   /** Called one time for each address, when the sharp image is loaded. */
   onLoad?: () => void
   /** Called when the sharp image cannot load. Try again is a new load. */
@@ -66,6 +74,7 @@ export function ImageFrame({
   processingLabel = 'Processing',
   failedLabel = 'Cannot show the image',
   retryLabel = 'Try again',
+  transitionName,
   onLoad,
   onError,
   onRetry,
@@ -120,12 +129,13 @@ export function ImageFrame({
       role={named ? 'group' : undefined}
       aria-label={named ? alt : undefined}
       aria-describedby={hasImage ? undefined : description}
-      className={cx(frame, frameRatios[ratio], frameRadii[radius], className)}
+      style={transitionName ? sharedStyle(transitionName, radius) : undefined}
+      className={cx(frame, frameRatios[ratio], frameRadii[radius], (state === 'failed' || state === 'processing') && frameEmpty, transitionName && frameShared, className)}
     >
       {/* image-frame/loading: the shape shows until an image shows. */}
       {state === 'loading' && !(thumbnail && small === 'loaded') ? (
         <span aria-hidden="true" className={frameShape}>
-          <SkeletonShape kind="media" radius="sm" className="size-full" />
+          <SkeletonShape kind="media" radius={radius === 'none' ? 'sm' : radius} className="size-full" />
         </span>
       ) : null}
       {/* image-frame/thumbnail: the thumbnail is below the sharp image. Assistive technology does not read it. */}
@@ -168,6 +178,7 @@ export function ImageFrame({
       {state === 'failed' ? <FailedMessage text={failedLabel} action={retryLabel} onRetry={retry} actionRef={actionRef} /> : null}
       {state === 'processing' ? <ProcessingMessage text={processingLabel} /> : null}
       {children}
+      {transitionName ? <SharedMotion /> : null}
     </div>
   )
 }
