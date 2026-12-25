@@ -65,7 +65,7 @@ export const dot = [
 export const timeText = 'shrink-0 font-mono-code text-mono-code tabular-nums text-mono-fg-strong'
 
 /** The place between the time and the microphone. The text of the slide goes out of view at its edge. */
-export const slideArea = 'flex min-w-0 flex-1 justify-center overflow-x-clip text-mono-small text-mono-fg-muted'
+export const slideArea = 'flex min-w-0 flex-1 justify-center overflow-x-clip text-mono-small text-mono-fg-muted wrap-anywhere'
 /** audio-recorder/motion: the text follows the finger 1 : 1, and it goes out while the finger comes near the point. */
 export const slideText = [
   'inline-flex min-w-0 items-center gap-(--mono-audio-recorder-slide-gap)',
@@ -76,8 +76,8 @@ export const slideIcon = 'size-(--mono-audio-recorder-slide-icon) shrink-0 rotat
 export const slideArmed = 'min-w-0 text-mono-danger-text'
 
 /** The text in the row: the hint, or the problem and the next step. */
-export const message = 'min-w-0 flex-1 text-mono-small text-[color:var(--recorder-text,var(--mono-color-role-fg-muted))]'
+export const message = 'min-w-0 flex-1 text-mono-small text-[color:var(--recorder-text,var(--mono-color-role-fg-muted))] wrap-anywhere'
 /** The text of a recording that stopped. In a small space, the controls go below it. */
-export const stoppedText = 'min-w-0 text-mono-small text-mono-fg-muted'
+export const stoppedText = 'min-w-0 text-mono-small text-mono-fg-muted wrap-anywhere'
 /** The two controls stay together at the end side. */
 export const controls = 'ms-auto inline-flex min-w-0 items-center gap-(--mono-audio-recorder-container-toggle-gap)'
