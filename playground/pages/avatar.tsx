@@ -20,7 +20,7 @@ export default function AvatarPage() {
       </Section>
       <Section title="Organization">
         {sizes.map((size) => (
-          <Avatar key={size} name="North Studio" variant="organization" size={size} />
+          <Avatar key={size} name="North Studio" kind="organization" size={size} />
         ))}
       </Section>
       <Section title="With a handle">

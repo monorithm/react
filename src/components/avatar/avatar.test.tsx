@@ -1,13 +1,18 @@
 // The tests of the Avatar, the Avatar group, and the Avatar button. Each name starts with the id of a clause of
 // ir/contracts/avatar.json. The browser test (test/browser/avatar.browser.test.tsx) measures the clauses that jsdom
 // cannot compute.
-import { fireEvent, render, screen } from '@testing-library/react'
+import { Menu } from '@base-ui/react/menu'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
+import { expectTrigger, triggerProps } from '@monorithm/react/test/trigger'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { Popover } from '../popover'
+import { Tooltip } from '../tooltip'
 import { Avatar } from './avatar'
 import { AvatarButton } from './avatar.button'
 import { AvatarGroup } from './avatar.group'
@@ -40,7 +45,7 @@ describe('Avatar', () => {
     render(
       <div>
         <Avatar name="Ama Mensah" />
-        <Avatar name="Kente Shop" variant="organization" />
+        <Avatar name="Kente Shop" kind="organization" />
       </div>,
     )
     expect(screen.getByRole('img', { name: 'Ama Mensah' }).dataset.variant).toBe('person')
@@ -52,7 +57,7 @@ describe('Avatar', () => {
       <div>
         <Avatar name="Ama Mensah" />
         <Avatar name="Ama Mensah" src={PHOTO} />
-        <Avatar name="Kente Shop" variant="organization" size="lg" />
+        <Avatar name="Kente Shop" kind="organization" size="lg" />
         <p>
           <Avatar name="Ama Mensah" size="xs" decorative /> Ama Mensah
         </p>
@@ -103,7 +108,7 @@ describe('Avatar', () => {
     render(
       <div>
         <Avatar name="Ama Mensah" size="sm" />
-        <Avatar name="Kente Shop" variant="organization" size="sm" />
+        <Avatar name="Kente Shop" kind="organization" size="sm" />
       </div>,
     )
     expect(screen.getByRole('img', { name: 'Ama Mensah' }).className).toContain('rounded-mono-full')
@@ -182,7 +187,7 @@ describe('Avatar', () => {
     expect(initials('Kwame Nkrumah Mensah')).toBe('KM')
     expect(initials('ama')).toBe('A')
     expect(initials('  efua   owusu ')).toBe('EO')
-    expect(initials('élodie (Yaw) ñuñez')).toBe('ÉÑ')
+    expect(initials('\u00e9lodie (Yaw) \u00f1u\u00f1ez')).toBe('\u00c9\u00d1')
     expect(initials('Kente Shop - Accra')).toBe('KA')
     expect(initials('')).toBe('')
   })
@@ -241,7 +246,7 @@ describe('Avatar', () => {
   })
 
   it('avatar/count: the count has the shape, the size, and the initials style of an avatar, on the pressed fill', () => {
-    render(<AvatarGroup items={followers} variant="organization" size="lg" />)
+    render(<AvatarGroup items={followers} kind="organization" size="lg" />)
     const group = screen.getByRole('img')
     const item = group.querySelector('[data-part="item"]') as HTMLElement
     const count = group.querySelector('[data-part="count"]') as HTMLElement
@@ -266,13 +271,13 @@ describe('Avatar', () => {
     render(
       <div>
         <AvatarGroup items={followers.slice(0, 2)} />
-        <AvatarGroup items={followers} label={(names, more) => `${names.join(', ')} et ${more} autres abonnés`} />
-        <AvatarGroup items={followers} label="Les abonnés de la boutique" />
+        <AvatarGroup items={followers} label={(names, more) => `${names.join(', ')} et ${more} autres abonn\u00e9s`} />
+        <AvatarGroup items={followers} label={'Les abonn\u00e9s de la boutique'} />
       </div>,
     )
     expect(screen.getByRole('img', { name: 'Kwame and Efua' })).toBeTruthy()
-    expect(screen.getByRole('img', { name: 'Kwame, Efua, Yaw et 2 autres abonnés' })).toBeTruthy()
-    expect(screen.getByRole('img', { name: 'Les abonnés de la boutique' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Kwame, Efua, Yaw et 2 autres abonn\u00e9s' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Les abonn\u00e9s de la boutique' })).toBeTruthy()
   })
 
   it('avatar/seller-line: the avatar, the name, and the handle, in this sequence, with the styles of the contract (measured in Chrome)', () => {
@@ -311,7 +316,7 @@ describe('Avatar', () => {
     const onClick = vi.fn()
     render(
       <button type="button" onClick={onClick}>
-        <Avatar name="Kente Shop" variant="organization" size="sm" decorative />
+        <Avatar name="Kente Shop" kind="organization" size="sm" decorative />
         Kente Shop
       </button>,
     )
@@ -432,11 +437,11 @@ describe('Avatar', () => {
     render(
       <div dir="rtl">
         <Avatar name="Ama Mensah" />
-        <Avatar name="דוד לוי" />
+        <Avatar name={'\u05d3\u05d5\u05d3 \u05dc\u05d5\u05d9'} />
       </div>,
     )
     expect(initialsOf(screen.getByRole('img', { name: 'Ama Mensah' }))?.getAttribute('dir')).toBe('auto')
-    expect(initialsOf(screen.getByRole('img', { name: 'דוד לוי' }))?.textContent).toBe('דל')
+    expect(initialsOf(screen.getByRole('img', { name: '\u05d3\u05d5\u05d3 \u05dc\u05d5\u05d9' }))?.textContent).toBe('\u05d3\u05dc')
   })
 
   it('avatar/motion: reduced motion sets the press scale to 1; the ring color keeps its transition (measured in Chrome)', () => {
@@ -504,5 +509,79 @@ describe('Avatar', () => {
     // The package has the axes pointer and touch (data-density). It has no TV, watch, XR, or car class at this time.
     expect(clause('avatar/surfaces')?.classes).toEqual(['tv', 'watch', 'xr'])
     expect(clause('avatar/car')?.classes).toEqual(['car'])
+  })
+
+  it('avatar/button-role: the ref, each attribute, and each handler of an overlay arrive at the button', () => {
+    const props = triggerProps()
+    render(<AvatarButton name="Sam Rivera" {...props} />)
+    expectTrigger(screen.getByRole('button', { name: 'Account' }), props)
+  })
+
+  it('avatar/disabled: as a trigger, a disabled button gets the hover and the focus, but not the press', () => {
+    const props = triggerProps()
+    render(<AvatarButton name="Sam Rivera" {...props} disabled />)
+    expectTrigger(screen.getByRole('button', { name: 'Account' }), props, { disabled: true })
+  })
+
+  it('avatar/button: the button is the trigger of a tooltip, a popover, and a menu', async () => {
+    render(
+      <>
+        <Tooltip label="A short fact">
+          <AvatarButton name="Sam Rivera" />
+        </Tooltip>
+        <Popover trigger={<AvatarButton name="Sam Rivera" data-testid="popover" />} title="Share" container="popover">
+          <p>The task</p>
+        </Popover>
+        <Menu.Root>
+          <Menu.Trigger render={<AvatarButton name="Sam Rivera" data-testid="menu" />} />
+        </Menu.Root>
+      </>,
+    )
+    const user = userEvent.setup()
+    const [first] = screen.getAllByRole('button', { name: 'Account' })
+    await user.tab()
+    expect(document.activeElement).toBe(first)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('A short fact')
+    expect(first?.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
+    const popover = screen.getByTestId('popover')
+    expect([popover.getAttribute('aria-haspopup'), popover.getAttribute('aria-expanded')]).toEqual(['dialog', 'false'])
+    await user.click(popover)
+    expect(await screen.findByRole('dialog', { name: 'Share' })).toBeTruthy()
+    expect(popover.getAttribute('aria-expanded')).toBe('true')
+    await user.keyboard('{Escape}')
+    expect(popover.getAttribute('aria-expanded')).toBe('false')
+    const menu = screen.getByTestId('menu')
+    expect([menu.getAttribute('aria-haspopup'), menu.getAttribute('aria-expanded')]).toEqual(['menu', 'false'])
+    await user.click(menu)
+    // Base UI opens the menu in the next frame.
+    await waitFor(() => expect(menu.getAttribute('aria-expanded')).toBe('true'))
+  })
+
+  it('avatar/role: the ref gives the root, and the other attributes arrive at it', () => {
+    const refs = [createRef<HTMLSpanElement>(), createRef<HTMLSpanElement>(), createRef<HTMLSpanElement>()] as const
+    render(
+      <div>
+        <Avatar ref={refs[0]} name="Sam Rivera" id="avatar" className="own" aria-describedby="hint" data-testid="avatar" />
+        <Avatar ref={refs[1]} name="Sam Rivera" handle="@sam" id="line" className="own" aria-describedby="hint" data-testid="line" />
+        <AvatarGroup ref={refs[2]} items={followers} id="group" className="own" aria-describedby="hint" data-testid="group" />
+      </div>,
+    )
+    for (const [i, id] of ['avatar', 'line', 'group'].entries()) {
+      const root = screen.getByTestId(id)
+      expect(refs[i as 0 | 1 | 2].current).toBe(root)
+      expect([root.id, root.classList.contains('own'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([id, true, 'hint', 'avatar'])
+    }
+    // The attributes of a seller line do not arrive at its avatar a second time.
+    expect(document.querySelectorAll('#line')).toHaveLength(1)
+  })
+
+  it('avatar/disabled: with a tooltip that shows the cause, assistive technology reads the cause one time', async () => {
+    const why = 'Add an item first'
+    render(<Tooltip label={why}><AvatarButton name="Sam Rivera" label="Publish" disabled disabledReason={why} /></Tooltip>)
+    const button = screen.getByRole('button', { name: 'Publish', description: why })
+    await userEvent.setup().tab()
+    expect(document.activeElement).toBe(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe(why)
+    expect(screen.getByRole('button', { name: 'Publish', description: why })).toBe(button)
   })
 })
