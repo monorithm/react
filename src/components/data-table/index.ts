@@ -1,17 +1,17 @@
 export { DataTable, type DataTableProps } from './data-table'
-export type { DataTableLabels } from './data-table.labels'
+export type { DataTableMessages } from './data-table.messages'
 export { dataTableParams, dataTableView } from './data-table.params'
 export type { DataTableRowActions } from './data-table.rows'
 export type { DataTableLayout } from './data-table.toolbar'
 export type {
-  Amount,
+  DataTableAmount,
   DataTableAmountColumn,
   DataTableBulkAction,
   DataTableColumn,
   DataTableCustomColumn,
   DataTableDateColumn,
   DataTableDirection,
-  DataTableMessage,
+  DataTableEmpty,
   DataTableNumberColumn,
   DataTablePlace,
   DataTableRemote,

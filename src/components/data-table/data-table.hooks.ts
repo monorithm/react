@@ -1,27 +1,6 @@
-// The hooks of the Data table: the layout, the values that the app can control, the choice of the columns, the box that
+// The hooks of the Data table: the values that the app can control, the choice of the columns, the box that
 // scrolls, and the long press.
-import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { tokens } from '@monorithm/react/tokens/values'
-
-/** The width of the list layout: less than the tablet breakpoint (data-table/list). A media query cannot read a custom property. */
-const NARROW = `(width < ${tokens['breakpoint.tablet'].value.value}px)`
-
-const query = (): MediaQueryList | undefined =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : undefined
-
-function subscribe(onChange: () => void): () => void {
-  const media = query()
-  media?.addEventListener('change', onChange)
-  return () => media?.removeEventListener('change', onChange)
-}
-
-/** True for the list layout. The server and the first render of the client give false. Thus the hydration matches. */
-export const useNarrow = (): boolean =>
-  useSyncExternalStore(
-    subscribe,
-    () => query()?.matches === true,
-    () => false,
-  )
+import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef, useState } from 'react'
 
 /** A value that the app controls, or a value that the component keeps. */
 export function useControlled<T>(value: T | undefined, initial: T, onChange: ((next: T) => void) | undefined): [T, (next: T) => void] {
@@ -53,7 +32,11 @@ export function keepHidden(key: string, hidden: readonly string[]): void {
   }
 }
 
-/** True when the content of the box is larger than the box. Then the box is a stop of Tab, and the arrow keys scroll it. */
+/**
+ * True when the content of the box is larger than the box. Then the box is a stop of Tab, and the arrow keys scroll it.
+ * The box also gets its own width as --dt-box, for the longest identifier (data-table/header). The unit of a container
+ * query cannot give it: a query container has no width in a parent that fits its content.
+ */
 export function useScrolls(box: RefObject<HTMLElement | null>, enabled: boolean): boolean {
   const [scrolls, setScrolls] = useState(false)
   useEffect(() => {
@@ -62,7 +45,10 @@ export function useScrolls(box: RefObject<HTMLElement | null>, enabled: boolean)
       setScrolls(false)
       return
     }
-    const measure = () => setScrolls(element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)
+    const measure = () => {
+      element.style.setProperty('--dt-box', `${element.clientWidth}px`)
+      setScrolls(element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)
+    }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     for (const child of element.children) observer.observe(child)

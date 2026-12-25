@@ -115,7 +115,7 @@ function compareBy<Row>(column: DataTableColumn<Row>, collator: Intl.Collator, s
 }
 
 /** The rows in the sequence of the sort. Rows with the same value keep their sequence. */
-export function sortRows<Row>(rows: readonly Row[], columns: readonly DataTableColumn<Row>[], sort: DataTableView['sort'], locale?: string): readonly Row[] {
+export function sortRows<Row>(rows: readonly Row[], columns: readonly DataTableColumn<Row>[], sort: DataTableView['sort'], locale?: Intl.LocalesArgument): readonly Row[] {
   const column = columns.find((c) => c.id === sort?.column)
   if (!sort || !column) return rows
   const collator = new Intl.Collator(locale, { numeric: true })

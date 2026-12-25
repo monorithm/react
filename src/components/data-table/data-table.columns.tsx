@@ -8,7 +8,7 @@ import type { Moment } from '@monorithm/react/lib/moments'
 import { buttonIcon, buttonLayer } from '../button/button.variants'
 import { checkboxBox } from '../checkbox/checkbox.variants'
 import { axesOf, NO_AXES } from '../menu/menu.axes'
-import { menuItem, menuItemLabel, menuPopup, menuPositioner, menuRoot, menuTrigger } from '../menu/menu.variants'
+import { menuBackdrop, menuItem, menuItemLabel, menuPopup, menuPositioner, menuRoot, menuTrigger } from '../menu/menu.variants'
 import { columnMark } from './data-table.variants'
 
 interface Props {
@@ -23,7 +23,7 @@ export function ColumnsMenu({ label, columns, hidden, onToggle, emit }: Props) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [axes, setAxes] = useState(NO_AXES)
-  // The menu is in a portal: it gets the theme, the density, the motion, and the direction of the trigger.
+  // The menu is in a portal: it gets the theme, the density, the motion, the language, and the direction of the trigger.
   useLayoutEffect(() => {
     if (open) setAxes(axesOf(trigger.current))
   }, [open])
@@ -47,16 +47,18 @@ export function ColumnsMenu({ label, columns, hidden, onToggle, emit }: Props) {
         </Base.Trigger>
         <DirectionProvider direction={axes.dir}>
           <Base.Portal>
+            {axes.layer === NO_AXES.layer ? null : <Base.Backdrop data-part="backdrop" className={`${menuBackdrop} ${axes.layer}`} />}
             <Base.Positioner
               data-mono="menu"
               data-theme={axes.theme}
               data-density={axes.density}
               data-motion={axes.motion}
+              lang={axes.lang}
               dir={axes.dir}
               side="bottom"
               align="end"
               sideOffset={axes.offset}
-              className={menuPositioner}
+              className={`${menuPositioner} ${axes.layer}`}
             >
               <Base.Popup data-part="menu" className={menuPopup}>
                 {columns.map((column) => {

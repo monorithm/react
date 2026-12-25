@@ -3,11 +3,11 @@ import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
 import { Menu } from '../menu/menu'
 import { IconCheck, IconChevronRight } from '@monorithm/react/icons'
-import type { DataTableLabels } from './data-table.labels'
+import type { DataTableMessages } from './data-table.messages'
 import { footer, listFooter, pager, pagerPage } from './data-table.variants'
 
 interface PagerProps {
-  text: DataTableLabels
+  text: DataTableMessages
   range: string
   page: number
   pages: number
@@ -62,7 +62,7 @@ export function Pager({ text, range, page, pages, pageSize, pageSizes, single, f
 }
 
 interface LoadMoreProps {
-  text: DataTableLabels
+  text: DataTableMessages
   range: string
   /** There are more rows. */
   more: boolean

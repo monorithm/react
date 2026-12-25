@@ -9,10 +9,12 @@ import { SkeletonShape } from '../progress/progress.skeleton'
 import { alignOf, CellValue } from './data-table.cell'
 import { canSort } from './data-table.model'
 import type { RowsProps } from './data-table.rows'
+import type { DataTableColumn } from './data-table.types'
 import {
   actionsCell,
   align,
   cell,
+  cellLink,
   cellPadding,
   headerCell,
   headerLayer,
@@ -29,15 +31,16 @@ import {
 } from './data-table.variants'
 
 interface TableProps<Row> extends RowsProps<Row> {
+  /** The sorted column. The user can hide it, and the caption still tells the sort (data-table/role). */
+  sorted: DataTableColumn<Row> | undefined
   onSort: (column: string) => void
   onSelectPage: (on: boolean) => void
   captionId: string
 }
 
 export function TableRows<Row>(props: TableProps<Row>) {
-  const { label, columns, rows, rowId, rowName, locale, text, sort, skeletons, selectable, isSelected, onSelect, rowActions, onRowOpen } = props
+  const { label, columns, rows, rowId, rowName, locale, text, sort, sorted, skeletons, selectable, isSelected, onSelect, rowActions, onRowOpen } = props
   const chosen = rows.filter((r) => isSelected(rowId(r))).length
-  const sorted = columns.find((c) => c.id === sort?.column)
   // The identifier stays at the start side, after the checkbox (data-table/header).
   const stays = (i: number) => (i === 0 ? cx(selectable ? stay.after : stay.select, stay.edge) : undefined)
   return (
@@ -69,7 +72,9 @@ export function TableRows<Row>(props: TableProps<Row>) {
               style={column.width ? ({ width: column.width, minWidth: column.width } as CSSProperties) : undefined}
               className={cx(headerCell, cellPadding, align[alignOf(column)], i === 0 ? headerLayer.stay : headerLayer.default, stays(i))}
             >
-              {canSort(column) ? (
+              {column.hideHeader && !canSort(column) ? (
+                <span className="sr-only">{column.header}</span>
+              ) : canSort(column) ? (
                 <button
                   type="button"
                   data-part="sort"
@@ -104,7 +109,9 @@ export function TableRows<Row>(props: TableProps<Row>) {
                 </td>
               ) : null}
               {columns.map((column, i) => {
-                const value = <CellValue column={column} row={record} locale={locale} noValue={text.noValue} first={i === 0} onOpen={onRowOpen} />
+                const value = (
+                  <CellValue column={column} row={record} locale={locale} noValue={text.noValue} first={i === 0} onOpen={onRowOpen} linkClass={cellLink} wraps={i === 0} />
+                )
                 const look = cx(cell, cellPadding, align[alignOf(column)], i === 0 && cx(stay.cell, stays(i), 'font-mono-regular'))
                 // data-table/role: the identifier is the header of its row.
                 return i === 0 ? (
@@ -189,6 +196,6 @@ export function RangeSelect({ name, on, onSelect, place = 'contents', className 
 /** The menu of a row, at its end side (data-table/row). */
 export function RowMenu({ name, actions }: { name: string; actions: ReturnType<NonNullable<RowsProps<never>['rowActions']>> }) {
   if (!actions) return null
-  const shared = { label: name, icon: <IconMore />, size: 'sm', destructive: actions.destructive } as const
+  const shared = { label: name, icon: <IconMore />, destructive: actions.destructive }
   return actions.groups ? <Menu {...shared} groups={actions.groups} /> : <Menu {...shared} items={actions.items} />
 }

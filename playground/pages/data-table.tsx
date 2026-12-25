@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { IconBox, IconExport } from '@monorithm/react/icons'
 import { Button } from '@monorithm/react/components/button'
-import { type Amount, DataTable, type DataTableColumn, type DataTableProps } from '@monorithm/react/components/data-table'
+import { type DataTableAmount, DataTable, type DataTableColumn, type DataTableProps } from '@monorithm/react/components/data-table'
 import { Section } from '../section'
 
 export const title = 'Data table'
@@ -14,7 +14,7 @@ interface Invoice {
   day: string
   status: string
   items: number
-  total: Amount | null
+  total: DataTableAmount | null
 }
 
 const clients = ['Harbor Office', 'Caf\u00e9 Central', 'Green Field School', 'River Clinic', 'North Library', 'Garden Studio', 'City Museum', 'Lake Hotel']
@@ -39,10 +39,10 @@ const columns: DataTableColumn<Invoice>[] = [
     type: 'status',
     value: (r) => r.status,
     statuses: [
-      { value: 'paid', label: 'Paid', variant: 'success' },
-      { value: 'sent', label: 'Sent', variant: 'highlight' },
-      { value: 'open', label: 'Open', variant: 'info' },
-      { value: 'late', label: 'Payment is late', filter: 'Late', variant: 'warning' },
+      { value: 'paid', label: 'Paid', tone: 'success' },
+      { value: 'sent', label: 'Sent', tone: 'highlight' },
+      { value: 'open', label: 'Open', tone: 'info' },
+      { value: 'late', label: 'Payment is late', filter: 'Late', tone: 'warning' },
       { value: 'draft', label: 'Draft', variant: 'outline', filter: false },
     ],
   },
@@ -58,7 +58,7 @@ const base = {
   empty: { title: 'Your invoices show here', text: 'Make the first invoice for a client.', icon: <IconBox />, action: { label: 'Make an invoice', onClick: () => {} } },
   defaultView: { sort: { column: 'day', direction: 'descending' } },
   searchPlaceholder: 'Client or number',
-  labels: { search: 'Search invoices' },
+  messages: { search: 'Search invoices' },
 } satisfies DataTableProps<Invoice>
 
 const actions = {
@@ -77,6 +77,7 @@ function Failing() {
   return (
     <DataTable
       {...base}
+      label="Invoices, error"
       state={state}
       onRetry={() => {
         setState('loading')
@@ -102,19 +103,19 @@ export default function DataTablePage() {
         />
       </div>
       <Section title="The list layout" column>
-        <DataTable {...base} {...actions} layout="list" />
+        <DataTable {...base} {...actions} label="Invoices, list layout" layout="list" />
       </Section>
       <Section title="With a title and one page">
         <DataTable label="Recent invoices" title="Recent invoices" rows={invoices.slice(0, 4)} rowId={(r) => r.id} columns={columns.map((c) => ({ ...c, optional: false }))} searchable={false} empty={base.empty} />
       </Section>
       <Section title="Loading">
-        <DataTable {...base} rows={[]} state="loading" />
+        <DataTable {...base} label="Invoices, loading" rows={[]} state="loading" />
       </Section>
       <Section title="Empty">
-        <DataTable {...base} rows={[]} />
+        <DataTable {...base} label="Invoices, empty" rows={[]} />
       </Section>
       <Section title="No result">
-        <DataTable {...base} defaultView={{ search: 'zebra' }} />
+        <DataTable {...base} label="Invoices, no result" defaultView={{ search: 'zebra' }} />
       </Section>
       <Section title="Error">
         <Failing />

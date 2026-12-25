@@ -1,9 +1,9 @@
 // The types of the Data table (contract: ir/contracts/data-table.json): the columns, the view, and the messages.
-import type { MouseEvent, ReactNode } from 'react'
-import type { BadgeVariant } from '../badge/badge.variants'
+import type { MouseEvent, ReactElement, ReactNode } from 'react'
+import type { BadgeLook } from '../badge'
 
-/** An amount: an integer of the minor unit, with the ISO 4217 code of its currency. 24000 and "GHS" is 240.00 cedis. */
-export interface Amount {
+/** An amount: an integer of the minor unit, with the ISO 4217 code of its currency. 24000 and "EUR" is 240.00 euros. */
+export interface DataTableAmount {
   minor: number
   currency: string
 }
@@ -20,6 +20,8 @@ interface ColumnBase {
   sortable?: boolean
   /** The user can hide this column. Never for a column that identifies a row or its state (data-table/columns). */
   optional?: boolean
+  /** Only assistive technology reads the header, for example of a column with one button in each row (data-table/role). */
+  hideHeader?: boolean
   /** The width of the column, for example "180px". With no value, the content sets it. */
   width?: string
   /**
@@ -35,10 +37,17 @@ export interface DataTableTextColumn<Row> extends ColumnBase {
   value: (row: Row) => string | null | undefined
   /** The address of the record. The text is then a link. */
   href?: (row: Row) => string
-  /** The look of the cell, for example an avatar and the name. The search and the sort use `value`. */
-  render?: (row: Row) => ReactNode
+  /** The link of the router, for example `(row) => <NextLink href={`/orders/${row.id}`} />`. */
+  render?: (row: Row) => ReactElement
+  /**
+   * The content of the cell, for example an avatar and the name. The search and the sort use `value`. In the first column,
+   * cut a long content here: it stays at the start side, over the other columns (data-table/header).
+   */
+  cell?: (row: Row) => ReactNode
   /** false: the search does not read this column. */
   searchable?: boolean
+  /** The text is a code, for example the number of an order: it has the font of the code (data-table/values). */
+  code?: boolean
 }
 
 /** A number, for example a count of items. It aligns to the end side with tabular figures (data-table/values). */
@@ -51,22 +60,26 @@ export interface DataTableNumberColumn<Row> extends ColumnBase {
 /** An amount of money, with the decimals of its currency (data-table/values). */
 export interface DataTableAmountColumn<Row> extends ColumnBase {
   type: 'amount'
-  value: (row: Row) => Amount | null | undefined
+  value: (row: Row) => DataTableAmount | null | undefined
 }
 
-/** A date. A text with no time, for example "2026-10-28", is a day with no time zone. */
+/**
+ * A date. A text with no time, for example "2026-10-28", is a day with no time zone. The time zone of a date with a time is
+ * that of the platform. When a server renders the page, give the format a timeZone.
+ */
 export interface DataTableDateColumn<Row> extends ColumnBase {
   type: 'date'
   value: (row: Row) => Date | number | string | null | undefined
   format?: Intl.DateTimeFormatOptions
 }
 
-/** One status of the records: its badge, and its chip in the filter (data-table/filter). */
-export interface DataTableStatus {
+/**
+ * One status of the records: its badge, and its chip in the filter (data-table/filter). `tone` is the signal of the badge.
+ * With `variant: 'outline'`, the badge has a border and no signal, for example for a draft.
+ */
+export type DataTableStatus = BadgeLook & {
   value: string
   label: string
-  /** The signal of the badge. The default is neutral. */
-  variant?: BadgeVariant
   /** The label of the chip, when it is shorter than the badge. With false, the filter has no chip for this status. */
   filter?: string | false
 }
@@ -81,7 +94,9 @@ export interface DataTableStatusColumn<Row> extends ColumnBase {
 /** A cell with other content. The user cannot sort by it, and the search does not read it. */
 export interface DataTableCustomColumn<Row> extends ColumnBase {
   type: 'custom'
-  render: (row: Row) => ReactNode
+  cell: (row: Row) => ReactNode
+  /** The side of the content and of the header. The default is start. A button is at the end side in the last column. */
+  align?: 'start' | 'end'
   sortable?: false
 }
 
@@ -125,7 +140,7 @@ export interface DataTableBulkAction {
 }
 
 /** The message that replaces the rows: a title, one line of text, and an action (data-table/states). */
-export interface DataTableMessage {
+export interface DataTableEmpty {
   title: string
   text?: string
   icon?: ReactNode

@@ -6,6 +6,7 @@ import {
   type FocusEvent,
   type MouseEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
   useEffect,
   useEffectEvent,
@@ -15,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
 import { Button } from '../button/button'
@@ -22,8 +24,8 @@ import { Menu } from '../menu/menu'
 import { IconCheck } from '@monorithm/react/icons'
 import { ColumnsMenu } from './data-table.columns'
 import { formatNumber } from './data-table.format'
-import { keepHidden, readHidden, useControlled, useNarrow, useScrolls } from './data-table.hooks'
-import { type DataTableLabels, englishLabels } from './data-table.labels'
+import { keepHidden, readHidden, useControlled, useScrolls } from './data-table.hooks'
+import { type DataTableMessages, englishMessages } from './data-table.messages'
 import { ListRows } from './data-table.list'
 import {
   canSort,
@@ -46,7 +48,7 @@ import type { DataTableRowActions } from './data-table.rows'
 import { TableMessage } from './data-table.state'
 import { TableRows } from './data-table.table'
 import { BulkBar, type DataTableLayout, SearchField, StatusFilter } from './data-table.toolbar'
-import type { DataTableBulkAction, DataTableColumn, DataTableDirection, DataTableMessage, DataTableRemote, DataTableView } from './data-table.types'
+import type { DataTableBulkAction, DataTableColumn, DataTableDirection, DataTableEmpty, DataTableRemote, DataTableView } from './data-table.types'
 import { chipRow, container, endControls, heading, toolbar, viewport } from './data-table.variants'
 
 export interface DataTableProps<Row> {
@@ -65,14 +67,25 @@ export interface DataTableProps<Row> {
   /** ready: the rows are current. loading: skeleton rows. error: the message of the error (data-table/states). */
   state?: 'ready' | 'loading' | 'error'
   /** The message of a table with no records: why there are none, and the next step (data-table/states). */
-  empty: DataTableMessage
+  empty: DataTableEmpty
   /** Called by the action of the error. With no value, the error has no action. */
   onRetry?: () => void
-  /** The locale of the formats and of the sort, for example "en-GH". The default is the locale of the platform. */
-  locale?: string
+  /**
+   * The locale of the formats and of the sort, for example "en-GB". The default is the locale of the platform. Always give
+   * it when a server renders the page: the locale of the server can be different.
+   */
+  locale?: Intl.LocalesArgument
   /** The search field. The default is true when a text column exists. */
   searchable?: boolean
   searchPlaceholder?: string
+  /** The chips of the statuses. The default is true when a status column exists. */
+  filterable?: boolean
+  /**
+   * The footer with the range and the pages. A table with all its rows on one page has none, for example the last three
+   * orders on a dashboard: true shows it there too. With more rows, the footer always shows (data-table/pages). During the
+   * first load, the number of the rows is not known: false then shows no footer.
+   */
+  footer?: boolean
   /** The view, when the app keeps it (data-table/same-view). See dataTableParams. */
   view?: DataTableView
   /** The view at the start, when the table keeps it. */
@@ -113,13 +126,17 @@ export interface DataTableProps<Row> {
   /** The browser keeps the choice of the columns under this key for the next visit (data-table/columns). */
   storageKey?: string
   /** The texts, in the language of the app. The default is English. */
-  labels?: Partial<DataTableLabels>
+  messages?: Partial<DataTableMessages>
   id?: string
   className?: string
+  'aria-describedby'?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 const START: DataTableView = { search: '', status: null, sort: null, page: 1, pageSize: 0, hidden: [] }
 const DIRECTIONS: readonly DataTableDirection[] = ['descending', 'ascending']
+/** The attributes data-* and aria-* of the app: they go to the root. */
+const attributesOf = (props: object) => Object.fromEntries(Object.entries(props).filter(([name]) => /^(data|aria)-/.test(name)))
 /** The largest number of skeleton rows: more rows are out of the box. */
 const SKELETONS = 10
 
@@ -128,10 +145,10 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   const emit = useMoment('data-table')
   const captionId = useId()
   const box = useRef<HTMLDivElement>(null)
-  const narrow = useNarrow()
+  const narrow = useMediaQuery(media.belowTablet)
   const layout = props.layout ?? (narrow ? 'list' : 'table')
   const format = (value: number) => formatNumber(value, locale)
-  const text = useMemo(() => ({ ...englishLabels((value) => formatNumber(value, locale)), ...props.labels }), [locale, props.labels])
+  const text = useMemo(() => ({ ...englishMessages((value) => formatNumber(value, locale)), ...props.messages }), [locale, props.messages])
 
   // The view: the search, the status, the sort, the page, and the hidden columns.
   const [given, setView] = useControlled(props.view, { ...START, ...props.defaultView }, props.onViewChange)
@@ -203,6 +220,8 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   // data-table/focus-stays: a control can go away while it has the focus, for example Clear selection, Try again, or the
   // pager after an error. The focus then goes to the rows.
   const focused = useRef<Element | null>(null)
+  // The last control of the table that had the focus: the trigger of a popup of the app.
+  const control = useRef<Element | null>(null)
   // After Load more, the focus goes to the first new row, when the row is there.
   const newRow = useRef<number | null>(null)
   useEffect(() => {
@@ -225,12 +244,10 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   }
   const sortBy = (sort: NonNullable<DataTableView['sort']>) => {
     if (sort.column === view.sort?.column && sort.direction === view.sort.direction) return
-    // data-table/moment: the moment comes at the change of the sort.
-    emit('select')
     changeRows({ sort })
   }
 
-  const message = ((): { kind: 'empty' | 'no-result' | 'error'; message: DataTableMessage } | null => {
+  const message = ((): { kind: 'empty' | 'no-result' | 'error'; message: DataTableEmpty } | null => {
     if (state === 'loading') return null
     if (state === 'error') {
       const { onRetry } = props
@@ -247,6 +264,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   })()
 
   const start = layout === 'list' ? 0 : from
+  const single = total <= (pageSizes[0] ?? 0)
   const range = state === 'loading' ? text.loading : text.range(total === 0 ? 0 : start + 1, start + shown.length, total)
   // data-table/announce: one region tells all of it. Thus a new text replaces the old one.
   const announced = [message ? message.message.title : range, bulk ? text.selected(selected.length) : ''].filter(Boolean).join('. ')
@@ -258,7 +276,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   const statuses = chipsOf(status)
   const searchable = props.searchable ?? columns.some((c) => c.type === 'text' && c.searchable !== false)
   const chips =
-    status && statuses.length > 0 ? (
+    status && statuses.length > 0 && props.filterable !== false ? (
       <StatusFilter
         label={status.header}
         all={text.all}
@@ -338,15 +356,25 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     onRowOpen: props.onRowOpen,
   }
 
+  // The footer stays while the data loads: the user can press Next two times, and the button keeps the focus.
+  const unknown = state === 'loading' && total === 0
+  const hasFooter = !message && (!single || (props.footer ?? unknown))
+
   return (
     <div
+      {...attributesOf(props)}
+      ref={props.ref}
       id={props.id}
       data-mono="data-table"
       data-layout={layout}
+      data-footer={hasFooter ? undefined : 'none'}
       data-state={state}
-      // A menu is in a portal, but its events come here too. Only the controls in the table count.
+      // A menu is in a portal, but its events come here too. While it has the focus, its trigger counts: the menu of a row
+      // goes away with the row that it removes (data-table/focus-stays).
       onFocus={(event: FocusEvent) => {
-        focused.current = event.currentTarget.contains(event.target) ? event.target : null
+        const inside = event.currentTarget.contains(event.target)
+        if (inside) control.current = event.target
+        focused.current = inside ? event.target : (triggerOf(event.target) ?? control.current)
       }}
       onBlur={() => {
         focused.current = null
@@ -371,7 +399,12 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
           <TableRows
             {...shared}
             captionId={captionId}
-            onSort={(column) => sortBy(nextSort(view.sort, column))}
+            sorted={sortedColumn}
+            onSort={(column) => {
+              // data-table/moment: only a header has no moment of its own. An item of the Sort menu emits select itself.
+              emit('select')
+              sortBy(nextSort(view.sort, column))
+            }}
             onSelectPage={(on) => {
               anchor.current = null
               setChosen(changeSelection(selected, ids, on))
@@ -399,8 +432,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         )}
         {message ? <TableMessage message={message.message} kind={message.kind} /> : null}
       </Box>
-      {/* The footer stays while the data loads: the user can press Next two times, and the button keeps the focus. */}
-      {message ? null : layout === 'table' ? (
+      {!hasFooter ? null : layout === 'table' ? (
         <Pager
           text={text}
           range={range}
@@ -408,7 +440,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
           pages={pages}
           pageSize={view.pageSize}
           pageSizes={pageSizes}
-          single={total <= (pageSizes[0] ?? 0)}
+          single={single}
           format={format}
           onPage={(to) => {
             if (box.current) box.current.scrollTop = 0
@@ -434,6 +466,12 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
       </span>
     </div>
   )
+}
+
+/** The trigger of the menu that contains the element. A click with a mouse does not focus the trigger in each browser. */
+function triggerOf(element: Element): Element | null {
+  const id = element.closest('[data-trigger]')?.getAttribute('data-trigger')
+  return id ? element.ownerDocument.getElementById(id) : null
 }
 
 /** The text of the first column: the name of a row. */
