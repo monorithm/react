@@ -20,7 +20,8 @@ export const alertRoot = [
   '[transition-duration:var(--alert-expand-duration,0s),var(--alert-fade-duration,0s)]',
   '[transition-timing-function:var(--mono-easing-in-out),var(--mono-easing-standard)]',
   // The entrance starts from the first style of the alert (@starting-style). The exit goes to data-ending-style.
-  'starting:grid-rows-[var(--alert-rows-hidden,1fr)] starting:opacity-[var(--alert-opacity-hidden,1)]',
+  // A banner that entered does not start again when a stack puts it at a different place (alert/stack-order).
+  'not-data-[entered]:starting:grid-rows-[var(--alert-rows-hidden,1fr)] not-data-[entered]:starting:opacity-[var(--alert-opacity-hidden,1)]',
   'data-[ending-style]:grid-rows-[var(--alert-rows-hidden,1fr)] data-[ending-style]:opacity-[var(--alert-opacity-hidden,1)]',
 ].join(' ')
 
@@ -50,10 +51,10 @@ export const alertMotions: Record<AlertMotion, string> = {
 }
 
 /**
- * The area of the alert: the soft fill of the tone, the icon, the text, the action, and the close button. alert/align: the
+ * The area of the alert: the soft fill of the tone, the icon, the text with its action, and the close button. alert/align: the
  * two buttons start at the top, on the line of the title.
  */
-export const alertContainer = 'flex min-w-0 items-start gap-(--mono-alert-icon-gap)'
+export const alertContainer = 'flex min-w-0 items-start'
 
 /** The shape and the padding of each variant (alert/shape, alert/padding). */
 export const alertShapes: Record<AlertVariant, string> = {
@@ -82,14 +83,11 @@ export const alertIconColors: Record<AlertBannerTone, string> = {
   neutral: 'text-mono-fg-2',
 }
 
-/** The icon, the title, and the text. alert/gaps: 12 px between the icon and the text. */
-export const alertMessage = 'flex min-w-0 items-start gap-(--mono-alert-icon-gap)'
-
 /**
  * The line of the icon: the height of one line of the title (1lh at the body size). Thus the icon aligns with the first
- * line of the title (alert/icon-style).
+ * line of the title (alert/icon-style). alert/gaps: 12 px between the icon and the text.
  */
-export const alertIconLine = 'flex h-lh shrink-0 items-center text-mono-body'
+export const alertIconLine = 'me-(--mono-alert-icon-gap) flex h-lh shrink-0 items-center text-mono-body'
 /** The box of the icon: the icon size of the density (alert/icon-style, alert/density-values). */
 export const alertIconBox = 'inline-flex size-(--mono-size-icon) items-center justify-center [&>svg]:size-full'
 
@@ -108,13 +106,28 @@ export const alertTexts: Record<AlertVariant, string> = {
 /** The second line of a banner: the small size and the secondary text color (alert/text-color). */
 export const alertSecondLine = 'text-mono-small text-mono-fg-2'
 
-/** The action and the close button at the end side. alert/gaps: 4 px between the action and the close button. */
-export const alertActions = 'flex shrink-0 items-center gap-(--mono-alert-actions-gap)'
-/** alert/phone: the column of the message and the action below it, 12 px apart. */
-export const alertColumn = 'flex min-w-0 flex-1 flex-col gap-(--mono-alert-icon-gap)'
-/** alert/phone: the action below the text. It aligns with the text: the icon and the gap come before it. */
-export const alertActionBelow = 'flex ps-[calc(var(--mono-size-icon)+var(--mono-alert-icon-gap))]'
+/** The place of the action: next to the text, or below it (alert/phone). */
+export type AlertLayout = 'beside' | 'below'
 
+/** The text and the action, 12 px apart. The two layouts have the same elements, thus a change keeps the focus. */
+export const alertContents: Record<AlertLayout, string> = {
+  // alert/action-space: with too little space for the text, the action goes below it.
+  beside: 'flex min-w-0 flex-1 flex-wrap items-start gap-(--mono-alert-icon-gap)',
+  below: 'flex min-w-0 flex-1 flex-col gap-(--mono-alert-icon-gap)',
+}
+/** The box of the title and the text. */
+export const alertMessages: Record<AlertLayout, string> = {
+  beside: 'min-w-0 flex-[1_1_min(100%,var(--mono-alert-text-min-width))]',
+  below: 'min-w-0',
+}
+/** The box of the action. alert/action-space: a long label goes to a second line. */
+export const alertAction = 'flex min-w-0 max-w-full'
+
+/** alert/gaps: 4 px between the action and the close button, 12 px between the text and the close button. */
+export const alertCloseGaps = {
+  action: 'ms-(--mono-alert-actions-gap)',
+  text: 'ms-(--mono-alert-icon-gap)',
+}
 /** The box of the close button: a small ghost Icon button on the fill of the tone. */
 export const alertClose = [
   'inline-flex shrink-0',

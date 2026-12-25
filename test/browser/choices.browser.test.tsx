@@ -65,6 +65,13 @@ beforeAll(async () => {
     ...(['pointer', 'touch'] as const).map((d) => cell(`checks-${d}`, `data-density="${d}"`, html(checks))),
     cell('checks-light', 'data-density="pointer" data-theme="light"', html(checks)),
     cell('checks-rtl', 'data-density="pointer" dir="rtl"', html(<Checkbox label="Right to left" />)),
+    ...(['pointer', 'touch'] as const).flatMap((d) =>
+      (['ltr', 'rtl'] as const).map((dir) =>
+        cell(`nested-${d}-${dir}`, `data-density="${d}" dir="${dir}"`, html([<Checkbox key="all" className="parent" label="All files" mixed />, <Checkbox key="one" className="child" nested label="Report" />])),
+      ),
+    ),
+    cell('switch-off', 'data-density="pointer"', html(<Switch label="Courier delivery" disabled disabledReason="Not available in your area at this time" />)),
+    cell('cards-off', 'data-density="pointer"', html(<RadioGroup label="Plan" variant="cards"><Radio value="team" label="Team" detail="$25.00" disabled disabledReason="Not available at this time" /></RadioGroup>)),
     ...(['pointer', 'touch'] as const).map((d) => cell(`list-${d}`, `data-density="${d}"`, html(list))),
     cell('cards', 'data-density="pointer"', html(cards)),
     cell('cards-rtl', 'data-density="pointer" dir="rtl"', html(cards)),
@@ -86,6 +93,10 @@ const mark = (cellId: string, name: string) => `${cb(cellId, name)} [data-part="
 const radio = (cellId: string, name: string) => `#${cellId} label:has-text("${name}") [role="radio"]`
 const dot = (cellId: string, name: string) => `${radio(cellId, name)} [data-part="dot"]`
 const option = (cellId: string, name: string) => `#${cellId} label:has-text("${name}")`
+/** The element with the label of a control, and the element with its help text or its cause. Two cells can have the same ids, thus the search is in the cell. */
+const partOf = (attribute: string) => async (control: string) => `${control.split(' ')[0]} [id="${await page.locator(control).first().getAttribute(attribute)}"]`
+const labelOf = partOf('aria-labelledby')
+const reasonOf = partOf('aria-describedby')
 
 describe('Checkbox in Chrome', () => {
   it('checkbox/density: the box is 16 px for pointer and 20 px for touch; the radius is a quarter of the box', async () => {
@@ -119,9 +130,21 @@ describe('Checkbox in Chrome', () => {
     expect(await style(page, mark('checks-pointer', 'Mixed'), 'scale')).toBe('1')
   })
 
-  it('checkbox/disabled: a disabled checkbox has the opacity 0.4; the cause stays readable', async () => {
-    expect(await style(page, cb('checks-pointer', 'Disabled'), 'opacity')).toBe('0.4')
-    expect(await style(page, '#checks-pointer label:has-text("Disabled") span:has-text("Not possible")', 'opacity')).toBe('1')
+  it('checkbox/disabled: the box and the label have the opacity 0.4; the cause stays readable', async () => {
+    const off = cb('checks-pointer', 'Disabled')
+    expect([await style(page, off, 'opacity'), await style(page, await labelOf(off), 'opacity')]).toEqual(['0.4', '0.4'])
+    expect(await style(page, await reasonOf(off), 'opacity')).toBe('1')
+    // The label of the other options does not change.
+    expect(await style(page, await labelOf(cb('checks-pointer', 'Off')), 'opacity')).toBe('1')
+  })
+
+  it('checkbox/nested: the box of an option starts at the label of its parent, in the two densities and directions', async () => {
+    for (const d of ['pointer', 'touch']) {
+      const [parent, child] = [await box(page, await labelOf(`#nested-${d}-ltr .parent [role="checkbox"]`)), await box(page, `#nested-${d}-ltr .child [role="checkbox"]`)]
+      expect(child.x).toBeCloseTo(parent.x, 0)
+      const [name, option] = [await box(page, await labelOf(`#nested-${d}-rtl .parent [role="checkbox"]`)), await box(page, `#nested-${d}-rtl .child [role="checkbox"]`)]
+      expect(option.x + option.width).toBeCloseTo(name.x + name.width, 0)
+    }
   })
 
   it('checkbox/focus: Tab shows the ring on the box: 2 px in the ring color, 2 px from the box', async () => {
@@ -192,8 +215,29 @@ describe('Radio group in Chrome', () => {
     expect(low).toEqual([])
   })
 
-  it('radio-group/disabled: a disabled option has the opacity 0.4 on its ring', async () => {
-    expect(await style(page, radio('list-pointer', 'Courier'), 'opacity')).toBe('0.4')
+  it('radio-group/disabled: the ring, the label, and the detail have the opacity 0.4; the cause stays readable', async () => {
+    for (const off of [radio('list-pointer', 'Courier'), radio('cards-off', 'Team')]) {
+      expect([await style(page, off, 'opacity'), await style(page, await labelOf(off), 'opacity')]).toEqual(['0.4', '0.4'])
+      expect(await style(page, await reasonOf(off), 'opacity')).toBe('1')
+    }
+    expect(await style(page, '#cards-off [data-part="detail"]', 'opacity')).toBe('0.4')
+    expect(await style(page, await labelOf(radio('list-pointer', 'Standard')), 'opacity')).toBe('1')
+  })
+
+  it('switch/disabled: the track and the label have the opacity 0.4; the cause stays readable', async () => {
+    const off = '#switch-off [role="switch"]'
+    expect([await style(page, off, 'opacity'), await style(page, await labelOf(off), 'opacity')]).toEqual(['0.4', '0.4'])
+    expect(await style(page, await reasonOf(off), 'opacity')).toBe('1')
+  })
+
+  it('radio-group/label: the small size, the strong weight, and the secondary color, 6 px above the first option or card', async () => {
+    for (const id of ['list-pointer', 'cards']) {
+      const name = `#${id} [data-part="label"]`
+      expect([await style(page, name, 'font-size'), await style(page, name, 'font-weight')]).toEqual(['13px', '500'])
+      expect(await style(page, name, 'color')).toBe(await style(page, name, '--mono-color-role-fg-2').then((hex) => `rgb(${(hex.match(/[0-9a-f]{2}/g) as string[]).map((n) => Number.parseInt(n, 16)).join(', ')})`))
+      const [label, option] = [await box(page, name), await box(page, `#${id} label`)]
+      expect(option.y - (label.y + label.height)).toBeCloseTo(6, 0)
+    }
   })
 
   it('radio-group/direction: in right-to-left, the ring is at the right of the label, and the detail at the left', async () => {

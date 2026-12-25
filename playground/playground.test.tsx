@@ -3,13 +3,19 @@
 // leaves its scroll box (see test/scroll-boxes.ts).
 import { render } from '@testing-library/react'
 import { looseElements } from '@monorithm/react/test/scroll-boxes'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { loadPages, pageIds } from './pages'
 import { apply } from './settings'
 
 describe('the playground', () => {
-  it.each(pageIds)('the page %s loads and renders', async (id) => {
-    const page = (await loadPages()).find((p) => p.id === id)
+  let pages: Awaited<ReturnType<typeof loadPages>>
+  // The load imports each component of the package. It has its own limit: on a busy computer, it takes more time than a page.
+  beforeAll(async () => {
+    pages = await loadPages()
+  }, 60_000)
+
+  it.each(pageIds)('the page %s loads and renders', (id) => {
+    const page = pages.find((p) => p.id === id)
     expect(page?.error).toBeUndefined()
     const Sample = page?.module?.default
     if (!Sample) throw new Error('The page has no component')

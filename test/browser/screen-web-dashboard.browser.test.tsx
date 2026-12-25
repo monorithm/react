@@ -1,10 +1,12 @@
 // @vitest-environment node
-// The dashboard of a shop on the web in a real Chrome: the layout, the two themes, a narrow window, the right-to-left
-// layout, and each task: open an order and do its next step, undo it, change the period, find a page, and sort the orders.
+// The dashboard of a shop on the web in a real Chrome: the layout, the two themes, a narrow window, and the right-to-left layout.
+// It also does each task: open an order or a page, do the next step, undo it, change the period, and sort the orders.
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { misfits } from './fits'
 import { box } from './harness'
 import { axeViolations, horizontalOverflow, openScreen, overlaps, type ScreenClient, type ScreenOptions } from './screen'
+import { withLargeText } from './text'
 
 let screen: ScreenClient
 beforeAll(async () => {
@@ -30,15 +32,14 @@ const status = (page: Page, name: string) => row(page, name).locator('[data-mono
 const figures = (page: Page) => page.locator('[data-part="stat"]').evaluateAll((all) => all.map((el) => [...el.children].map((part) => part.textContent).join(' | ')))
 /**
  * The violations of axe on the screen, but not these two:
- * - The initials in the account button and the count in the tab bar show, but they are not in the name of their control.
- *   This is a task of these two components.
+ * - The account button shows initials, and its name is "Account" (avatar/button-role). The initials are a sign and not a
+ *   label: a user does not say them to press the button.
  * - The items of an open menu are in no landmark. The rule `region` of axe knows only a dialog as an overlay.
  */
 const violations = async (page: Page) =>
   (await axeViolations(page)).filter((v) => {
     const [rule = '', nodes = ''] = v.split(/: (.*)/s)
-    const tabBar = (page.viewportSize()?.width ?? 0) < 768
-    const known = { 'label-content-name-mismatch': tabBar ? /data-part="destination"|aria-haspopup="menu"/ : /aria-haspopup="menu"/, region: /^<div data-side=/ }[rule]
+    const known = { 'label-content-name-mismatch': /data-mono="avatar"/, region: /^<div data-side=/ }[rule]
     return !known || nodes.split(' | ').some((html) => !known.test(html))
   })
 /** The parts that overlap. Two points of a chart do not count: only their targets overlap, not their marks. */
@@ -86,9 +87,18 @@ describe('Screen web dashboard in Chrome', () => {
     )
   }, 60_000)
 
-  it('web dashboard: no page scrolls horizontally at 320 px, and the rows open the order in a sheet', async () => {
+  it('web dashboard: no page scrolls horizontally at 320 px or with a text of 200 %, and the rows open the order in a sheet', async () => {
     const { page } = await open(phone)
     expect([await horizontalOverflow(page), await covered(page)]).toEqual([0, []])
+    await withLargeText(page, async () => {
+      for (const width of [1280, 768, 390]) {
+        await page.setViewportSize({ width, height: 800 })
+        // In a narrow header, a name of the breadcrumb ends with an ellipsis (breadcrumb/long).
+        const cut = (await misfits(page)).filter((text) => width > 390 || !text.includes('breadcrumb/label'))
+        expect([width, await horizontalOverflow(page), cut]).toEqual([width, 0, []])
+      }
+    })
+    await page.setViewportSize({ width: 320, height: 640 })
     await page.getByRole('link', { name: '#1048' }).click()
     await page.getByRole('dialog', { name: 'Order #1048' }).getByRole('button', { name: 'Start processing' }).click()
     await page.getByRole('dialog', { name: 'Order #1048' }).getByText('In processing').waitFor()
@@ -105,8 +115,8 @@ describe('Screen web dashboard in Chrome', () => {
     expect([side.x + side.width, title.x + title.width]).toEqual([1440, 1160])
   })
 
-  it('web dashboard: with the keyboard only, the user opens an order, does its next step, and goes back to its row', async () => {
-    const { page, errors } = await open()
+  it('web dashboard: with the keyboard only, the user does the next step of an order, and a different page opens at its top', async () => {
+    const { page, errors } = await open({ width: 1280, height: 720 })
     const link = page.getByRole('link', { name: '#1048' })
     await tabTo(page, link)
     await page.keyboard.press('Enter')
@@ -119,6 +129,29 @@ describe('Screen web dashboard in Chrome', () => {
     await page.keyboard.press('Escape')
     await sheet.waitFor({ state: 'detached' })
     expect([await status(page, '#1048'), await hasFocus(link)]).toEqual(['In processing', true])
+    // After the last step, the button stays and keeps the focus. Its description tells the cause.
+    await tabTo(page, page.getByRole('link', { name: '#1043' }))
+    await page.keyboard.press('Enter')
+    const last = page.getByRole('dialog', { name: 'Order #1043' }).getByRole('button', { name: 'Mark as collected' })
+    await tabTo(page, last)
+    await page.keyboard.press('Enter')
+    expect([await last.getAttribute('aria-disabled'), await hasFocus(last)]).toEqual(['true', true])
+    await page.keyboard.press('Escape')
+    // A link of the content goes away with its page. The content of the next page then has the focus.
+    const opened = async () => [await heading(page), await page.evaluate(() => scrollY), await hasFocus(page.locator('main'))]
+    const viewAll = page.getByRole('link', { name: 'View all' })
+    while (!(await hasFocus(viewAll))) await page.keyboard.press('Shift+Tab')
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200)
+    await page.keyboard.press('Enter')
+    expect(await opened()).toEqual(['Orders', 0, true])
+    await page.keyboard.press('Tab')
+    expect(await hasFocus(page.getByRole('button', { name: 'Export' }))).toBe(true)
+    // A destination of the sidebar keeps the focus. The page of the next control goes away.
+    await page.locator('[data-mono="sidebar"]').getByRole('link', { name: 'Products' }).press('Enter')
+    expect(await hasFocus(page.locator('[data-mono="sidebar"]').getByRole('link', { name: 'Products' }))).toBe(true)
+    await tabTo(page, page.getByRole('button', { name: 'Go to Overview' }))
+    await page.keyboard.press('Enter')
+    expect(await opened()).toEqual(['Overview', 0, true])
     expect(errors).toEqual([])
   })
 

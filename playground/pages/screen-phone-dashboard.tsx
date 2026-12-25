@@ -111,14 +111,14 @@ export default function PhoneDashboardScreen() {
   const bar = useRef<HTMLElement>(null)
   const last = useRef<number>(undefined)
 
-  // A new screen: the focus goes to Back. After Back, it goes to the row of the order.
+  // A screen opens at its top. The focus of an order goes to Back. After Back, it goes to the row of the order, and the row shows.
+  // After a change of the page, the App shell keeps the focus.
   useEffect(() => {
-    if (open) {
-      last.current = open.number
-      bar.current?.querySelector('button')?.focus()
-    } else if (last.current) document.getElementById(`order-${last.current}`)?.focus()
     window.scrollTo(0, 0)
-  }, [open])
+    if (open) bar.current?.querySelector('button')?.focus()
+    else if (last.current) document.getElementById(`order-${last.current}`)?.focus()
+    last.current = open?.number
+  }, [open, page])
 
   // The sample has no pages behind its links.
   const go = (next: string, event?: MouseEvent) => {
@@ -162,7 +162,7 @@ export default function PhoneDashboardScreen() {
         <Overview shop={shop} period={period} onPeriodChange={setPeriod} rows={rows(orders.slice(0, 3))} onViewAll={(event) => go('orders', event)} />
       ) : page === 'orders' ? (
         <Page title="Orders">
-          <List label="Orders" className="-mx-4">
+          <List label="Orders" className="-mx-(--mono-space-4)">
             {rows(orders)}
           </List>
         </Page>
@@ -178,7 +178,7 @@ export default function PhoneDashboardScreen() {
 /** The content of a page: the margins of a phone, and the main heading. */
 function Page({ title: name, children }: { title: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-4 px-4 pt-1 pb-6">
+    <div className="flex flex-col gap-(--mono-space-4) px-(--mono-space-4) pt-(--mono-space-1) pb-(--mono-space-6)">
       <Heading level={1}>{name}</Heading>
       {children}
     </div>
@@ -206,23 +206,26 @@ function Overview({ shop, period, onPeriodChange, rows, onViewAll }: OverviewPro
   return (
     <Page title="Overview">
       <SegmentedControl block label="Period" segments={periods} value={period} onValueChange={(value) => onPeriodChange(value as Period)} />
-      <div className="grid grid-cols-2 gap-3">
-        <Card variant="stat">
-          <CardStat level={2} label="Sales" value={euro(figures.sales)} {...change(figures.salesChange, 'percent')} />
-        </Card>
-        <Card variant="stat">
-          <CardStat level={2} label="Orders" value={figures.orders} {...change(figures.ordersChange, 'decimal')} />
-        </Card>
-        <Card variant="stat">
-          <CardStat level={2} label="Average order" value={euro(figures.sales / figures.orders)} {...change(figures.averageChange, 'percent')} />
-        </Card>
-        <Card variant="stat">
-          <CardStat level={2} label="Next payout" value={euro(shop.payout)} period="On 30 Oct" />
-        </Card>
+      {/* Two columns, or one column with a large text of the user (card/large-text). */}
+      <div className="@container">
+        <div className="grid gap-(--mono-space-3) @3xs:grid-cols-2">
+          <Card variant="stat">
+            <CardStat level={2} label="Sales" value={euro(figures.sales)} {...change(figures.salesChange, 'percent')} />
+          </Card>
+          <Card variant="stat">
+            <CardStat level={2} label="Orders" value={figures.orders} {...change(figures.ordersChange, 'decimal')} />
+          </Card>
+          <Card variant="stat">
+            <CardStat level={2} label="Average order" value={euro(figures.sales / figures.orders)} {...change(figures.averageChange, 'percent')} />
+          </Card>
+          <Card variant="stat">
+            <CardStat level={2} label="Next payout" value={euro(shop.payout)} period="On 30 Oct" />
+          </Card>
+        </div>
       </div>
       {/* The rows go to the two edges of the window. */}
-      <section aria-labelledby="orders-title" className="-mx-4 flex flex-col gap-1">
-        <div className="flex items-center justify-between px-4 py-1">
+      <section aria-labelledby="orders-title" className="-mx-(--mono-space-4) flex flex-col gap-(--mono-space-1)">
+        <div className="flex items-center justify-between px-(--mono-space-4) py-(--mono-space-1)">
           <Heading level={2} id="orders-title">
             Orders to send
           </Heading>
@@ -245,7 +248,7 @@ function ShopSwitcher({ shop, onShopChange }: { shop: Shop; onShopChange: (shop:
       onOpenChange={setOpen}
       trigger={<AppBarSwitcher name={shop.name} switchLabel={(name) => `Switch shop, current shop ${name}`} />}
     >
-      <List label="Shops" className="-mx-4">
+      <List label="Shops" className="-mx-(--mono-space-4)">
         {shops.map((item) => (
           <ListRow
             key={item.name}
@@ -275,8 +278,9 @@ const Status = ({ order, sent }: { order: Order; sent: boolean }) => (sent ? <Ba
 
 function OrderPage({ order, sent, onSend }: { order: Order; sent: boolean; onSend: () => void }) {
   return (
-    <div className="flex flex-col gap-6 px-4 pt-4 pb-6">
-      <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-(--mono-space-6) px-(--mono-space-4) pt-(--mono-space-4) pb-(--mono-space-6)">
+      {/* With a large text of the user, the status goes below the name. */}
+      <div className="flex flex-wrap items-center gap-(--mono-space-3)">
         <Avatar decorative name={order.customer} />
         <div className="flex-1">
           <Heading level={2}>{order.customer}</Heading>

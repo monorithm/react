@@ -91,7 +91,8 @@ describe('the emitter', () => {
   it('the rules of the scripts have no CSS function that an older browser does not know', () => {
     const css = file('src/tokens/tokens.css')
     const functions = new Set(css.slice(css.indexOf('/* The scripts.')).match(/[a-z-]+(?=\()/g))
-    expect([...functions].sort()).toEqual(['calc', 'not', 'var', 'where'])
+    // min() stops the label of a bar at 130 %. Each browser that has :where() has it.
+    expect([...functions].sort()).toEqual(['calc', 'max', 'min', 'not', 'var', 'where'])
   })
 
   it('the font of a script comes after the first font', () => {
@@ -103,6 +104,26 @@ describe('the emitter', () => {
     expect(css).toContain('--mono-color-chart-c1: #5ca3ff;')
     expect(css).toContain('--mono-color-chart-c1: #1f6fe0;')
     expect(file('src/tokens/theme.css')).toContain('--color-mono-chart-c1: var(--mono-color-chart-c1);')
+  })
+
+  it('each color for more contrast replaces its role with the option of the system, and it has no Tailwind color', () => {
+    const tokens = file('src/tokens/tokens.css')
+    const start = tokens.indexOf('@media (prefers-contrast: more)')
+    const block = tokens.slice(start, tokens.indexOf('\n}\n', start))
+    const names = [...new Set([...tokens.matchAll(/^\s*--mono-color-contrast-([\w-]+):/gm)].map((m) => m[1]))]
+    expect(names).toContain('fg-muted')
+    for (const name of names) expect(block).toContain(`--mono-color-role-${name}: var(--mono-color-contrast-${name});`)
+    expect(file('src/tokens/theme.css')).not.toContain('contrast')
+  })
+
+  it('the utility mono-grid has the columns and the gutter of each window width', () => {
+    const theme = file('src/tokens/theme.css')
+    const grid = theme.slice(theme.indexOf('@utility mono-grid {'))
+    for (const width of ['phone', 'tablet', 'desktop']) {
+      expect(grid).toContain(`grid-template-columns: repeat(var(--mono-grid-columns-${width}), minmax(0, 1fr));`)
+      expect(grid).toContain(`gap: var(--mono-grid-gutter-${width});`)
+    }
+    expect(grid).toMatch(/@variant mono-tablet \{[^}]+tablet[^}]+\}\s+@variant mono-desktop \{[^}]+desktop[^}]+\}/)
   })
 
   it('an expressive spring goes above its target and ends at 1; a productive spring does not go above it', () => {

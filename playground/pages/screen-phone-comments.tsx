@@ -1,7 +1,8 @@
 // The comments of a video in a bottom sheet, on top of the feed. The sheet opens at Half, and the video stays in view. A
-// drag, the wheel, a key of the handle, or the focus of the comment input moves it to Full, and the list then scrolls. The
-// screen has layout classes only: each look comes from a component of the package.
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+// drag, the wheel, a key of the handle, or the focus of the comment input moves it to Full, and the list then scrolls. From
+// 768 px, the sheet is next to the feed, and the feed continues to operate. The screen has layout classes only: each look
+// comes from a component of the package.
+import { Activity, type FormEvent, useEffect, useRef, useState } from 'react'
 import { AppShell } from '@monorithm/react/components/app-shell'
 import { Avatar } from '@monorithm/react/components/avatar'
 import { Badge } from '@monorithm/react/components/badge'
@@ -16,6 +17,7 @@ import { Heading, Text } from '@monorithm/react/components/text'
 import { TextField } from '@monorithm/react/components/text-field'
 import { ToastProvider, useToast } from '@monorithm/react/components/toast'
 import { IconBag, IconBox, IconComment, IconExplore, IconHome, IconMore, IconPlus, IconSave, IconSaveFilled, IconSend, IconShare, IconUser } from '@monorithm/react/icons'
+import { copyLink } from '../copy-link'
 import { picture } from '../media/samples'
 import { useClip } from '../media/video'
 
@@ -23,6 +25,8 @@ export const title = 'Phone: comments of a video'
 export const group = 'Screens'
 
 const SHOP = 'Sample shop'
+/** The name of the user in the list. */
+const ME = 'You'
 
 interface Comment {
   id: string
@@ -52,9 +56,27 @@ const sample = [
 /** The number of comments of one page of the list. */
 const PAGE = 8
 
+interface PostData {
+  id: string
+  text: string
+  /** The product that the button puts in the cart. The text tells its name and its price. */
+  product: string
+  saves: number
+  /** The comments at the start. */
+  first: readonly Comment[]
+  /** The length and the color of the sample video. */
+  seconds: number
+  hue: number
+}
 const euro = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR' })
+const posts: readonly PostData[] = [
+  { id: 'bags', text: `Cotton bags for ${euro.format(24)}.`, product: 'Cotton bag', saves: 1204, first: sample, seconds: 8, hue: 210 },
+  { id: 'workshop', text: `The workshop at six in the morning. The wool bag is ${euro.format(39)}.`, product: 'Wool bag', saves: 87, first: [], seconds: 6, hue: 30 },
+]
+
 const whole = new Intl.NumberFormat('en')
 const short = new Intl.NumberFormat('en', { notation: 'compact' })
+const amount = (count: number, word: string) => `${whole.format(count)} ${word}${count === 1 ? '' : 's'}`
 
 const destinations = [
   { value: 'home', label: 'Discover', icon: <IconHome />, href: '#home' },
@@ -64,10 +86,53 @@ const destinations = [
   { value: 'me', label: 'My page', icon: <IconUser />, href: '#me' },
 ]
 
+/** The state of one sheet, for the properties of a BottomSheet. */
+interface SheetState {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+/** An action of the sheet "More actions". */
+interface MoreAction {
+  id: string
+  /** The action that the press starts now. It changes with the state. */
+  label: string
+  /** The text of the toast after the action. */
+  result: string
+  run: () => void
+}
+
 export default function PhoneCommentsScreen() {
   const [page, setPage] = useState('home')
-  const bags = useClip({ seconds: 8, width: 270, height: 480, hue: 210 })
-  const light = useClip({ seconds: 6, width: 270, height: 480, hue: 30 })
+  const [follows, setFollows] = useState(false)
+  const [alerts, setAlerts] = useState(false)
+  // The feed continues to operate next to a side sheet. Thus the screen has one open sheet, and a new one replaces it.
+  const [sheet, setSheet] = useState<string | null>('bags/comments')
+  const feed = useRef<HTMLDivElement>(null)
+
+  const stateOf = (id: string): SheetState => ({
+    open: sheet === id,
+    onOpenChange: (open) => setSheet((now) => (open ? id : now === id ? null : now)),
+  })
+  /** A different video came into view, thus the sheet of the video before it closes. The focus goes to the feed, and not back to that video. */
+  const leave = () => {
+    if (!sheet) return
+    if (!feed.current?.contains(document.activeElement)) feed.current?.focus({ preventScroll: true })
+    setSheet(null)
+  }
+  const more: readonly MoreAction[] = [
+    {
+      id: 'follow',
+      label: follows ? 'Stop following the shop' : 'Follow the shop',
+      result: follows ? `You do not follow ${SHOP} now` : `You follow ${SHOP}`,
+      run: () => setFollows(!follows),
+    },
+    {
+      id: 'alerts',
+      label: alerts ? 'Stop the alerts for new videos' : 'Get an alert for each new video',
+      result: alerts ? 'You get no alerts now' : 'You get an alert for each new video',
+      run: () => setAlerts(!alerts),
+    },
+  ]
   return (
     <ToastProvider>
       <AppShell
@@ -82,18 +147,21 @@ export default function PhoneCommentsScreen() {
         }}
         width="full"
       >
-        {page === 'home' ? (
+        {/* A different page hides the feed. The comments, the likes, the draft of the user, and an open side sheet stay. */}
+        <Activity mode={page === 'home' ? 'visible' : 'hidden'}>
           <div className="h-[calc(100dvh-var(--mono-size-tab-bar)-env(safe-area-inset-bottom))] mono-tablet:h-dvh">
             <h1 className="sr-only">Discover</h1>
-            <VideoFeed label="For you">
-              <Post src={bags} poster={picture(210, 540, 960)} text="New bags are available." product="Cotton bag" price={24} saves={1204} first={sample} defaultOpen />
-              <Post src={light} poster={picture(30, 540, 960)} text="The workshop at six in the morning." product="Wool bag" price={39} saves={87} first={[]} />
+            <VideoFeed ref={feed} label="For you" onIndexChange={leave}>
+              {posts.map((post) => (
+                <Post key={post.id} post={post} comments={stateOf(`${post.id}/comments`)} more={stateOf(`${post.id}/more`)} actions={more} />
+              ))}
             </VideoFeed>
           </div>
-        ) : (
+        </Activity>
+        {page === 'home' ? null : (
           <div className="flex flex-col gap-4 px-4 pt-[calc(16px+env(safe-area-inset-top))] pb-6">
             <Heading level={1}>{destinations.find((d) => d.value === page)?.label}</Heading>
-            <EmptyState title="Nothing here" text="This sample has one page: Discover." action={{ label: 'Go to Discover', onClick: () => setPage('home') }} />
+            <EmptyState title="Nothing here" text="This sample has one page: Discover." />
           </div>
         )}
       </AppShell>
@@ -102,72 +170,79 @@ export default function PhoneCommentsScreen() {
 }
 
 interface PostProps {
-  src?: string
-  poster: string
-  text: string
-  product: string
-  price: number
-  saves: number
-  /** The comments at the start. */
-  first: readonly Comment[]
-  /** The sheet with the comments is open at the start. */
-  defaultOpen?: boolean
+  post: PostData
+  comments: SheetState
+  more: SheetState
+  actions: readonly MoreAction[]
 }
 
-function Post({ src, poster, text, product, price, saves, first, defaultOpen }: PostProps) {
+function Post({ post: { text, product, saves, first, seconds, hue }, comments, more, actions }: PostProps) {
   const toast = useToast()
+  const src = useClip({ seconds, width: 270, height: 480, hue })
   const [saved, setSaved] = useState(false)
   const count = saves + (saved ? 1 : 0)
+
   return (
     <FeedVideo
       src={src}
       title={`${text} By ${SHOP}`}
-      poster={poster}
+      poster={picture(hue, 540, 960)}
       heading="For you"
       actions={
         <>
           <FeedAction
-            label={`Save, ${whole.format(count)} saves`}
-            icon={saved ? <IconSaveFilled /> : <IconSave />}
+            label={`Save, ${amount(count, 'save')}`}
+            icon={<IconSave />}
+            pressedIcon={<IconSaveFilled />}
             count={short.format(count)}
             pressed={saved}
             onClick={() => setSaved(!saved)}
           />
-          <Comments first={first} defaultOpen={defaultOpen} />
-          <FeedAction label="Share" icon={<IconShare />} onClick={() => toast.add({ tone: 'success', title: 'Link copied' })} />
-          <More />
+          <Comments first={first} {...comments} />
+          <FeedAction label="Share" icon={<IconShare />} onClick={async () => toast.add(await copyLink())} />
+          <More actions={actions} {...more} />
         </>
       }
     >
       <IdentityLine name={SHOP} kind="organization" />
       <span>{text}</span>
-      <Button size="sm" startIcon={<IconBag />} onClick={() => toast.add({ tone: 'success', title: `${product} added to the cart` })}>
-        {product} {'\u00b7'} {euro.format(price)}
+      <Button
+        size="sm"
+        startIcon={<IconBag />}
+        aria-label={`Add to cart: ${product}`}
+        onClick={() => toast.add({ tone: 'success', title: `${product} added to the cart` })}
+      >
+        Add to cart
       </Button>
     </FeedVideo>
   )
 }
 
 /** The other actions of a post. */
-function More() {
+function More({ actions, open, onOpenChange }: SheetState & { actions: readonly MoreAction[] }) {
   const toast = useToast()
-  const [open, setOpen] = useState(false)
-  const finish = (result: string) => {
-    setOpen(false)
-    toast.add({ tone: 'success', title: result })
-  }
   return (
-    <BottomSheet title="More actions" open={open} onOpenChange={setOpen} trigger={<FeedAction label="More actions" icon={<IconMore />} />}>
+    <BottomSheet title="More actions" open={open} onOpenChange={onOpenChange} trigger={<FeedAction label="More actions" icon={<IconMore />} />}>
       <List label="More actions" className="-mx-4 pb-[env(safe-area-inset-bottom)]">
-        <ListRow title="Follow the shop" onClick={() => finish(`You follow ${SHOP}`)} />
-        <ListRow title="Hide this video" onClick={() => finish('Video hidden')} />
+        {actions.map(({ id, label, result, run }) => (
+          // The key is not the label: a new row in place of the pressed one loses the focus.
+          <ListRow
+            key={id}
+            title={label}
+            onClick={() => {
+              run()
+              onOpenChange(false)
+              toast.add({ tone: 'success', title: result })
+            }}
+          />
+        ))}
       </List>
     </BottomSheet>
   )
 }
 
 /** The action Comments, and the sheet that it opens. */
-function Comments({ first, defaultOpen }: Pick<PostProps, 'first' | 'defaultOpen'>) {
+function Comments({ first, open, onOpenChange }: SheetState & { first: readonly Comment[] }) {
   const [added, setAdded] = useState<readonly Comment[]>([])
   const [liked, setLiked] = useState<readonly string[]>([])
   const [shown, setShown] = useState(PAGE)
@@ -177,6 +252,8 @@ function Comments({ first, defaultOpen }: Pick<PostProps, 'first' | 'defaultOpen
   const list = useRef<HTMLUListElement>(null)
   /** The place of the comment that gets the focus after the next render: the first one of a new page. */
   const next = useRef<number>(undefined)
+  /** The name that the last Reply put at the start of the draft. */
+  const mention = useRef('')
 
   const count = first.length + added.length
   const comments = [...added, ...first.slice(0, shown)]
@@ -192,29 +269,35 @@ function Comments({ first, defaultOpen }: Pick<PostProps, 'first' | 'defaultOpen
   }, [added])
 
   const reply = (name: string) => {
-    const mention = `@${name} `
-    setDraft((text) => (text.startsWith(mention) ? text : mention + text))
+    const text = mention.current && draft.startsWith(mention.current) ? draft.slice(mention.current.length) : draft
+    mention.current = `@${name} `
+    setDraft(mention.current + text)
     input.current?.focus()
   }
   const send = (event: FormEvent) => {
     event.preventDefault()
     const text = draft.trim()
     if (!text) return
-    setAdded([comment(`new-${added.length + 1}`, 'You', 'Now', 0, text), ...added])
+    setAdded([comment(`new-${added.length + 1}`, ME, 'Now', 0, text), ...added])
     setDraft('')
-    setStatus(`Comment added. ${count + 1} comments.`)
+    setStatus(`Comment added. ${amount(count + 1, 'comment')}.`)
   }
   return (
     <BottomSheet
       title="Comments"
       count={whole.format(count)}
       closeLabel="Close the comments"
-      defaultOpen={defaultOpen}
+      open={open}
+      onOpenChange={(now) => {
+        // The status is about the last time that the sheet was open.
+        if (now) setStatus('')
+        onOpenChange(now)
+      }}
       trigger={<FeedAction label={`Comments, ${whole.format(count)}`} icon={<IconComment />} count={short.format(count)} />}
       footer={
         <form className="flex items-end gap-2" onSubmit={send}>
           <TextField ref={input} type="message" label="Add a comment" value={draft} onValueChange={setDraft} className="min-w-0 flex-1" />
-          <IconButton type="submit" variant="secondary" label="Send the comment" icon={<IconSend />} disabled={!draft.trim()} />
+          <IconButton type="submit" variant="primary" label="Send the comment" icon={<IconSend />} disabled={!draft.trim()} disabledReason="Write a comment first" />
         </form>
       }
     >
@@ -234,7 +317,7 @@ function Comments({ first, defaultOpen }: Pick<PostProps, 'first' | 'defaultOpen
           ))}
         </ul>
       ) : (
-        <EmptyState title="No comments" text="Write the first comment." icon={<IconComment />} />
+        <EmptyState title="No comments" headingLevel={3} text="Write the first comment." icon={<IconComment />} />
       )}
       {shown < first.length ? (
         <Button
@@ -261,13 +344,14 @@ interface CommentRowProps {
 
 function CommentRow({ comment: { name, time, text, likes }, liked, onLike, onReply }: CommentRowProps) {
   const seller = name === SHOP
+  const mine = name === ME
   const count = likes + (liked ? 1 : 0)
   return (
     <li className="flex gap-3 pt-3.5 pb-1">
       <Avatar decorative name={name} kind={seller ? 'organization' : 'person'} />
       <div className="flex min-w-0 flex-1 flex-col items-start">
         <div className="flex max-w-full flex-wrap items-center gap-x-1.5">
-          <Text variant="small" strong lines={1} dir="auto">
+          <Text variant="small" strong dir="auto">
             {name}
           </Text>
           {seller ? <Badge tone="info">Seller</Badge> : null}
@@ -279,11 +363,19 @@ function CommentRow({ comment: { name, time, text, likes }, liked, onLike, onRep
         <Text dir="auto" className="self-stretch">
           {text}
         </Text>
-        <Button variant="ghost" size="sm" aria-label={`Reply to ${name}`} onClick={onReply} className="-ms-3">
-          Reply
-        </Button>
+        {mine ? null : (
+          <Button variant="ghost" size="sm" aria-label={`Reply to ${name}`} onClick={onReply} className="-ms-3">
+            Reply
+          </Button>
+        )}
       </div>
-      <Button variant="ghost" aria-label={`Like the comment of ${name}, ${count} likes`} aria-pressed={liked} onClick={onLike} className="shrink-0">
+      <Button
+        variant="ghost"
+        aria-label={`Like ${mine ? 'your comment' : `the comment of ${name}`}, ${amount(count, 'like')}`}
+        aria-pressed={liked}
+        onClick={onLike}
+        className="shrink-0"
+      >
         <span className="flex flex-col items-center">
           {liked ? <IconSaveFilled className="size-5" /> : <IconSave className="size-5" />}
           <Text inline variant="caption" color="muted" numeric>

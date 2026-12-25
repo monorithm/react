@@ -148,20 +148,22 @@ export async function clip({ seconds = 6, width = 480, height = 270, hue = 210 }
   return URL.createObjectURL(new Blob([webm(frames, width, height, seconds * 1000)], { type: 'video/webm' }))
 }
 
+/** The files of this visit. A page that hides a video and shows it again gets the same address, thus the video continues. */
+const files = new Map<string, Promise<string | undefined>>()
+
 /** The sample video for a page. The address comes a short time after the first render. */
 export function useClip({ seconds, width, height, hue }: ClipOptions): string | undefined {
   const [src, setSrc] = useState<string>()
   useEffect(() => {
     let current = true
-    let address: string | undefined
-    void clip({ seconds, width, height, hue }).then((made) => {
-      address = made
+    const id = JSON.stringify([seconds, width, height, hue])
+    const file = files.get(id) ?? clip({ seconds, width, height, hue })
+    files.set(id, file)
+    void file.then((made) => {
       if (current) setSrc(made)
-      else if (made) URL.revokeObjectURL(made)
     })
     return () => {
       current = false
-      if (address) URL.revokeObjectURL(address)
     }
   }, [seconds, width, height, hue])
   return src

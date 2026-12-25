@@ -85,6 +85,19 @@ beforeAll(async () => {
       ),
     ),
     cell('icons-touch', 'data-density="touch"', html(<Button startIcon={<Plus />}>Add</Button>)),
+    cell(
+      'wrap',
+      'data-density="pointer"',
+      `<div style="width:160px;display:flex;flex-wrap:wrap">${html(
+        <>
+          <Button className="long" startIcon={<Plus />}>
+            Add this product to the list of the shop
+          </Button>
+          <Button className="word">{'Lieferverfolgungsbenachrichtigung'}</Button>
+          <Button className="short">Save</Button>
+        </>,
+      )}</div>`,
+    ),
     cell('disabled', 'data-density="pointer"', html(<Button disabled>Publish</Button>)),
     cell('reduced', 'data-density="pointer" data-motion="reduced"', html(<Button className="reduced">Save</Button>)),
   ].join('')
@@ -193,6 +206,9 @@ describe('Button and Icon button in Chrome', () => {
     await page.waitForTimeout(250)
     expect(await style(page, s, 'background-color')).toBe('rgb(46, 46, 46)')
     expect(await style(page, s, 'border-top-color')).toBe('rgb(72, 72, 72)')
+    // The fill of a ghost button at hover also shows on a raised surface: it is not the fill of the surface.
+    await page.hover('#variants-dark .v-ghost')
+    await expect.poll(() => style(page, '#variants-dark .v-ghost', 'background-color')).toBe('rgb(37, 37, 37)')
     await page.mouse.move(0, 0)
   })
 
@@ -239,8 +255,23 @@ describe('Button and Icon button in Chrome', () => {
     await page.mouse.up()
   })
 
-  it('button/loading: the button keeps its width, and the spinner turns in 1,000 ms', async () => {
+  it('button/wrap: a long label goes to a second line in a narrow container, and no part of it is cut', async () => {
+    for (const name of ['long', 'word']) {
+      const button = await box(page, `#wrap .${name}`)
+      const label = await box(page, `#wrap .${name} [data-part="label"]`)
+      expect(button.width).toBeLessThanOrEqual(160)
+      expect(button.height).toBeGreaterThan(32)
+      expect([label.x >= button.x, label.x + label.width <= button.x + button.width]).toEqual([true, true])
+      expect([label.y >= button.y, label.y + label.height <= button.y + button.height]).toEqual([true, true])
+      expect(await page.locator(`#wrap .${name}`).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    // A label with one line keeps the height of the size.
+    expect((await box(page, '#wrap .short')).height).toBe(32)
+  })
+
+  it('button/loading: the button keeps its look and its width, and the spinner turns in 1,000 ms', async () => {
     expect((await box(page, '#loading .busy')).width).toBe((await box(page, '#loading .rest')).width)
+    expect([await style(page, '#loading .busy', 'opacity'), await style(page, '#loading .busy', 'cursor')]).toEqual(['1', 'default'])
     expect(await style(page, '#loading .busy [data-part="spinner"]', 'animation-duration')).toBe('1s')
     expect(await style(page, '#loading .busy [data-part="spinner"]', 'animation-name')).toBe('spin')
   })

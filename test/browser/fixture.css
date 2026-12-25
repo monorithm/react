@@ -4,3 +4,5 @@
 @import "../../src/tokens/tokens.css";
 @import "../../src/tokens/components.css";
 @source "../../src";
+/* No component uses the page grid: an app does (page-grid.browser.test.tsx). */
+@source inline("mono-grid");

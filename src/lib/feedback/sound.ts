@@ -6,6 +6,14 @@ import type { FeedbackTable, SoundId, SoundLevel } from './types'
 /** The acts that can start the audio. The browser accepts pointerdown from a mouse, and pointerup from a finger. */
 const ACTS = ['pointerdown', 'pointerup', 'keydown'] as const
 
+/**
+ * The sounds that the engine makes first, in this sequence. The user acts on a control before a call comes in, thus the
+ * answers to an act come before the ring. The ring comes before all the others: it takes the longest time to make, and a call
+ * that comes in before its ring is ready has no sound until its end, because a sound never plays late.
+ */
+const FIRST: readonly SoundId[] = ['success', 'error', 'ring']
+const placeOf = (id: SoundId): number => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length)
+
 /** The sounds that played their one chance. A session is the life of the page, thus a new provider does not start it again. */
 const usedInSession = new Set<SoundId>()
 
@@ -27,8 +35,9 @@ export function createSoundPlayer({ sounds: { fadeMs, sounds }, ring }: Feedback
   const lastOf = new Map<SoundId, number>()
 
   const allowed = (id: SoundId): boolean => level === 'all' || (level === 'alerts' && sounds[id].level === 'alerts')
-  // The short sounds first: the user acts on a control before a call comes in.
-  const wanted = (): SoundId[] => (Object.keys(sounds) as SoundId[]).filter(allowed).sort((a, b) => sounds[a].dryMs - sounds[b].dryMs)
+  // After the first ones, a short sound comes before a long one.
+  const wanted = (): SoundId[] =>
+    (Object.keys(sounds) as SoundId[]).filter(allowed).sort((a, b) => placeOf(a) - placeOf(b) || sounds[a].dryMs - sounds[b].dryMs)
 
   const load = async (target: AudioContext): Promise<void> => {
     loading = true

@@ -1,7 +1,8 @@
 // The Empty state of the language (contract: ir/contracts/empty-state.json): why there is no content, and the next step.
 // The Button gives the one primary action: it brings its behavior, its accessibility, and its moment press.
-import type { HTMLAttributes, MouseEvent, ReactNode, Ref } from 'react'
+import { type HTMLAttributes, type MouseEvent, type ReactNode, type Ref, useImperativeHandle, useRef } from 'react'
 import { Button } from '../button/button'
+import { useFocusAfter } from '@monorithm/react/hooks/use-focus-after'
 import { cx } from '@monorithm/react/lib/cx'
 import { emptyMark, emptyState, emptyText, emptyTexts, emptyTitle } from './empty-state.variants'
 
@@ -36,8 +37,12 @@ export interface EmptyStateProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
 
 export function EmptyState({ title, text, icon, action, headingLevel = 2, className, ref, ...native }: EmptyStateProps) {
   const Heading = `h${headingLevel}` as const
+  const root = useRef<HTMLDivElement>(null)
+  useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
+  // empty-state/focus-stays: the action can remove the empty state, for example "Clear the search".
+  useFocusAfter(root)
   return (
-    <div {...native} ref={ref} data-mono="empty-state" className={cx(emptyState, className)}>
+    <div {...native} ref={root} data-mono="empty-state" className={cx(emptyState, className)}>
       {icon ? (
         <span aria-hidden="true" data-part="icon" className={emptyMark}>
           {icon}

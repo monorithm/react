@@ -21,13 +21,17 @@ describe('the layer of an overlay', () => {
     expect(overlayLayer(null)).toBe(POPOVER)
   })
 
-  it.each(['bottom', 'side'] as const)('is the layer of a bottom sheet for a trigger in it, in the layout %s', async (layout) => {
+  // A side sheet is not modal: it has the layer of a popover.
+  it.each([
+    ['bottom', DIALOG],
+    ['side', POPOVER],
+  ] as const)('is the layer of a bottom sheet for a trigger in it, in the layout %s', async (layout, layer) => {
     render(
       <BottomSheet title="Options" layout={layout} defaultOpen>
         <button type="button">Inside</button>
       </BottomSheet>,
     )
-    expect(overlayLayer(await screen.findByRole('button', { name: 'Inside' }))).toBe(DIALOG)
+    expect(overlayLayer(await screen.findByRole('button', { name: 'Inside' }))).toBe(layer)
   })
 
   it('is the layer of a dialog for a trigger in it', async () => {

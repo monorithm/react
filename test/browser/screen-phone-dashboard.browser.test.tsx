@@ -1,10 +1,12 @@
 // @vitest-environment node
-// The dashboard of a phone shop in a real Chrome: the layout, the two themes, a narrow window, the right-to-left layout,
-// and each task: read an order and send it, change the shop and the period, read the notifications, and go to a page.
+// The dashboard of a phone shop in a real Chrome: the layout, the two themes, a narrow window, and the right-to-left layout.
+// It also does each task: read an order and send it, change the shop and the period, read the notifications, and go to a page.
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { misfits } from './fits'
 import { box } from './harness'
 import { axeViolations, horizontalOverflow, openScreen, overlaps, settled, type ScreenClient } from './screen'
+import { dividedWords, withLargeText } from './text'
 
 let screen: ScreenClient
 beforeAll(async () => {
@@ -18,16 +20,6 @@ const switcher = (page: Page) => page.getByRole('button', { name: /^Switch shop/
 const row = (page: Page, name: string) => page.getByRole('link', { name: new RegExp(`^${name}`) })
 const heading = (page: Page) => page.locator('h1').textContent()
 const hasFocus = (part: Locator) => part.evaluate((el) => el === document.activeElement)
-/**
- * The violations of axe on the screen. The tab bar and the notification list give a full name to a link and to a button, in
- * a different sequence or with other spaces than the text that shows. This is a task of these two components, not of the
- * screen, thus the test does not count these nodes for this one rule.
- */
-const violations = async (page: Page) =>
-  (await axeViolations(page)).filter((v) => {
-    const [rule = '', nodes = ''] = v.split(/: (.*)/s)
-    return rule !== 'label-content-name-mismatch' || nodes.split(' | ').some((html) => !/data-part="(destination|item)"/.test(html))
-  })
 /** The texts of the four cards: the label, the value, then the change. */
 const figures = (page: Page) => page.locator('[data-part="stat"]').evaluateAll((all) => all.map((el) => [...el.children].map((part) => part.textContent).join(' | ')))
 /** Presses Tab until the control has the focus. */
@@ -60,20 +52,20 @@ describe('Screen phone dashboard in Chrome', () => {
     await Promise.all(
       (['dark', 'light'] as const).map(async (theme) => {
         const { page, errors } = await screen.open({ theme })
-        expect(await violations(page)).toEqual([])
+        expect(await axeViolations(page)).toEqual([])
         await switcher(page).click()
         await page.getByRole('dialog', { name: 'Switch shop' }).waitFor()
-        expect(await violations(page)).toEqual([])
+        expect(await axeViolations(page)).toEqual([])
         await page.keyboard.press('Escape')
         await page.getByRole('dialog').waitFor({ state: 'detached' })
         await page.getByRole('button', { name: 'Notifications, 3 unread' }).click()
         await page.getByRole('dialog', { name: 'Notifications' }).waitFor()
-        expect(await violations(page)).toEqual([])
+        expect(await axeViolations(page)).toEqual([])
         await page.keyboard.press('Escape')
         await page.getByRole('dialog').waitFor({ state: 'detached' })
         await row(page, 'Robin Lee').click()
         expect(await heading(page)).toBe('Order #1041')
-        expect(await violations(page)).toEqual([])
+        expect(await axeViolations(page)).toEqual([])
         expect(errors).toEqual([])
       }),
     )
@@ -86,6 +78,17 @@ describe('Screen phone dashboard in Chrome', () => {
     expect([await heading(page), await horizontalOverflow(page), await overlaps(page)]).toEqual(['Orders', 0, []])
     await row(page, 'Jo Martin').click()
     expect([await heading(page), await horizontalOverflow(page), await overlaps(page)]).toEqual(['Order #1039', 0, []])
+  })
+
+  it('phone dashboard: with a text of 200 %, the four figures are in one column, and no text is cut', async () => {
+    const { page } = await screen.open()
+    await withLargeText(page, async () => {
+      const cards = await page.locator('[data-mono="card"]').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().x))
+      expect(cards).toEqual([16, 16, 16, 16])
+      expect([await horizontalOverflow(page), await misfits(page), await dividedWords(page, 'main [data-part]')]).toEqual([0, [], []])
+      await row(page, 'Robin Lee').click()
+      expect([await heading(page), await horizontalOverflow(page), await misfits(page)]).toEqual(['Order #1041', 0, []])
+    })
   })
 
   it('phone dashboard: in a right-to-left layout, no parts overlap, and a sign stays before its number', async () => {
@@ -157,8 +160,18 @@ describe('Screen phone dashboard in Chrome', () => {
     expect([await heading(page), await tabs.locator('[aria-current="page"]').textContent()]).toEqual(['Orders', expect.stringContaining('Orders')])
     expect(await page.locator('main li').count()).toBe(5)
     await tabs.getByRole('link', { name: 'Create' }).click()
-    await page.getByRole('button', { name: 'Go to My page' }).click()
-    expect(await heading(page)).toBe('Overview')
+    // The control goes away with its page. The next page gets the focus, and it opens at its top.
+    const opened = async () => [await heading(page), await page.evaluate(() => scrollY), await hasFocus(page.locator('main'))]
+    await page.getByRole('button', { name: 'Go to My page' }).press('Enter')
+    expect(await opened()).toEqual(['Overview', 0, true])
+    // In a low window, the list of the orders is higher than the window, thus it can keep an old scroll position.
+    await page.setViewportSize({ width: 390, height: 400 })
+    await page.evaluate(() => scrollTo(0, 200))
+    await page.getByRole('link', { name: 'View all' }).press('Enter')
+    expect(await opened()).toEqual(['Orders', 0, true])
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(50)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await tabs.getByRole('link', { name: 'My page' }).click()
     await page.getByRole('button', { name: 'Notifications, 3 unread' }).click()
     await page.getByRole('button', { name: 'Mark all as read' }).click()
     await page.keyboard.press('Escape')

@@ -1,10 +1,10 @@
-// The dashboard of a shop on the web: the figures of a period, the sales with their goal and their parts, and the orders to send. The sidebar changes the
-// page, Search opens the commands, and an order opens in a side sheet. The shop, the orders, and the persons are samples.
-// The screen has layout classes only: each look comes from a component of the package.
-import { type ReactNode, useState } from 'react'
+// The dashboard of a shop on the web. It has the figures of a period, the sales with their goal and their parts, and the orders to
+// send. The sidebar changes the page, Search opens the commands, and an order opens in a side sheet. The shop, the orders, and
+// the persons are samples. The screen has layout classes only: each look comes from a component of the package.
+import { type ReactNode, useEffect, useState } from 'react'
 import { AppBar } from '@monorithm/react/components/app-bar'
 import { AppShell, type AppShellGroup, AppShellPageHead, AppShellToggle } from '@monorithm/react/components/app-shell'
-import { Avatar } from '@monorithm/react/components/avatar'
+import { Avatar, AvatarButton } from '@monorithm/react/components/avatar'
 import { Badge } from '@monorithm/react/components/badge'
 import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
 import { Breadcrumb } from '@monorithm/react/components/breadcrumb'
@@ -112,12 +112,13 @@ const statuses: readonly DataTableStatus[] = [
   { value: 'problem', label: 'Delivery problem', tone: 'danger' },
 ]
 /** The next step of an order: its action, and the status after it. With no status, the action opens the order. */
-const steps: Record<Status, { action: string; next?: Status }> = {
+/** After the last step, the button of an open order stays, disabled. Thus the user of a keyboard does not lose the focus. */
+const steps: Record<Status, { action: string; next?: Status; last?: string }> = {
   paid: { action: 'Start processing', next: 'processing' },
   processing: { action: 'Mark as sent', next: 'sent' },
-  sent: { action: 'View order' },
+  sent: { action: 'View order', last: 'Mark as sent' },
   pickup: { action: 'Mark as collected', next: 'collected' },
-  collected: { action: 'View order' },
+  collected: { action: 'View order', last: 'Mark as collected' },
   problem: { action: 'View problem' },
 }
 const firstOrders: readonly Order[] = [
@@ -162,6 +163,12 @@ function Dashboard() {
   const [number, setNumber] = useState(1048)
   const [open, setOpen] = useState(false)
   const order = orders.find((o) => o.number === number)!
+  const { action, next, last } = steps[order.status]
+
+  // A page opens at its top. In an app, the router does this. The App shell keeps the focus.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [page])
 
   const show = (next: number) => {
     setNumber(next)
@@ -182,7 +189,7 @@ function Dashboard() {
       label={view === 'short' ? 'Orders to send' : 'Orders'}
       title={
         view === 'short' ? (
-          <span className="flex items-center gap-2.5">
+          <span className="flex items-center gap-(--mono-space-2-5)">
             <Heading level={2} variant="body-strong">
               Orders to send
             </Heading>
@@ -256,7 +263,7 @@ function Dashboard() {
               />
               <Menu
                 label="Account of Alex Kim"
-                icon={<Avatar decorative size="sm" name="Alex Kim" />}
+                trigger={<AvatarButton name="Alex Kim" />}
                 items={[
                   { label: 'Settings', icon: <IconSettings />, onSelect: () => setPage('settings') },
                   { label: 'Shop page', icon: <IconStore />, onSelect: () => setPage('page') },
@@ -274,7 +281,7 @@ function Dashboard() {
           {table(orders.slice(0, 3), 'short')}
         </Overview>
       ) : page === 'orders' ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-(--mono-space-4)">
           <AppShellPageHead
             title="Orders"
             text="The orders that wait for your next step."
@@ -287,7 +294,7 @@ function Dashboard() {
           {table(orders, 'full')}
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-(--mono-space-4)">
           <AppShellPageHead title={names[page]} />
           <EmptyState title="Nothing here" text="This sample has two pages: Overview and Orders." action={{ label: 'Go to Overview', onClick: () => setPage('overview') }} />
         </div>
@@ -297,9 +304,9 @@ function Dashboard() {
         open={open}
         onOpenChange={setOpen}
         footer={
-          steps[order.status].next ? (
-            <Button variant="primary" block onClick={() => step(order)}>
-              {steps[order.status].action}
+          next || last ? (
+            <Button variant="primary" block disabled={!next} disabledReason={`The order is ${labelOf(order.status).label.toLowerCase()}`} onClick={() => step(order)}>
+              {last ?? action}
             </Button>
           ) : undefined
         }
@@ -326,7 +333,8 @@ const columnsOf = (step: (order: Order) => void, sortable: boolean): DataTableCo
     align: 'end',
     // In the list layout of a phone, the row opens the order, and the sheet has the same action.
     place: 'none',
-    width: '160px',
+    // The column becomes wider with the text size of the user.
+    width: '10rem',
     cell: (o) => (
       <Button variant="outline" size="sm" onClick={() => step(o)}>
         {steps[o.status].action}
@@ -361,7 +369,7 @@ function Overview({ period, onPeriodChange, onExport, children }: OverviewProps)
   )
   const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-(--mono-space-4)">
       <AppShellPageHead
         title="Overview"
         text="Sales in this period, the orders to send, and the next payout."
@@ -374,7 +382,7 @@ function Overview({ period, onPeriodChange, onExport, children }: OverviewProps)
           </>
         }
       />
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,--spacing(50)),1fr))] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,--spacing(50)),1fr))] gap-(--mono-space-4)">
         <Card variant="stat">
           <CardStat level={2} label="Total sales" value={euro(sales)} {...change(now.salesChange, 'percent')} />
         </Card>
@@ -388,7 +396,7 @@ function Overview({ period, onPeriodChange, onExport, children }: OverviewProps)
           <CardStat level={2} label="Next payout" value={euro(3240)} change={payday} period="after the hold period" />
         </Card>
       </div>
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-(--mono-space-4)">
         <Chart
           className="flex-[2_1_--spacing(120)]"
           variant="area"
@@ -406,8 +414,8 @@ function Overview({ period, onPeriodChange, onExport, children }: OverviewProps)
         />
         <Card className="flex-[1_1_--spacing(75)]">
           <CardHeader level={2} title="Sales by category" />
-          <CardBody className="flex flex-col gap-4">
-            <span className="flex flex-wrap items-baseline gap-2">
+          <CardBody className="flex flex-col gap-(--mono-space-4)">
+            <span className="flex flex-wrap items-baseline gap-(--mono-space-2)">
               <Text inline numeric variant="title-2">
                 {euro(sales)}
               </Text>
@@ -434,8 +442,8 @@ function OrderDetails({ order }: { order: Order }) {
   const status = labelOf(order.status)
   const done = order.status === 'sent' || order.status === 'collected'
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-col gap-(--mono-space-6)">
+      <div className="flex items-center justify-between gap-(--mono-space-3)">
         <IdentityLine variant="stacked" name={order.customer} handle={order.delivery} />
         <Badge tone={status.tone}>{status.label}</Badge>
       </div>

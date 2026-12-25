@@ -39,7 +39,7 @@ describe('Alert', () => {
       'alert/banner-position', 'alert/banner-max', 'alert/show-again', 'alert/use', 'alert/motion', 'alert/reduced-motion',
       'alert/moment', 'alert/button-moment', 'alert/no-direct-feedback', 'alert/phone', 'alert/car', 'alert/watch', 'alert/xr',
       'alert/stack-max', 'alert/stack-order', 'alert/stack-arrival', 'alert/stack-role', 'alert/stack-close', 'alert/stack-focus',
-      'alert/stack-again', 'alert/stack-gap', 'alert/stack-moment', 'alert/align', 'alert/long-word', 'alert/focus-stays',
+      'alert/stack-again', 'alert/stack-gap', 'alert/stack-moment', 'alert/align', 'alert/long-word', 'alert/action-space', 'alert/focus-stays',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -230,7 +230,7 @@ describe('Alert', () => {
     )
     // The parts of the alert, not the parts in the buttons.
     const order = [...container.querySelectorAll('[data-part]')].filter((e) => !e.closest('button')).map((e) => e.getAttribute('data-part'))
-    expect(order).toEqual(['container', 'message', 'icon', 'body', 'title', 'text', 'actions', 'action', 'close'])
+    expect(order).toEqual(['container', 'icon', 'content', 'message', 'body', 'title', 'text', 'action', 'close'])
   })
 
   it('alert/no-focus-move: when an alert shows, the focus stays on the current element', async () => {
@@ -323,7 +323,7 @@ describe('Alert', () => {
     expect(close.getAttribute('data-mono')).toBe('icon-button')
     expect(close.getAttribute('data-variant')).toBe('ghost')
     expect(close.getAttribute('data-size')).toBe('sm')
-    expect(part(container, 'actions').lastElementChild).toBe(part(container, 'close'))
+    expect(part(container, 'container').lastElementChild).toBe(part(container, 'close'))
     await userEvent.setup().click(close)
     expect(onDismiss).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-mono="alert"]')).toBeNull()
@@ -394,6 +394,93 @@ describe('Alert', () => {
     button('Close').focus()
     await user.keyboard('{Enter}')
     expect([screen.queryByText('New version'), document.activeElement]).toEqual([null, button('Before')])
+  })
+
+  /** The browser does not show the focus ring after a press with a pointer. */
+  const withPointer = async (press: () => Promise<void>) => {
+    const matches = Element.prototype.matches
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' ? false : matches.call(this, selector)
+    })
+    await press()
+    spy.mockRestore()
+  }
+
+  it('alert/focus-stays: after a press with a pointer, the focus goes to the page around the banner, and not to a control', async () => {
+    const pay = vi.fn()
+    render(
+      <main>
+        <Alert variant="banner" title="New version" text="Text" onDismiss={() => {}} dismissLabel="Close" />
+        <button type="button" onClick={pay}>
+          Pay now
+        </button>
+      </main>,
+    )
+    await withPointer(() => userEvent.click(screen.getByRole('button', { name: 'Close' })))
+    expect([screen.queryByText('New version'), document.activeElement]).toEqual([null, screen.getByRole('main')])
+    await userEvent.keyboard(' ')
+    expect(pay).not.toHaveBeenCalled()
+  })
+
+  it('alert/focus-stays: when only the action goes away, the focus goes to the alert', async () => {
+    function Payment() {
+      const [tries, setTries] = useState(true)
+      return (
+        <>
+          <Alert tone="danger" title={tries ? 'Payment failed' : 'Call the bank'} text="Text" action={tries ? { label: 'Try again', onClick: () => setTries(false) } : undefined} />
+          <button type="button">After</button>
+        </>
+      )
+    }
+    const { container } = render(<Payment />)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect([screen.getByText('Call the bank').isConnected, document.activeElement]).toEqual([true, root(container)])
+    await userEvent.tab()
+    expect([document.activeElement, root(container).hasAttribute('tabindex')]).toEqual([screen.getByRole('button', { name: 'After' }), false])
+  })
+
+  it('alert/motion: after the first frames, the alert is marked, thus its entrance does not start again', async () => {
+    const { container } = render(<Alert title="Next payout" text="Text" />)
+    expect(root(container).hasAttribute('data-entered')).toBe(false)
+    await vi.waitFor(() => expect(root(container).hasAttribute('data-entered')).toBe(true))
+  })
+
+  it('alert/announce, alert/phone: a change of the layout keeps the region of the message and the focus', () => {
+    const view = (actionBelow: boolean) => (
+      <Alert variant="banner" tone="danger" actionBelow={actionBelow} title="Payment failed" text="Text" action={{ label: 'Try again' }} onDismiss={() => {}} dismissLabel="Close" />
+    )
+    const { rerender } = render(view(false))
+    const region = screen.getByRole('alert')
+    const action = screen.getByRole('button', { name: 'Try again' })
+    action.focus()
+    rerender(view(true))
+    expect([screen.getByRole('alert'), document.activeElement]).toEqual([region, action])
+  })
+
+  it('alert/time: a banner that the user closed shows the next message of a queue, and it tells it', async () => {
+    const queue = [
+      { title: 'New version', text: 'Text' },
+      { tone: 'danger', title: 'Payment failed', text: 'Text' },
+      { title: 'New version', text: 'Text' },
+    ] as const
+    const events: string[] = []
+    function Queue() {
+      const [at, setAt] = useState(0)
+      return <Alert variant="banner" {...queue[at]!} onDismiss={() => setAt((n) => Math.min(n + 1, queue.length - 1))} dismissLabel="Close" />
+    }
+    render(
+      <MomentProvider onMoment={({ source, moment }) => void (source === 'alert' && events.push(moment))}>
+        <Queue />
+      </MomentProvider>,
+    )
+    const close = () => userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await close()
+    expect([screen.getByRole('alert').textContent, events]).toEqual(['Payment failedText', ['error']])
+    await close()
+    expect(screen.getByRole('status').textContent).toBe('New versionText')
+    // The same message stays closed.
+    await close()
+    expect([screen.queryByRole('status'), screen.queryByRole('alert')]).toEqual([null, null])
   })
 
   it('alert/close-name: the close button has the dismiss label as its name; the icon adds nothing to it', () => {
@@ -696,6 +783,31 @@ describe('Alert', () => {
       await user.tab()
       await user.keyboard('{Enter}')
       expect([screen.queryByRole('region'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'Next' })])
+    })
+
+    it('alert/stack-focus: after a press with a pointer, the stack gets the focus, and not the action of the next banner', async () => {
+      const pay = vi.fn()
+      render(<Stack banners={[{ ...info, id: 'a' }, { ...info, id: 'b', title: 'Card expired', action: { label: 'Pay again', onClick: pay } }]} />)
+      const [first] = screen.getAllByRole('button', { name: 'Close' })
+      await withPointer(() => userEvent.click(first as HTMLElement))
+      await vi.waitFor(() => expect(titles()).toEqual(['Card expired']))
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Messages' }))
+      await userEvent.keyboard(' ')
+      expect(pay).not.toHaveBeenCalled()
+    })
+
+    it('alert/stack-focus: when the app removes the last message some time after the close, the focus goes to the page', async () => {
+      const page = (banners: AlertStackBanner[]) => (
+        <>
+          <Stack banners={banners} dismissedLabel="You closed all the messages." />
+          <button type="button">After</button>
+        </>
+      )
+      const { rerender } = render(page([info]))
+      await userEvent.click(close())
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Messages' }))
+      await act(async () => rerender(page([])))
+      expect([screen.queryByRole('region'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'After' })])
     })
 
     it('alert/stack-role: the ref and the attributes arrive at the region', () => {

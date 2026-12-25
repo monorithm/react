@@ -33,8 +33,11 @@ export type Cells = Record<string, string>
 
 export interface Client {
   browser: Browser
-  /** Opens one more page with the same content. Thus each test has its own page, and the tests run at the same time. */
-  open: (options?: { width?: number; height?: number; reducedMotion?: 'reduce' | 'no-preference'; hasTouch?: boolean; isMobile?: boolean }) => Promise<Page>
+  /**
+   * Opens one more page with the same content. Thus each test has its own page, and the tests run at the same time. With
+   * `only`, the page renders only these cells: a page with many large cells is slow.
+   */
+  open: (options?: { width?: number; height?: number; reducedMotion?: 'reduce' | 'no-preference'; hasTouch?: boolean; isMobile?: boolean; only?: string[] }) => Promise<Page>
 }
 
 /**
@@ -47,6 +50,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 ${code}
 for (const [id, node] of Object.entries(cells)) {
+  if (window.only && !window.only.includes(id)) continue
   const root = createRoot(document.getElementById(id)!)
   flushSync(() => root.render(node))
 }
@@ -56,11 +60,17 @@ document.body.dataset.ready = ''
   const { browser, page: first } = await openPage(before + body.join(''))
   const html = await first.content()
   await first.close()
-  const open: Client['open'] = async ({ width = 1280, height = 720, reducedMotion = 'no-preference', ...rest } = {}) => {
+  const open: Client['open'] = async ({ width = 1280, height = 720, reducedMotion = 'no-preference', only, ...rest } = {}) => {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion, ...rest })
+    // MONO_TEST_SLOW=6 makes the processor of each page 6 times slower. The computers of GitHub are as slow as this.
+    const slow = Number(process.env.MONO_TEST_SLOW)
+    if (slow > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slow })
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.setContent(html)
+    // MONO_TEST_FONT=Arial gives the text widths of the computers of GitHub, which have no font of macOS.
+    if (process.env.MONO_TEST_FONT) await page.addStyleTag({ content: `* { font-family: ${process.env.MONO_TEST_FONT} !important }` })
+    if (only) await page.evaluate((ids) => void Object.assign(window, { only: ids }), only)
     await page.addScriptTag({ content: script })
     if (errors.length) throw new Error(errors.join('\n'))
     await page.waitForSelector('body[data-ready]', { state: 'attached' })

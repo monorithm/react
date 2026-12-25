@@ -111,8 +111,9 @@ export function AlertStack({
 function Stack({ className, ref, ...native }: HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> }) {
   const root = useRef<HTMLElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLElement, [])
-  // alert/stack-focus: the action that shows the banners again goes away at the press.
+  // alert/stack-focus: the action that shows the banners again goes away at the press. The app can remove the last message later.
   useKeptFocus(root, () => root.current)
+  useFocusAfter(root)
   return <section {...native} ref={root} tabIndex={-1} data-mono="alert" data-part="stack" className={cx(alertStack, className)} />
 }
 
@@ -124,9 +125,13 @@ function bannerProps(banner: AlertStackBanner, actionBelow: boolean | undefined,
   return banner.tone === 'neutral' ? { ...shared, tone: banner.tone, icon: banner.icon } : { ...shared, tone: banner.tone }
 }
 
-/** alert/stack-focus: the first button of the next banner, or of the previous banner. With no button: the stack. */
-function nearBanner(item: HTMLElement): HTMLElement | null {
+/**
+ * alert/stack-focus: after a key, the first button of the next banner, or of the previous banner. After a press with a pointer,
+ * and with no button: the stack. Else the next Space, which scrolls the page, would press the action of that banner.
+ */
+function nearBanner(item: HTMLElement, byKey: boolean): HTMLElement | null {
   const stack = item.closest<HTMLElement>('[data-part="stack"]')
+  if (!byKey) return stack
   const items = [...(stack?.querySelectorAll<HTMLElement>(':scope > [data-part="stack-item"]') ?? [])]
   const index = items.indexOf(item)
   return [items[index + 1], items[index - 1]].map((near) => near?.querySelector<HTMLElement>('button')).find(Boolean) ?? stack

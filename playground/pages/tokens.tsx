@@ -17,7 +17,7 @@ export default function TokensPage() {
         <Section key={prefix} title={prefix.slice(0, -1)}>
           {start(prefix).map((p) => (
             <figure key={p} className="w-28">
-              <div className="h-12 rounded-mono-md border border-mono-line" style={{ background: `var(${name(p)})` }} />
+              <div className="h-12 rounded-mono-md border border-mono-line forced-color-adjust-none" style={{ background: `var(${name(p)})` }} />
               <figcaption className="mt-(--mono-space-1) text-mono-caption text-mono-fg-muted">{p.slice(prefix.length)}</figcaption>
             </figure>
           ))}
@@ -37,6 +37,15 @@ export default function TokensPage() {
             <span className="h-(--mono-space-3) bg-mono-accent" style={{ width: `var(${name(p)})` }} />
           </div>
         ))}
+      </Section>
+      <Section title="The page grid" column>
+        <div className="mono-grid w-full text-mono-caption text-mono-fg-muted">
+          {Array.from({ length: 12 }, (_, i) => (
+            <span key={i} className="rounded-mono-sm bg-mono-selected p-(--mono-space-2) text-center">
+              {i + 1}
+            </span>
+          ))}
+        </div>
       </Section>
       <Section title="Media ratios">
         {(['square', 'portrait', 'story', 'wide'] as const).map((ratio) => (
