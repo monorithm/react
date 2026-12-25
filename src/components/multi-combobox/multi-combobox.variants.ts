@@ -1,6 +1,8 @@
 // The look of the Multi-combobox (contract: ir/contracts/multi-combobox.json): the box with the chips, and the checkbox of
 // an option. The list and the options have the look of the combobox (../combobox/combobox.variants).
+import { CONTROL_EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
+import { boxFocus } from '../combobox/combobox.variants'
 import { fieldBox } from '../text-field/text-field.variants'
 
 /** The local custom properties of the shared look of a field, from the geometry of the contract. */
@@ -15,6 +17,7 @@ export const multiVars = [
 /** The box: it grows when the chips use more than one line (multi-combobox/chip). */
 export const multiBox = [
   fieldBox,
+  boxFocus,
   'relative flex min-w-0 items-start pe-(--mono-multi-combobox-field-end)',
   'not-data-[disabled]:cursor-text data-[disabled]:cursor-not-allowed',
 ].join(' ')
@@ -25,14 +28,16 @@ export const multiChips = 'flex min-w-0 flex-1 flex-wrap items-center gap-x-(--m
 // multi-combobox/chip: the gap and the margin of the next chip make 8 px between two chips. The first chip is 4 px from the
 // line of the box, and the input is 4 px from the last chip.
 const chip = [
-  'my-(--mc-space) ms-(--mono-multi-combobox-chip-gap) inline-flex h-(--mono-multi-combobox-chip-height) max-w-full min-w-0 items-center rounded-mono-sm bg-mono-selected',
-  'ps-(--mono-multi-combobox-chip-padding-start) text-mono-small text-mono-fg-strong whitespace-nowrap',
+  'my-(--mc-space) ms-(--mono-multi-combobox-chip-gap) inline-flex min-h-(--mono-multi-combobox-chip-height) max-w-full min-w-0 items-center rounded-mono-sm bg-mono-selected',
+  'ps-(--mono-multi-combobox-chip-padding-start) text-mono-small text-mono-fg-strong',
+  // multi-combobox/forced-colors: the browser removes the fill. An edge then shows the chip.
+  CONTROL_EDGE,
 ].join(' ')
 /** A chip: one selected value. The arrow keys can move the focus to it. */
 export const multiChip = `${chip} ${FOCUS} pe-(--mono-multi-combobox-chip-padding-end)`
 /** A chip with no remove button, and the number of the other values (multi-combobox/more). */
 export const multiChipPlain = `${chip} pe-(--mono-multi-combobox-chip-padding-start)`
-export const multiChipName = 'truncate'
+export const multiChipName = 'min-w-0 wrap-break-word'
 
 /** The remove button. Its target goes over the name of its own chip, not over the next chip (multi-combobox/remove). */
 export const multiRemove = [

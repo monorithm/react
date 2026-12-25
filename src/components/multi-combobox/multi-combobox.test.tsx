@@ -1,8 +1,9 @@
 // The tests of the Multi-combobox. Each name starts with the id of a clause of ir/contracts/multi-combobox.json. The browser
 // test (test/browser/multi-combobox.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, type ReactNode, useState } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -24,6 +25,15 @@ const part = (name: string) => document.querySelector(`[data-part="${name}"]`)
 const isOpen = () => input().getAttribute('aria-expanded') === 'true'
 const option = (name: string) => screen.getByRole('option', { name })
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+/** The user types in the HTML of the server before the page runs. The focus is in the field, or the user moved on. */
+const typeEarly = (field: ReactNode, text: string, stays: boolean) => {
+  const container = document.body.appendChild(document.createElement('div'))
+  container.innerHTML = renderToString(field)
+  const control = container.querySelector<HTMLInputElement>('[data-part="input"]') as HTMLInputElement
+  if (stays) control.focus()
+  control.value = text
+  return Object.assign(render(field, { container, hydrate: true }), { control })
+}
 /** The values that the form sends. */
 const sent = () => new FormData(document.querySelector('form') as HTMLFormElement).getAll('regions')
 /** A form that tells each time that it sends. */
@@ -51,8 +61,8 @@ afterEach(() => {
 describe('MultiCombobox', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = [
-      'role', 'chip', 'more', 'stay-open', 'checkbox', 'backspace', 'remove', 'keyboard', 'count', 'match', 'screen', 'layer', 'form',
-      'field-focus', 'reset', 'required', 'field', 'direction', 'motion', 'moment', 'no-direct-feedback', 'disabled', 'disabled-focus', 'error',
+      'role', 'early-text', 'chip', 'more', 'stay-open', 'checkbox', 'backspace', 'remove', 'keyboard', 'count', 'match', 'screen', 'layer', 'form',
+      'field-focus', 'reset', 'required', 'field', 'direction', 'motion', 'moment', 'no-direct-feedback', 'forced-colors', 'disabled', 'disabled-focus', 'error',
     ].map((id) => `multi-combobox/${id}`)
     expect(contract.clauses.map((clause) => clause.id).filter((id) => !tested.includes(id))).toEqual([])
   })
@@ -105,6 +115,20 @@ describe('MultiCombobox', () => {
     expect(input().placeholder).toBe('')
   })
 
+  it('multi-combobox/remove: a text that the app does not have keeps its default in English', () => {
+    render(<Regions messages={{ remove: undefined, open: undefined }} defaultValue={['north']} />)
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Remove North', 'Show the options'])
+  })
+
+  it('multi-combobox/chip: the chip shows the newest name that the app gives', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Regions />)
+    await user.type(input(), 'north{Enter}')
+    expect(chips()).toEqual(['North'])
+    rerender(<Regions options={[{ value: 'north', label: 'Norden' }]} />)
+    expect(chips()).toEqual(['Norden'])
+  })
+
   it('multi-combobox/chip: a value that is not in the options stays, and its chip shows the value', () => {
     render(
       <Form>
@@ -112,6 +136,24 @@ describe('MultiCombobox', () => {
       </Form>,
     )
     expect([chips(), sent()]).toEqual([['lake'], ['lake']])
+  })
+
+  it('multi-combobox/chip: the chip of a search result keeps the name of its option after the next search', async () => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    // The app does not know the results: they are not in the options.
+    const search = async (query: string) => regions.filter((region) => region.value.startsWith(query))
+    render(<Regions options={undefined} search={search} onValueChange={onValueChange} />)
+    await user.type(input(), 'isl')
+    await screen.findByRole('option', { name: 'Islands' })
+    await user.keyboard('{Enter}nor')
+    await screen.findByRole('option', { name: 'North' })
+    await user.keyboard('{Enter}')
+    expect(chips()).toEqual(['Islands', 'North'])
+    expect(onValueChange.mock.calls).toEqual([
+      [['islands'], [regions[5]]],
+      [['islands', 'north'], [regions[5], regions[0]]],
+    ])
   })
 
   it('multi-combobox/stay-open and multi-combobox/checkbox: the list stays open, the query stays selected, a second selection removes the value', async () => {
@@ -146,12 +188,33 @@ describe('MultiCombobox', () => {
     expect(chips()).toEqual(['North', 'East'])
   })
 
+  it.each([
+    ['that the user holds', { repeat: true }],
+    ['of a character that is not complete', { isComposing: true }],
+  ])('multi-combobox/backspace: a key %s removes no value', async (_, init) => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    render(<Regions defaultValue={['north', 'east']} onValueChange={onValueChange} />)
+    await user.click(input())
+    fireEvent.keyDown(input(), { key: 'Backspace', ...init })
+    expect(onValueChange).not.toHaveBeenCalled()
+    fireEvent.keyDown(input(), { key: 'Backspace' })
+    expect(onValueChange.mock.calls.map(([values]) => values)).toEqual([['north']])
+  })
+
   it('multi-combobox/remove: the button has the name of the value, and the focus goes to the input', async () => {
     const user = userEvent.setup()
     render(<Regions defaultValue={['north', 'east']} />)
     await user.click(screen.getByRole('button', { name: 'Remove North' }))
     expect(chips()).toEqual(['East'])
     expect(document.activeElement).toBe(input())
+  })
+
+  it('multi-combobox/remove: on a phone, the focus goes to the button that opens the search', async () => {
+    const user = userEvent.setup()
+    render(<Regions container="screen" defaultValue={['north', 'east']} />)
+    await user.click(screen.getByRole('button', { name: 'Remove North' }))
+    expect([chips(), document.activeElement === input()]).toEqual([['East'], true])
   })
 
   it('multi-combobox/keyboard: Enter adds the active option; Escape closes, then removes the text, and the values stay; Tab does not select', async () => {
@@ -201,6 +264,26 @@ describe('MultiCombobox', () => {
     expect(onSend).toHaveBeenCalledTimes(1)
   })
 
+  it('multi-combobox/keyboard: in the full-screen search, Enter with no result keeps the search and the text', async () => {
+    const user = userEvent.setup()
+    render(<Regions container="screen" defaultValue={['north']} />)
+    await user.click(input())
+    const search = within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('combobox')
+    await user.type(search, 'zzz{Enter}')
+    await wait(20)
+    expect([isOpen(), search.value, chips()]).toEqual([true, 'zzz', ['North']])
+  })
+
+  it('multi-combobox/keyboard: Enter goes to an input method that completes a word', async () => {
+    const user = userEvent.setup()
+    render(<Regions />)
+    await user.type(input(), 'zzz')
+    expect(part('empty')).toBeTruthy()
+    // The result of fireEvent is false when the field stops the default action of the key.
+    expect(fireEvent.keyDown(input(), { key: 'Enter', keyCode: 229, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(input(), { key: 'Enter', keyCode: 13 })).toBe(false)
+  })
+
   it('multi-combobox/count: the number of the selected values, the news of a change, and the number of results', async () => {
     const user = userEvent.setup()
     render(<Regions defaultValue={['north']} />)
@@ -248,6 +331,59 @@ describe('MultiCombobox', () => {
     expect(onValueChange.mock.calls).toEqual([[['islands'], [regions[5]]]])
   })
 
+  it.each(['popover', 'screen'] as const)('multi-combobox/match: after a press on the button that tries again, the focus is in the input of the search (%s)', async (container) => {
+    const user = userEvent.setup()
+    const search = vi.fn().mockRejectedValue(new Error('no connection'))
+    render(<Regions container={container} search={search} />)
+    await user.click(input())
+    await screen.findByRole('listbox')
+    await user.keyboard('isl')
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2))
+    expect(document.activeElement?.getAttribute('data-part')).toBe('input')
+  })
+
+  it('multi-combobox/match: after an error of the list, Enter tries again, and the typed text stays', async () => {
+    const user = userEvent.setup()
+    const search = vi.fn().mockRejectedValueOnce(new Error('no connection')).mockResolvedValue(regions.slice(5))
+    render(<Regions search={search} />)
+    await user.type(input(), 'isl')
+    await waitFor(() => expect(part('list-error')).toBeTruthy())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Islands']))
+    expect([search.mock.calls.length, input().value, chips()]).toEqual([2, 'isl', []])
+  })
+
+  it('multi-combobox/keyboard: Escape in an input method corrects only its characters', async () => {
+    const user = userEvent.setup()
+    render(<Regions />)
+    await user.type(input(), 'isl{Escape}')
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    fireEvent.keyDown(input(), { key: 'Escape', isComposing: true })
+    expect(input().value).toBe('isl')
+    await user.keyboard('{Escape}')
+    expect(input().value).toBe('')
+  })
+
+  it('multi-combobox/match: after Escape, the text stays, and the list opens again with its options', async () => {
+    const user = userEvent.setup()
+    render(
+      <Form>
+        <Regions />
+      </Form>,
+    )
+    const names = () => screen.getAllByRole('option').map((item) => item.textContent)
+    await user.type(input(), 'isl')
+    expect(names()).toEqual(['Islands'])
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    await user.keyboard('{ArrowDown}')
+    await waitFor(() => expect(isOpen()).toBe(true))
+    expect([input().value, names()]).toEqual(['isl', ['Islands']])
+    await user.keyboard('{Enter}')
+    expect(sent()).toEqual(['islands'])
+  })
+
   it('multi-combobox/screen: the full-screen search has the same options, and Done closes it', async () => {
     const user = userEvent.setup()
     render(<Regions container="screen" defaultValue={['north']} />)
@@ -267,6 +403,26 @@ describe('MultiCombobox', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('multi-combobox/stay-open: also in the full-screen search, the next key after a selection replaces the query', async () => {
+    const user = userEvent.setup()
+    render(<Regions container="screen" />)
+    await user.click(input())
+    const search = within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('combobox')
+    await user.type(search, 'st{Enter}n')
+    expect([chips(), search.value]).toEqual([['East'], 'n'])
+  })
+
+  it('multi-combobox/screen: two fast keys on the closed field are in the search, in their sequence', async () => {
+    render(<Regions container="screen" />)
+    const trigger = screen.getByRole('combobox', { name: 'Regions' })
+    act(() => trigger.focus())
+    // The search opens at the first key. The second key comes before the search has the focus.
+    for (const key of ['c', 'o']) fireEvent.keyDown(trigger, { key })
+    const dialog = await screen.findByRole('dialog', { name: 'Regions' })
+    expect(within(dialog).getByRole<HTMLInputElement>('combobox').value).toBe('co')
+    expect(within(dialog).getAllByRole('option').map((item) => item.textContent)).toEqual(['Coast'])
+  })
+
   it('multi-combobox/form: the form sends each value under the name of the field', () => {
     const { container } = render(
       <form>
@@ -274,6 +430,69 @@ describe('MultiCombobox', () => {
       </form>,
     )
     expect(new FormData(container.querySelector('form') as HTMLFormElement).getAll('regions')).toEqual(['north', 'east', 'south', 'west'])
+  })
+
+  it('multi-combobox/form and multi-combobox/reset: also for a field that is outside its form', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <Form>{null}</Form>
+        <Regions form="order" defaultValue={['north']} />
+      </>,
+    )
+    await user.type(input(), 'east{Enter}{Escape}')
+    expect(sent()).toEqual(['north', 'east'])
+    await user.click(screen.getByText('Reset'))
+    await waitFor(() => expect(sent()).toEqual(['north']))
+  })
+
+  it('multi-combobox/form: the form finds the field by its name, also with no value and when the field becomes disabled, and gets nothing', () => {
+    const field = (props?: Partial<MultiComboboxProps>) => (
+      <Form>
+        <Regions {...props} />
+      </Form>
+    )
+    const { rerender } = render(field())
+    const found = () => {
+      const control = (document.querySelector('form') as HTMLFormElement).elements.namedItem('regions') as Element | null
+      return control?.closest('[data-mono="multi-combobox"]') !== null && control !== null
+    }
+    expect([found(), sent()]).toEqual([true, []])
+    rerender(field({ value: ['north'] }))
+    expect([found(), sent()]).toEqual([true, ['north']])
+    act(() => input().focus())
+    rerender(field({ value: ['north'], disabled: true }))
+    expect([found(), sent()]).toEqual([true, []])
+  })
+
+  it.each([
+    ['ltr', '{ArrowLeft}', '{ArrowRight}'],
+    ['rtl', '{ArrowRight}', '{ArrowLeft}'],
+  ])('multi-combobox/direction: the arrow key to the start side moves the focus to a chip (%s)', async (dir, start, end) => {
+    const user = userEvent.setup()
+    render(
+      <div dir={dir}>
+        <Regions defaultValue={['north', 'east']} />
+      </div>,
+    )
+    const focused = () => document.activeElement?.closest('[data-part]')?.getAttribute('data-part')
+    await user.click(input())
+    await user.keyboard(end)
+    expect(focused()).toBe('input')
+    await user.keyboard(start)
+    expect([focused(), document.activeElement?.textContent]).toEqual(['chip', 'East'])
+    await user.keyboard(end)
+    expect(focused()).toBe('input')
+  })
+
+  it('multi-combobox/early-text: the text that the user typed before the page runs stays, and the list opens with its results', async () => {
+    const { control } = typeEarly(<Regions defaultValue={['east']} />, 'st', true)
+    await screen.findByRole('listbox')
+    expect([control.value, screen.getAllByRole('option').map(({ textContent }) => textContent), chips()]).toEqual(['st', ['East', 'West', 'Coast'], ['East']])
+    // The user moved on: a text with no selection goes away, and the list does not open.
+    expect(typeEarly(<Regions />, 'st', false).control.value).toBe('')
+    expect(typeEarly(<Regions disabled />, 'st', true).control.value).toBe('')
+    expect(screen.getAllByRole('listbox')).toHaveLength(1)
   })
 
   it.each(['popover', 'screen'] as const)('multi-combobox/reset: the first values come back, the text goes away, the app gets the values, and there is no moment (%s)', async (container) => {
@@ -328,6 +547,36 @@ describe('MultiCombobox', () => {
     expect(document.querySelector('output')?.textContent).toBe('1')
   })
 
+  it('multi-combobox/reset: a reset that changes no value sends no message to the app', async () => {
+    const onValueChange = vi.fn()
+    const sample = () => (
+      <Form>
+        <Regions defaultValue={['north']} onValueChange={onValueChange} />
+      </Form>
+    )
+    const { rerender } = render(sample())
+    // The app gives a new array with the same values.
+    rerender(sample())
+    act(() => document.querySelector('form')?.reset())
+    await wait(20)
+    expect([chips(), onValueChange.mock.calls]).toEqual([['North'], []])
+  })
+
+  it('multi-combobox/reset: a reset from the app removes the text, the query, and the news, also with the list open', async () => {
+    const user = userEvent.setup()
+    render(
+      <Form>
+        <Regions defaultValue={['north']} />
+      </Form>,
+    )
+    await user.type(input(), 'east{Enter}')
+    expect([chips(), part('news')?.textContent]).toEqual([['North', 'East'], 'East added'])
+    act(() => document.querySelector('form')?.reset())
+    await waitFor(() => expect(chips()).toEqual(['North']))
+    expect([input().value, part('news')?.textContent]).toEqual(['', ''])
+    expect(screen.getAllByRole('option')).toHaveLength(regions.length)
+  })
+
   it.each(['popover', 'screen'] as const)('multi-combobox/required: assistive technology tells the state, and the browser does no check (%s)', async (container) => {
     const user = userEvent.setup()
     const onSend = vi.fn()
@@ -360,6 +609,17 @@ describe('MultiCombobox', () => {
     expect(calls).toEqual(['focus'])
     await user.click(screen.getByText('Next'))
     await waitFor(() => expect(calls).toEqual(['focus', 'blur']))
+  })
+
+  it('multi-combobox/field-focus: a move of the focus to a chip and back sends no message', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    render(<Regions defaultValue={['north']} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />)
+    await user.tab()
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(part('chip'))
+    await user.keyboard('{ArrowRight}')
+    expect([document.activeElement === input(), calls]).toEqual([true, ['focus']])
   })
 
   it('multi-combobox/layer: in a dialog, the list has the layer of the dialog', async () => {
@@ -411,6 +671,13 @@ describe('MultiCombobox', () => {
     expect(events).toHaveLength(1)
   })
 
+  it.each([false, true])('multi-combobox/chip: the name on a chip keeps the language of its option (disabled: %s)', (disabled) => {
+    const own: ComboboxOption[] = [{ value: 'de', label: 'Deutsch', lang: 'de' }, { value: 'en', label: 'English' }]
+    render(<Regions options={own} defaultValue={['de', 'en']} disabled={disabled} />)
+    const names = ['Deutsch', 'English'].map((name) => screen.getByText(name))
+    expect(names.map((name) => name.closest('[data-part="chip"] [lang]')?.getAttribute('lang'))).toEqual(['de', undefined])
+  })
+
   it.each(['popover', 'screen'] as const)('multi-combobox/disabled-focus: a field that becomes disabled keeps the focus, and the user cannot change or send it (%s)', async (container) => {
     const user = userEvent.setup()
     const [onSend, onValueChange, onBlur] = [vi.fn(), vi.fn(), vi.fn()]
@@ -428,11 +695,16 @@ describe('MultiCombobox', () => {
     expect(part('box')?.hasAttribute('data-disabled')).toBe(true)
     await user.keyboard('x{ArrowDown}{ArrowLeft}{Escape}{Backspace}{Enter}')
     await user.click(input())
+    // A press opens the list one frame later.
+    await wait(50)
     expect([isOpen(), chips(), onSend.mock.calls, onValueChange.mock.calls]).toEqual([false, ['North', 'East'], [], []])
+    if (container === 'popover') expect(part('open')?.matches(':disabled')).toBe(true)
+    // The key from before typed nothing.
     rerender(sample(false))
     expect(state()).toEqual([true, false, null, ['north', 'east']])
     await user.keyboard(container === 'screen' ? '{Enter}' : '{ArrowDown}')
     await screen.findByRole('listbox')
+    expect(document.querySelector<HTMLInputElement>('input[data-part="input"]')?.value).toBe('')
     rerender(sample(true))
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
     await wait(20)
@@ -442,12 +714,33 @@ describe('MultiCombobox', () => {
     expect([input().disabled, input().getAttribute('aria-disabled'), onBlur.mock.calls.length]).toEqual([true, null, 1])
   })
 
+  it('multi-combobox/disabled-focus: the button that opens the list is disabled at once, also while the input keeps the focus', () => {
+    const { rerender } = render(<Regions />)
+    act(() => input().focus())
+    rerender(<Regions disabled />)
+    expect(document.activeElement).toBe(input())
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Show the options' }).disabled).toBe(true)
+  })
+
+  it('multi-combobox/disabled-focus: a key in a disabled full-screen field is not the query of the next search', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Regions container="screen" />)
+    act(() => input().focus())
+    rerender(<Regions container="screen" disabled />)
+    await user.keyboard('z')
+    rerender(<Regions container="screen" />)
+    await user.keyboard('{Enter}')
+    const search = within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('combobox')
+    expect([search.value, screen.getAllByRole('option').length]).toEqual(['', regions.length])
+  })
+
   it('multi-combobox/disabled and multi-combobox/error: no remove button and the cause; the error replaces the help text', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<Regions disabled defaultValue={['north']} disabledReason="Finish the open orders first" />)
     expect(input().disabled).toBe(true)
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull()
     await user.click(input())
+    await wait(50)
     expect(isOpen()).toBe(false)
     expect(part('help')?.textContent).toBe('Finish the open orders first')
     // A disabled field shows the cause, not the error.
