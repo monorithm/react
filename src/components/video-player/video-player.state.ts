@@ -106,6 +106,9 @@ export function useVideo(ref: RefObject<HTMLVideoElement | null>, options: Video
     setKnown(undefined)
   }
   useLayoutEffect(() => {
+    // The user pressed play before the app gave the address: the browser starts the video now, with no new event play.
+    const el = ref.current
+    if (el && !el.paused) return change({ playing: true, waiting: el.readyState < HAVE_FUTURE_DATA })
     // A new address stops the video, and the browser sends no event pause.
     if (running.current) onPause?.()
     running.current = false

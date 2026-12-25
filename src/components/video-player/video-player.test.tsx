@@ -9,6 +9,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { tokens } from '@monorithm/react/tokens/values'
 import { stopPlayback } from '../audio-player/audio-player.exclusive'
 import { VideoPlayer, type VideoPlayerProps } from './video-player'
@@ -53,6 +54,12 @@ beforeEach(() => {
     if (!playing.has(this)) return
     playing.delete(this)
     fireEvent.pause(this)
+  })
+  // A new address stops an element that had one, and the browser sends no event.
+  const { setAttribute } = Element.prototype
+  vi.spyOn(HTMLMediaElement.prototype, 'setAttribute').mockImplementation(function (this: HTMLMediaElement, name: string, value: string) {
+    if (name === 'src' && this.hasAttribute('src')) playing.delete(this)
+    setAttribute.call(this, name, value)
   })
   // A new load puts the element back to the start.
   load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function (this: HTMLMediaElement) {
@@ -115,7 +122,7 @@ const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
 describe('VideoPlayer', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
-      ['role', 'no-autoplay', 'one-item', 'controls', 'hide', 'press', 'keys', 'timeline', 'captions', 'full-screen', 'waiting', 'ended', 'failed', 'size', 'motion', 'moment'].map(
+      ['role', 'no-autoplay', 'one-item', 'controls', 'hide', 'press', 'keys', 'timeline', 'captions', 'full-screen', 'waiting', 'ended', 'failed', 'size', 'motion', 'moment', 'forced-colors'].map(
         (c) => `video-player/${c}`,
       ),
     )
@@ -133,6 +140,8 @@ describe('VideoPlayer', () => {
     await userEvent.click(button('Captions'))
     expect([button('Pause video'), button('Turn on sound')]).toHaveLength(2)
     expect(button('Captions').getAttribute('aria-pressed')).toBe('true')
+    // The video has no name, thus it is not a stop of the Tab key.
+    expect(videoOf().getAttribute('tabindex')).toBe('-1')
   })
 
   it('video-player/role: axe finds no violation, at the start and after a failure', async () => {
@@ -193,6 +202,12 @@ describe('VideoPlayer', () => {
     expect(shown()).toBe('shown')
     // The focus is in the look: the class reads the focus of a control in the player.
     expect(containerClass).toContain('data-[controls=hidden]:not-has-[:focus-visible]:[--player-opacity:0]')
+  })
+
+  it('video-player/hide: a press on the picture gives the focus to the player, not to the video', () => {
+    render(<Player />)
+    // fireEvent gives false when the default action is stopped. A focus on the video would keep the controls after a key.
+    expect([fireEvent.mouseDown(videoOf()), document.activeElement === player()]).toEqual([false, true])
   })
 
   it('video-player/hide: 3 seconds with no movement, or a pointer that leaves the player', () => {
@@ -337,6 +352,13 @@ describe('VideoPlayer', () => {
     Object.defineProperty(videoOf(), 'duration', { configurable: true, value: 80 })
     fireEvent.loadedMetadata(videoOf())
     expect([slider().disabled, time()]).toEqual([false, '0:00 / 1:20'])
+  })
+
+  it('video-player/controls: each control of the bar is a stop of the Tab key, also in Safari', () => {
+    render(<Player captions={CAPTIONS} />)
+    // Safari goes past a native control that does not have this value.
+    const stops = [...player().querySelectorAll('[data-part="bar"] :is(button, input)')].map((el) => el.getAttribute('tabindex'))
+    expect([stops.length > 3, new Set(stops)]).toEqual([true, new Set(['0'])])
   })
 
   it('video-player/controls: with no poster, a browser that stops at the length also loads the first picture', () => {
@@ -549,6 +571,18 @@ describe('VideoPlayer', () => {
     expect(moments).toEqual([])
   })
 
+  it('video-player/moment: no haptic, and no sound but the video', () => {
+    const feedback = watchFeedback()
+    render(<Player captions={CAPTIONS} />)
+    for (const name of ['Turn off sound', 'Captions', 'Play video']) fireEvent.click(button(name))
+    expect(feedback.calls).toEqual(['play'])
+  })
+
+  it('video-player/role: a translation that is missing keeps the English text', () => {
+    render(<Player messages={{ play: undefined, seekValue: undefined, mute: 'Couper le son' }} />)
+    expect([button('Play video') !== null, button('Couper le son') !== null, slider().getAttribute('aria-valuetext')]).toEqual([true, true, '0:00 of 0:45'])
+  })
+
   it('a new address starts in the state before the first play, and a removed player stops', () => {
     const { rerender, unmount } = render(
       <StrictMode>
@@ -576,6 +610,20 @@ describe('VideoPlayer', () => {
     fireEvent.click(button('Play video'))
     rerender(<Player src="last.webm" onPause={onPause} />)
     expect([onPause.mock.calls.length, button('Play video') !== null]).toEqual([1, true])
+  })
+
+  it('video-player/press: after a press before the address, the video starts when the address comes', () => {
+    const onPause = vi.fn()
+    const state = () => player().getAttribute('data-state')
+    const { rerender } = render(<Player src={undefined} onPause={onPause} />)
+    fireEvent.click(button('Play video'))
+    // The browser starts the video with no new event play.
+    rerender(<Player onPause={onPause} />)
+    expect([state(), button('Pause video') !== null, onPause.mock.calls.length]).toEqual(['waiting', true, 0])
+    fireEvent.playing(videoOf())
+    expect(state()).toBe('playing')
+    fireEvent.click(button('Pause video'))
+    expect([state(), onPause.mock.calls.length]).toEqual(['paused', 1])
   })
 
   it('the server gives the player with its controls and with no error', () => {

@@ -3,16 +3,17 @@
 // real CSS in the Chrome of the computer. Each test name starts with the id of a clause of ir/contracts/video-player.json.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { axeFindings, type Files, giveImage, type Live, live, type LiveOptions, longWord, ROOT } from './media.live'
+import { misfits } from './fits'
+import { axeFindings, type Files, giveImage, iconMotion, iconSize, live, type Live, type LiveOptions, longWord, ROOT, SHOW, textSize } from './media.live'
 
 const ENTRY = `import { createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
 import { captions, clip } from '${ROOT}/playground/media/video'
 import { VideoPlayer } from '${ROOT}/src/components/video-player'
+${SHOW}
 window.mount = async ({ seconds = 45, size = [480, 270], lines, src, ...props }) => {
   window.film = await clip({ seconds, width: size[0], height: size[1] })
   if (lines) props.captions = { src: captions(lines, seconds), language: 'en' }
-  createRoot(document.getElementById('app')).render(h(VideoPlayer, { src: src ?? window.film, title: 'The workshop', locale: 'en', ...props }))
+  show(h(VideoPlayer, { src: src ?? window.film, title: 'The workshop', locale: 'en', ...props }))
 }`
 
 const WIDE: LiveOptions = { viewport: { width: 1024, height: 768 } }
@@ -66,6 +67,7 @@ describe('Video player in Chrome', () => {
     // The complete picture, in a video with a different ratio.
     expect([await size(), await page.locator('video').evaluate((el) => getComputedStyle(el).objectFit)]).toEqual([[640, 360], 'contain'])
     expect([(await box('play')).width, (await box('timeline')).height, (await box('knob')).width, (await box('play-large')).width]).toEqual([36, 16, 12, 64])
+    expect(await Promise.all(['play', 'sound', 'play-large'].map((name) => iconSize(part(name))))).toEqual([[20, 20], [20, 20], [32, 32]])
     // The controls are 72 px high with no shade: the bar has 46 px of shade above them.
     expect((await box('bar')).height).toBe(110)
     await open(PHONE, { lines: ['One'] }, { 'data-density': 'touch' }, 390)
@@ -73,6 +75,15 @@ describe('Video player in Chrome', () => {
     // In a small player, the button at the center is above the timeline.
     const [large, line] = [await box('play-large'), await box('timeline')]
     expect(large.y + large.height).toBeLessThan(line.y)
+    // In a small player with a text size of 200 %, the time is on its own line above the controls, and the other parts are
+    // above it.
+    await open(PHONE, { lines: ['One'] }, { 'data-density': 'touch' }, 340)
+    await textSize(page, 200)
+    const [time, length, play, center, above] = [await box('time'), await box('length'), await box('play'), await box('play-large'), await box('timeline')]
+    expect([time.y + time.height <= play.y, length.y < time.y + time.height / 2, above.y + above.height <= time.y, center.y + center.height <= above.y]).toEqual([true, true, true, true])
+    expect(await misfits(page, '[data-part="bar"]')).toEqual([])
+    const [full, bar] = [await box('full'), await box('bar')]
+    expect(bar.x + bar.width - full.x - full.width).toBe(10)
   })
 
   it('video-player/hide: the controls and the pointer go away after 3 seconds, and come back with a movement', async () => {
@@ -93,6 +104,8 @@ describe('Video player in Chrome', () => {
     await expect.poll(opacity).toBe('1')
     await page.mouse.click(300, 100)
     await expect.poll(state).toBe('playing')
+    // The press gave the focus to the player, not to the video. Thus the controls go away also after a key.
+    await page.keyboard.press('ArrowRight')
     // The pointer leaves the player.
     await page.mouse.move(900, 700)
     await expect.poll(opacity).toBe('0')
@@ -172,10 +185,10 @@ describe('Video player in Chrome', () => {
     expect([panel.width, panel.x, line.y - panel.y - panel.height]).toEqual([320, 40, 8])
     await open(PHONE, { seconds: 8, lines: ['We cut the handles from one piece of it,\nthen we sew them to the two sides of it'], defaultCaptions: true }, { 'data-density': 'touch' }, 288)
     await loaded()
-    // The length does not fit, thus it does not show. The complete current time shows.
-    const [time, length] = [await box('time'), await box('length')]
-    expect(length.y).toBeGreaterThanOrEqual(time.y + time.height)
-    expect(await part('time').locator('bdi').first().evaluate((el, end) => el.getBoundingClientRect().right <= end, time.x + time.width)).toBe(true)
+    // The length does not fit next to the current time, thus it is on a second line. The bar keeps its height.
+    const [time, length, full, player] = [await box('time'), await box('length'), await box('full'), (await root().boundingBox()) as { y: number; height: number }]
+    expect([Math.round(length.y - time.y) > 10, length.y + length.height <= time.y + time.height + 0.5, length.x + length.width <= time.x + time.width + 0.5]).toEqual([true, true, true])
+    expect(Math.round(player.y + player.height - full.y - full.height)).toBe(8)
     const play = await box('play-large')
     await page.touchscreen.tap(play.x + 32, play.y + 32)
     await part('captions').waitFor()
@@ -278,5 +291,9 @@ describe('Video player in Chrome', () => {
     const [dark, fade] = [await colors(), await css('bar', 'transition-duration')]
     await open({ ...WIDE, reducedMotion: true }, { poster: '/poster.svg' }, { 'data-theme': 'light' }, 640, { '/poster.svg': giveImage('#fff') })
     expect([await colors(), fade, await css('bar', 'transition-property')]).toEqual([dark, '0.15s', 'none'])
+    // The icons only fade.
+    expect(await iconMotion(part('sound'))).toEqual([['opacity 100'], ['opacity 100']])
+    await open(WIDE)
+    expect(await iconMotion(part('sound'))).toEqual([['opacity 150', 'scale 150'], ['opacity 150', 'scale 150']])
   })
 })

@@ -1,6 +1,7 @@
 // The look of the Video player (contract: ir/contracts/video-player.json). The tokens and the geometry of the contract
 // (--mono-video-player-*, components.css) give each value. The states set local custom properties, and one class for each
 // property reads them. Thus two classes never set the same property.
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 
 /** A target of the minimum size of the density or more, at the center of the control. */
 const target = [
@@ -34,17 +35,27 @@ export const container = [
   'data-[controls=hidden]:not-has-[:focus-visible]:[--player-opacity:0] data-[controls=hidden]:not-has-[:focus-visible]:[--player-events:none]',
   // video-player/captions: with no controls, the captions go to the bottom edge.
   'data-[controls=hidden]:not-has-[:focus-visible]:[--player-below-captions:0px]',
+  // video-player/forced-colors: the theme of the system does not change a picture. Thus the parts on it keep their colors.
+  'forced-colors:forced-color-adjust-none',
+  EDGE,
 ].join(' ')
 
 /** The picture: complete, on the ground. */
 export const picture = 'absolute inset-0 block size-full object-contain'
+
+/**
+ * video-player/size: a small player with a larger text has the time on a line of its own above the controls, for example a
+ * player of 358 px with a text size of 200 %. The parts above the controls read the height of this line.
+ */
+const timeLine = '@max-[calc(9.5rem_+_60px)]:[--player-time-line:calc(var(--mono-line-height-caption)_+_var(--mono-video-player-control-gap))]'
 
 /** The center: only its parts take a press. */
 export const center = [
   'pointer-events-none absolute inset-0 grid place-items-center',
   // video-player/size: in a small player, the center is the center of the part above the controls.
   // A container query cannot read a custom property: a test compares the width with the geometry (compact.below-width).
-  '@max-[480px]:bottom-(--player-bar)',
+  '@max-[480px]:bottom-[calc(var(--player-bar)_+_var(--player-time-line,0px))]',
+  timeLine,
 ].join(' ')
 
 /** The dark circle at the center of a picture, for an icon or for the spinner. The parent gives its size. */
@@ -61,12 +72,14 @@ export const sizes = [
 /** The large play button. For a finger, it also shows pause while the controls show. */
 export const centerButton = [
   circle,
-  '[pointer-events:var(--player-events,auto)] cursor-pointer border-0 p-0 hover:bg-mono-media-shade [&>svg]:size-(--media-center-icon)',
+  '[pointer-events:var(--player-events,auto)] cursor-pointer border-0 p-0 hover:bg-mono-media-shade',
   // video-player/captions: in a small player, the caption is more important. The bar has the same control.
   '@max-[480px]:group-has-[[data-part=captions]]/player:hidden',
   fade,
   press,
 ].join(' ')
+
+export const centerIcon = 'size-(--media-center-icon)'
 
 /** The spinner: the circle shows only when the spinner shows, thus a short wait changes nothing. */
 export const centerSpinner = 'opacity-0 has-[[data-shown]]:opacity-100 [--mono-size-icon:var(--media-center-spinner)]'
@@ -74,18 +87,19 @@ export const centerSpinner = 'opacity-0 has-[[data-shown]]:opacity-100 [--mono-s
 /** video-player/ended */
 export const replay = [
   'pointer-events-auto relative inline-flex cursor-pointer items-center whitespace-nowrap rounded-mono-md border-0',
-  'h-(--mono-size-control-sm) gap-(--mono-video-player-replay-gap) px-(--mono-video-player-replay-padding)',
+  'min-h-(--mono-size-control-sm) gap-(--mono-video-player-replay-gap) px-(--mono-video-player-replay-padding)',
   'bg-mono-media-scrim hover:bg-mono-media-shade font-mono-strong text-mono-small text-mono-media-fg',
   '[&>svg]:size-(--mono-video-player-replay-icon)',
   press,
   target,
 ].join(' ')
 
-/** video-player/failed: the danger-soft fill on the ground, over the picture. */
+/** video-player/failed: the danger-soft fill on the ground, over the picture. With forced colors, it has the colors of the system. */
 export const failure = [
   'absolute inset-0 flex flex-col items-center justify-center text-center text-mono-caption wrap-anywhere',
   'gap-(--mono-video-player-center-gap) p-(--mono-video-player-failure-padding)',
   'bg-mono-media-ground bg-[image:linear-gradient(var(--mono-color-role-danger-soft),var(--mono-color-role-danger-soft))]',
+  'forced-colors:forced-color-adjust-auto',
 ].join(' ')
 
 /**
@@ -101,16 +115,22 @@ export const bar = [
 ].join(' ')
 
 /** The row of controls. */
-export const controls = 'flex items-center gap-(--mono-video-player-control-gap)'
+export const controls = 'flex flex-wrap items-center gap-(--mono-video-player-control-gap)'
+
+/** The last control at the start side. When the time is on its own line, the other controls stay at the end side. */
+export const startControls = 'me-auto'
 
 /** The control that a small player does not have room for. */
 export const wideOnly = '@max-[480px]:hidden'
 
 /**
- * The time: one line that can wrap. In a very small player, the length goes to the second line, which does not show. Thus
- * the player never shows a part of a time.
+ * The time: the length goes to a second line when the two do not fit on one line. In a small player with a larger text, the
+ * time is above the controls.
  */
-export const timeText = 'ms-(--mono-video-player-time-inset) h-[1lh] min-w-0 flex-1 overflow-hidden font-mono-code text-mono-caption tabular-nums'
+export const timeText = [
+  'ms-(--mono-video-player-time-inset) min-w-0 flex-[1_1_var(--player-time-width,0%)] font-mono-code text-mono-caption tabular-nums',
+  '@max-[calc(9.5rem_+_60px)]:[--player-time-width:100%] @max-[calc(9.5rem_+_60px)]:order-first',
+].join(' ')
 export const timeLength = 'whitespace-nowrap'
 
 /** The timeline: the target of a press or a drag. A vertical drag scrolls the page. */
@@ -141,7 +161,8 @@ export const timelineSlider = 'pointer-events-none absolute inset-0 m-0 size-ful
  */
 export const captionPlace = [
   'pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center [justify-content:safe_flex-end] pt-(--mono-video-player-captions-gap)',
-  'bottom-[calc(var(--player-below-captions,var(--player-bar))_+_var(--mono-video-player-captions-gap))]',
+  'bottom-[calc(var(--player-below-captions,calc(var(--player-bar)_+_var(--player-time-line,0px)))_+_var(--mono-video-player-captions-gap))]',
+  timeLine,
 ].join(' ')
 /** The text on its panel. In a small player, the lines of the file become one text, because each one would wrap. */
 export const captionPanel = [
