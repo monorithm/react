@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Dialog } from '@base-ui/react/dialog'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,8 @@ import { media } from '@monorithm/react/hooks/use-media-query'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { BottomSheet } from '../bottom-sheet/bottom-sheet'
+import { AvatarButton } from '../avatar/avatar.button'
+import { Chip } from '../chip/chip'
 import { Dialog as MonoDialog } from '../dialog/dialog'
 import { Tooltip } from '../tooltip/tooltip'
 import { Menu, type MenuProps } from './menu'
@@ -45,7 +47,7 @@ function actions(spy?: (label: string) => void): { groups: MenuGroup[]; destruct
 }
 
 /** The menu of a product. The props replace the props of the trigger and of the menu, not the items. */
-const Product = ({ spy, ...rest }: Partial<Omit<MenuProps, 'items' | 'groups'>> & { spy?: (label: string) => void }) => (
+const Product = ({ spy, ...rest }: Partial<Omit<MenuProps, 'items' | 'groups' | 'trigger'>> & { spy?: (label: string) => void }) => (
   <Menu label="Product actions" icon={<Dots />} {...actions(spy)} {...rest} />
 )
 
@@ -102,11 +104,12 @@ describe('Menu', () => {
       'menu/shortcut-look', 'menu/shortcut-desktop', 'menu/group', 'menu/separator', 'menu/destructive',
       'menu/destructive-sign', 'menu/confirm', 'menu/keyboard', 'menu/arrow-keys', 'menu/skip', 'menu/home-end',
       'menu/typeahead', 'menu/activate', 'menu/escape', 'menu/focus', 'menu/trigger-focus', 'menu/pointer', 'menu/hover',
-      'menu/disabled', 'menu/disabled-trigger', 'menu/action-sheet', 'menu/action-sheet-items', 'menu/action-sheet-look',
+      'menu/disabled', 'menu/forced-colors', 'menu/disabled-trigger', 'menu/action-sheet', 'menu/action-sheet-items', 'menu/action-sheet-look',
       'menu/action-sheet-rows', 'menu/action-sheet-role', 'menu/action-sheet-close', 'menu/action-sheet-motion',
       'menu/tablet', 'menu/direction', 'menu/direction-motion', 'menu/motion', 'menu/motion-reduced', 'menu/moment',
       'menu/moment-trigger', 'menu/no-direct-feedback', 'menu/surfaces', 'menu/tv', 'menu/tv-focus', 'menu/car',
       'menu/watch', 'menu/xr', 'menu/layer', 'menu/container-change', 'menu/trigger-tooltip',
+      'menu/trigger-element', 'menu/choice',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -492,7 +495,7 @@ describe('Menu', () => {
     const t = screen.getByRole('button', { name: 'Product actions', description: 'Open the shop first' })
     expect(t.getAttribute('aria-disabled')).toBe('true')
     expect(t.hasAttribute('disabled')).toBe(false)
-    expect(t.className).toContain('data-[disabled]:opacity-(--mono-opacity-disabled)')
+    expect(t.className).toContain('data-[disabled]:not-data-[loading]:opacity-(--mono-opacity-disabled)')
     const user = userEvent.setup()
     await user.tab()
     expect(document.activeElement).toBe(t)
@@ -624,9 +627,64 @@ describe('Menu', () => {
     await tick()
     expect(screen.queryByRole('dialog')).not.toBeNull()
     expect(sheet).toBeTruthy()
-    // The sheet has no drag: the draggable sheet is the Bottom sheet. The back gesture of the system is a rule for the
-    // native platforms.
     expect(clause('menu/action-sheet-close')?.classes).toEqual(['phone'])
+  })
+
+  it('menu/action-sheet-close and menu/moment: a drag down closes the sheet with no action; the moment close comes at the release', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
+    const onMoment = vi.fn<(e: MomentEvent) => void>()
+    const spy = vi.fn()
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <Product container="action-sheet" spy={spy} />
+      </MomentProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(trigger())
+    const edit = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Edit' })
+    const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 100, bubbles: true }
+    fireEvent.pointerDown(edit, { ...pointer, clientY: 500 })
+    for (const clientY of [520, 600, 700]) act(() => void window.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientY })))
+    act(() => void window.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientY: 700 })))
+    fireEvent.click(edit)
+    expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close'])
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close'])
+    expect(spy).not.toHaveBeenCalled()
+    // The next open and close have their moments.
+    await user.click(trigger())
+    await screen.findByRole('dialog')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close', 'open', 'close'])
+    height.mockRestore()
+  })
+
+  it('menu/action-sheet-close: Back (the CloseWatcher of the browser) closes the sheet with no action', async () => {
+    const watchers: { onclose: (() => void) | null }[] = []
+    vi.stubGlobal(
+      'CloseWatcher',
+      class {
+        onclose: (() => void) | null = null
+        constructor() {
+          watchers.push(this)
+        }
+        destroy() {
+          watchers.splice(watchers.indexOf(this), 1)
+        }
+      },
+    )
+    const spy = vi.fn()
+    render(<Product container="action-sheet" spy={spy} />)
+    expect(watchers).toHaveLength(0)
+    await userEvent.setup().click(trigger())
+    await screen.findByRole('dialog')
+    expect(watchers).toHaveLength(1)
+    act(() => watchers[0]?.onclose?.())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(watchers).toHaveLength(0)
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it('menu/action-sheet-motion, menu/motion, and menu/motion-reduced: the motion classes (measured in Chrome)', async () => {
@@ -845,6 +903,174 @@ describe('Menu', () => {
     view.rerender(<Product ref={ref} {...props} disabled />)
     await user.click(trigger())
     expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('menu/trigger-element: an avatar button opens the menu, and it keeps its look, its name, and its focus', async () => {
+    const onSelect = vi.fn()
+    const ref = createRef<HTMLButtonElement>()
+    render(<Menu ref={ref} label="Account" trigger={<AvatarButton id="account" name="Alex Kim" />} items={[{ label: 'Open the settings', onSelect }]} />)
+    const button = screen.getByRole('button', { name: 'Account' })
+    expect([button.dataset.mono, button.id, ref.current === button]).toEqual(['avatar', 'account', true])
+    expect([button.getAttribute('aria-haspopup'), button.getAttribute('aria-expanded')]).toEqual(['menu', 'false'])
+    const user = userEvent.setup()
+    await user.click(button)
+    expect((await screen.findByRole('menu', { name: 'Account' })).getAttribute('data-trigger')).toBe('account')
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    await user.click(screen.getByRole('menuitem', { name: 'Open the settings' }))
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(menu()).toBeNull())
+    expect(document.activeElement).toBe(button)
+    // The keyboard opens it too.
+    await press(user, '{ArrowDown}', 'Open the settings')
+    await press(user, '{Escape}', null)
+  })
+
+  it('menu/trigger-element: on a phone, the same control opens the action sheet, with the label as its name', async () => {
+    stubWidth(true)
+    render(<Menu label="Account of the shop" trigger={<AvatarButton name="Alex Kim" />} items={[{ label: 'Open the settings' }]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Account' }))
+    expect(screen.getByRole('dialog', { name: 'Account of the shop' })).toBeTruthy()
+  })
+
+  it('menu/disabled-trigger: a disabled control of the app does not open the menu', async () => {
+    const onOpenChange = vi.fn()
+    render(
+      <Menu
+        label="Account"
+        trigger={<AvatarButton name="Alex Kim" disabled disabledReason="Sign in first" />}
+        items={[{ label: 'Open the settings' }]}
+        onOpenChange={onOpenChange}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Account' }))
+    await user.keyboard('{Enter}{ArrowDown}')
+    await tick()
+    expect(menu()).toBeNull()
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('button').getAttribute('aria-describedby')).toBeTruthy()
+  })
+
+  /** A chip that shows the category that applies. Its menu selects it. */
+  function Category({ onChange, ...rest }: { onChange?: (value: string) => void } & Partial<Pick<MenuProps, 'container' | 'onOpenChange'>>) {
+    const [value, setValue] = useState<string | null>(null)
+    const items = [
+      { value: 'bags', label: 'Bags' },
+      { value: 'shoes', label: 'Shoes' },
+      { value: 'hats', label: 'Hats', disabled: true, disabledReason: 'No hats in stock' },
+    ]
+    return (
+      <Menu
+        label="Category"
+        trigger={
+          <Chip variant="menu" value={items.find((item) => item.value === value)?.label}>
+            Category
+          </Chip>
+        }
+        groups={[
+          {
+            label: 'Show one category',
+            value,
+            onValueChange: (next) => {
+              setValue(next)
+              onChange?.(next)
+            },
+            items,
+          },
+          { items: [{ label: 'Open all categories' }] },
+        ]}
+        {...rest}
+      />
+    )
+  }
+
+  it('menu/choice: a chip opens the values of a filter; the value that applies has a check, and a press closes the menu', async () => {
+    const calls: string[] = []
+    render(
+      <MomentProvider onMoment={({ moment, source }) => void calls.push(`${source} ${moment}`)}>
+        <Category onChange={(value) => void calls.push(value)} onOpenChange={(open) => void calls.push(String(open))} />
+      </MomentProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Category' }))
+    await screen.findByRole('menu')
+    const values = () => screen.getAllByRole('menuitemradio').map((e) => [e.querySelector('[data-part="label"]')?.textContent, e.getAttribute('aria-checked'), e.querySelector('[data-part="check"]') !== null])
+    expect(values()).toEqual([['Bags', 'false', false], ['Shoes', 'false', false], ['Hats', 'false', false]])
+    expect(screen.getByRole('group', { name: 'Show one category' })).toBeTruthy()
+    expect(await violations(document.body)).toEqual([])
+    await user.click(screen.getByRole('menuitemradio', { name: 'Shoes' }))
+    await waitFor(() => expect(menu()).toBeNull())
+    expect(calls).toEqual(['menu open', 'true', 'menu select', 'shoes', 'menu close', 'false'])
+    // The chip shows the value. The menu shows the check, also at the next open.
+    const chip = screen.getByRole('button', { name: 'Category: Shoes' })
+    expect(document.activeElement).toBe(chip)
+    await user.click(chip)
+    await screen.findByRole('menu')
+    expect(values()).toEqual([['Bags', 'false', false], ['Shoes', 'true', true], ['Hats', 'false', false]])
+    // The value that applies already: the menu closes, and the app gets no new value.
+    calls.length = 0
+    await user.click(screen.getByRole('menuitemradio', { name: 'Shoes' }))
+    await waitFor(() => expect(menu()).toBeNull())
+    expect(calls).toEqual(['menu select', 'menu close', 'false'])
+  })
+
+  it('menu/choice: the arrow keys and the typeahead go to a value and do not select it; a disabled value is not selected', async () => {
+    const onChange = vi.fn()
+    render(<Category onChange={onChange} />)
+    const user = userEvent.setup()
+    act(() => screen.getByRole('button').focus())
+    await user.keyboard('{Enter}')
+    await screen.findByRole('menu')
+    const active = () => document.activeElement?.querySelector('[data-part="label"]')?.textContent
+    await waitFor(() => expect(active()).toBe('Bags'))
+    await user.keyboard('h')
+    await waitFor(() => expect(active()).toBe('Hats'))
+    await user.keyboard('{Enter}')
+    await tick()
+    expect(onChange).not.toHaveBeenCalled()
+    await user.keyboard('{ArrowUp}')
+    await waitFor(() => expect(active()).toBe('Shoes'))
+    expect(onChange).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(menu()).toBeNull())
+    expect(onChange.mock.calls).toEqual([['shoes']])
+  })
+
+  it('menu/choice: an action with its own field `value` in the data of the app stays an action', async () => {
+    const onSelect = vi.fn()
+    const action = { label: 'Export', value: 'export', checked: true, onSelect }
+    const view = render(<Menu label="More" items={[action]} destructive={{ ...action, label: 'Delete' }} container="menu" />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    await screen.findByRole('menu')
+    expect(screen.getAllByRole('menuitem').map((e) => e.querySelector('[data-part="check"]'))).toEqual([null, null])
+    await user.click(screen.getByRole('menuitem', { name: 'Export' }))
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(menu()).toBeNull())
+    view.rerender(<Menu label="More" items={[action]} container="action-sheet" />)
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Export' }).getAttribute('aria-pressed')).toBeNull()
+  })
+
+  it('menu/choice: the action sheet has the same values; the pressed state tells the value that applies', async () => {
+    const onChange = vi.fn()
+    render(<Category container="action-sheet" onChange={onChange} />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Category' }))
+    const sheet = () => screen.findByRole('dialog', { name: 'Category' })
+    await user.click(within(await sheet()).getByRole('button', { name: 'Bags' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onChange.mock.calls).toEqual([['bags']])
+    await user.click(screen.getByRole('button', { name: 'Category: Bags' }))
+    const group = within(within(await sheet()).getByRole('group', { name: 'Show one category' }))
+    expect(group.getAllByRole('button').map((e) => [e.getAttribute('aria-pressed'), e.querySelector('[data-part="check"]') !== null])).toEqual([
+      ['true', true],
+      ['false', false],
+      ['false', false],
+    ])
+    // An action is not a value: it has no pressed state.
+    expect(screen.getByRole('button', { name: 'Open all categories' }).getAttribute('aria-pressed')).toBeNull()
+    expect(await violations(document.body)).toEqual([])
   })
 
   it('menu/no-direct-feedback: the menu starts no haptic and no sound', async () => {

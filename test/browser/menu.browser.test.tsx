@@ -42,7 +42,10 @@ const product = {
   destructive: { label: 'Delete product', icon: <Icon d="M4 4l8 8" /> },
 }
 const long = 'Move the product to a different shop, keep all of its orders, its reviews, and its photos, and then send a message to each buyer of the product with the address of the new shop and the new delivery times, and remove the product from the lists, the offers, and the messages of this shop'
+const category = { label: 'Category', groups: [{ value: 'shoes', onValueChange() {}, items: [{ value: 'bags', label: 'Bags' }, { value: 'shoes', label: 'Shoes' }] }] }
 const menus = {
+  choice: <Menu {...category} />,
+  'choice-rtl': <Menu {...category} />,
   pointer: <Menu {...product} />,
   touch: <Menu {...product} />,
   light: <Menu {...product} />,
@@ -102,6 +105,8 @@ beforeAll(async () => {
     menuCell('rtl', 'data-density="pointer" dir="rtl"'),
     menuCell('text', 'data-density="pointer"', 'Order actions'),
     menuCell('long', 'data-density="pointer"', 'Long actions'),
+    menuCell('choice', 'data-density="pointer"', 'Category'),
+    menuCell('choice-rtl', 'data-density="touch" dir="rtl"', 'Category'),
     menuCell('disabled', 'data-density="pointer"', 'Shop actions'),
     menuCell('sheet', 'data-density="pointer"', 'Sheet actions'),
     menuCell('auto', 'data-density="pointer"', 'Auto actions'),
@@ -120,7 +125,7 @@ beforeAll(async () => {
   await page.addScriptTag({ content: await bundle() })
   expect(errors).toEqual([])
   await page.waitForSelector('body[data-ready]', { state: 'attached' })
-  expect(await page.locator('[data-mono="menu"] [data-part="trigger"]').count()).toBe(13)
+  expect(await page.locator('[data-mono="menu"] [data-part="trigger"]').count()).toBe(15)
 }, 60_000)
 
 afterAll(async () => {
@@ -336,6 +341,27 @@ describe('Menu in Chrome', () => {
     expect((await box(page, label)).y).toBeLessThan((await box(page, item('Edit'))).y)
   })
 
+  it('menu/choice: the check of the value that applies is at the end side, in the accent color; its label has the strong weight', async () => {
+    const value = (label: string) => `[role="menuitemradio"]:has(> [data-part="label"]:text-is("${label}"))`
+    for (const [id, size, end] of [
+      ['choice', 16, 'right'],
+      ['choice-rtl', 20, 'left'],
+    ] as const) {
+      await openMenu(id)
+      const row = await box(page, value('Shoes'))
+      const check = await box(page, `${value('Shoes')} [data-part="check"]`)
+      expect([check.width, check.height]).toEqual([size, size])
+      expect(end === 'right' ? row.x + row.width - check.x - check.width : check.x - row.x).toBe(8)
+      expect(await style(page, `${value('Shoes')} [data-part="check"]`, 'color')).toBe('rgb(92, 163, 255)')
+      expect(await style(page, `${value('Shoes')} [data-part="label"]`, 'font-weight')).not.toBe(await style(page, `${value('Bags')} [data-part="label"]`, 'font-weight'))
+      expect(await page.locator(`${value('Bags')} [data-part="check"]`).count()).toBe(0)
+      // The two items have the same height: the check does not make its item higher.
+      expect(row.height).toBe((await box(page, value('Bags'))).height)
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => !document.querySelector('[role="menu"]'))
+    }
+  })
+
   it('menu/separator: 1 px in the subtle line color, 4 px above and below, across the full width of the menu', async () => {
     await openMenu('pointer')
     const sep = `${MENU} [role="separator"]`
@@ -408,7 +434,8 @@ describe('Menu in Chrome', () => {
     await page.mouse.move(1200, 700)
     await page.waitForTimeout(250)
     expect(before).toBe('rgba(0, 0, 0, 0)')
-    expect(await style(page, trigger('pointer'), 'background-color')).toBe(DARK.hover)
+    // The hover look of a ghost button is the selected fill.
+    expect(await style(page, trigger('pointer'), 'background-color')).toBe(DARK.selected)
     await page.keyboard.press('Escape')
     await page.locator(MENU).waitFor({ state: 'detached' })
     await openMenu('text')
@@ -508,6 +535,28 @@ describe('Menu in Chrome', () => {
     expect([sc.x, sc.y, sc.width, sc.height]).toEqual([0, 0, 1280, 720])
     await page.mouse.click(640, 100)
     await page.locator(SHEET).waitFor({ state: 'detached' })
+  })
+
+  it('menu/action-sheet-close: a drag down on an item closes the sheet with no action; the scrim follows the sheet', async () => {
+    await openMenu('sheet', SHEET)
+    const rest = await box(page, SHEET)
+    const edit = await box(page, sheetItem('Edit'))
+    const [x, y] = [edit.x + 40, edit.y + edit.height / 2]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    // A move of less than 8 px is a tap.
+    await page.mouse.move(x, y + 6)
+    expect((await box(page, SHEET)).y).toBe(rest.y)
+    await page.mouse.move(x, y + 8 + rest.height / 4)
+    expect((await box(page, SHEET)).y).toBeCloseTo(rest.y + rest.height / 4, 0)
+    expect(Number(await style(page, '[data-part="scrim"]', 'opacity'))).toBeCloseTo(0.75, 1)
+    // Back to its place: a drag up does not move the sheet above it.
+    await page.mouse.move(x, y - 60)
+    expect((await box(page, SHEET)).y).toBe(rest.y)
+    await page.mouse.move(x, y + 8 + rest.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await page.locator(SHEET).waitFor({ state: 'detached' })
+    expect(await page.locator(trigger('sheet')).evaluate((el) => el === document.activeElement)).toBe(true)
   })
 
   it('menu/action-sheet-motion: up in 320 ms with ease-out from the bottom edge, down in 200 ms with ease-in', async () => {

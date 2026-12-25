@@ -4,7 +4,7 @@
 // position. The tokens and the geometry of the contract give the look (menu.variants.ts, components.css).
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Menu as Base } from '@base-ui/react/menu'
-import { Fragment, type MouseEvent, type ReactNode, type Ref, type RefObject, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, type MouseEvent, type ReactElement, type ReactNode, type Ref, type RefObject, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -13,7 +13,7 @@ import type { Moment } from '@monorithm/react/lib/moments'
 import type { ButtonNativeProps } from '../button/button'
 import type { Size } from '../button/button.variants'
 import { axesOf, NO_AXES } from './menu.axes'
-import { type MenuGroup, type MenuItem, MenuItemContent, MenuItemReason } from './menu.item'
+import { actionOf, entriesOf, isChoice, type MenuChoiceGroup, type MenuEntry, type MenuGroup, type MenuItem, MenuItemContent, MenuItemReason } from './menu.item'
 import { MenuSheet } from './menu.sheet'
 import { menuTriggerProps } from './menu.trigger'
 import { menuBackdrop, menuGroup, menuGroupLabel, menuItem, menuPopup, menuPositioner, menuRoot, menuSeparator, type MenuTriggerVariant } from './menu.variants'
@@ -29,15 +29,6 @@ interface CommonProps extends ButtonNativeProps {
   /** The name of the trigger: "Product actions" (menu/name). The menu and the action sheet have this name too. */
   label: string
   /**
-   * The icon of the trigger, for example three dots. With an icon, the trigger is an icon button and the label is its
-   * text name for assistive technology. With no icon, the trigger is a button that shows the label (menu/trigger).
-   */
-  icon?: ReactNode
-  /** The variant of the trigger. The default is ghost for an icon button and secondary for a button. */
-  variant?: MenuTriggerVariant
-  /** The size of the trigger. */
-  size?: Size
-  /**
    * The item that removes data, in the danger text color: "Delete product". It is the last item, after a separator
    * (menu/destructive, menu/destructive-sign).
    */
@@ -47,10 +38,6 @@ interface CommonProps extends ButtonNativeProps {
    * trigger on a larger screen (menu/action-sheet, menu/tablet).
    */
   container?: MenuContainer
-  /** A disabled trigger stays in the focus order, and its menu does not open (menu/disabled-trigger). */
-  disabled?: boolean
-  /** The cause of the disabled state, for assistive technology: "Publish the product first" (menu/disabled-trigger). */
-  disabledReason?: string
   /** The menu is open at the first render. */
   defaultOpen?: boolean
   /** Called when the menu opens or closes. The moments open and close come first (menu/moment). */
@@ -68,12 +55,52 @@ interface CommonProps extends ButtonNativeProps {
   ref?: Ref<HTMLButtonElement>
 }
 
-/** The items: one group with no name, or groups. A separator divides two groups (menu/group, menu/separator). */
-export type MenuProps = CommonProps &
-  ({ items: readonly MenuItem[]; groups?: undefined } | { groups: readonly MenuGroup[]; items?: undefined })
+/** The button of the menu (menu/trigger). */
+interface ButtonTriggerProps {
+  trigger?: undefined
+  /**
+   * The icon of the trigger, for example three dots. With an icon, the trigger is an icon button and the label is its
+   * text name for assistive technology. With no icon, the trigger is a button that shows the label (menu/trigger).
+   */
+  icon?: ReactNode
+  /** The variant of the trigger. The default is ghost for an icon button and secondary for a button. */
+  variant?: MenuTriggerVariant
+  /** The size of the trigger. */
+  size?: Size
+  /** A disabled trigger stays in the focus order, and its menu does not open (menu/disabled-trigger). */
+  disabled?: boolean
+  /** The cause of the disabled state, for assistive technology: "Publish the product first" (menu/disabled-trigger). */
+  disabledReason?: string
+}
+
+/** A different control that opens the menu (menu/trigger-element). */
+interface ElementTriggerProps {
+  /**
+   * The control that opens the menu, for example `<AvatarButton name="Alex Kim" />` or a `Chip` with the variant menu. It
+   * keeps its own look, its own name, and its own disabled state. The label is then the name of the action sheet.
+   */
+  trigger: ReactElement
+  icon?: undefined
+  variant?: undefined
+  size?: undefined
+  disabled?: undefined
+  disabledReason?: undefined
+}
+
+/** One group with no name, or groups. A separator divides two groups (menu/group, menu/separator). */
+type ItemsProps =
+  | { items: readonly MenuItem[]; groups?: undefined }
+  | {
+      /** Groups of actions, and groups that select one value (menu/choice). */
+      groups: readonly (MenuGroup | MenuChoiceGroup)[]
+      items?: undefined
+    }
+
+export type MenuProps = CommonProps & (ButtonTriggerProps | ElementTriggerProps) & ItemsProps
 
 export function Menu({
   label,
+  trigger: element,
   icon,
   variant,
   size = 'md',
@@ -81,7 +108,7 @@ export function Menu({
   groups = [{ items: items ?? [] }],
   destructive,
   container: ownContainer,
-  disabled,
+  disabled: ownDisabled,
   disabledReason,
   defaultOpen,
   onOpenChange,
@@ -94,9 +121,12 @@ export function Menu({
 }: MenuProps) {
   const emit = useMoment('menu')
   const autoId = useId()
-  const triggerId = id ?? autoId
+  // menu/trigger-element: the element of the app has its own id and its own disabled state.
+  const given = element?.props as { id?: string; disabled?: boolean } | undefined
+  const disabled = ownDisabled ?? given?.disabled
+  const triggerId = id ?? given?.id ?? autoId
   const reasonId = useId()
-  const reason = disabled && disabledReason ? reasonId : undefined
+  const reason = ownDisabled && disabledReason ? reasonId : undefined
   // menu/action-sheet: a width of less than 768 px. A tablet is wider: its menu opens at the trigger (menu/tablet).
   const phone = useMediaQuery(media.belowTablet)
   const container = ownContainer ?? (phone ? 'action-sheet' : 'menu')
@@ -106,6 +136,15 @@ export function Menu({
 
   const [open, setOpenState] = useState(defaultOpen === true && !disabled)
   const isOpen = useRef(open)
+  // menu/moment: the last moment. The release of a drag gives close before the sheet closes.
+  const told = useRef(open)
+  const tell = useCallback(
+    (next: boolean) => {
+      if (told.current !== next) emit(next ? 'open' : 'close')
+      told.current = next
+    },
+    [emit],
+  )
   const setOpen = useCallback(
     (next: boolean) => {
       // menu/disabled-trigger: the menu of a disabled trigger does not open. menu/moment-trigger: thus no moment.
@@ -114,20 +153,24 @@ export function Menu({
       isOpen.current = next
       // menu/moment and menu/moment-trigger: open when the menu opens, close when it closes. A press on the trigger
       // emits no moment press.
-      emit(next ? 'open' : 'close')
+      tell(next)
       setOpenState(next)
       onOpenChange?.(next)
     },
-    [disabled, emit, onOpenChange],
+    [disabled, tell, onOpenChange],
   )
+  const setClosing = (closing: boolean) => {
+    if (closing) tell(false)
+    else told.current = true
+  }
 
-  const trigger = menuTriggerProps({ native, ref: setTrigger, id: triggerId, label, icon, variant, size, disabled, reasonId: reason, describedBy, className })
+  const trigger = menuTriggerProps({ element, native, ref: setTrigger, id: triggerId, label, icon, variant, size, disabled, reasonId: reason, describedBy, className })
   const shared = { trigger, triggerRef, groups, destructive, open, setOpen, emit }
 
   return (
     <span data-mono="menu" data-container={container} className={menuRoot}>
       {/* menu/surfaces: the two containers show the same items, in the same order, with the same actions. */}
-      {container === 'action-sheet' ? <MenuSheet {...shared} label={label} closeLabel={closeLabel} /> : <MenuPopover {...shared} />}
+      {container === 'action-sheet' ? <MenuSheet {...shared} label={label} closeLabel={closeLabel} setClosing={setClosing} /> : <MenuPopover {...shared} />}
       {reason ? (
         <span id={reasonId} hidden>
           {disabledReason}
@@ -140,7 +183,7 @@ export function Menu({
 interface PopoverProps {
   trigger: ReturnType<typeof menuTriggerProps>
   triggerRef: RefObject<HTMLButtonElement | null>
-  groups: readonly MenuGroup[]
+  groups: readonly (MenuGroup | MenuChoiceGroup)[]
   destructive?: MenuItem
   open: boolean
   setOpen: (open: boolean) => void
@@ -187,7 +230,7 @@ function MenuPopover({ trigger, triggerRef, groups, destructive, open, setOpen, 
               {destructive ? (
                 <>
                   <Base.Separator data-part="separator" className={menuSeparator} />
-                  <PopoverItem item={destructive} destructive emit={emit} />
+                  <PopoverItem item={actionOf(destructive)} destructive emit={emit} />
                 </>
               ) : null}
             </Base.Popup>
@@ -198,43 +241,63 @@ function MenuPopover({ trigger, triggerRef, groups, destructive, open, setOpen, 
   )
 }
 
-function PopoverGroup({ group, emit }: { group: MenuGroup; emit: (moment: Moment) => void }) {
-  const items = group.items.map((item, i) => <PopoverItem key={i} item={item} destructive={false} emit={emit} />)
-  if (!group.label) return <>{items}</>
+function PopoverGroup({ group, emit }: { group: MenuGroup | MenuChoiceGroup; emit: (moment: Moment) => void }) {
+  const content = (
+    <>
+      {group.label ? (
+        <Base.GroupLabel data-part="group-label" className={menuGroupLabel}>
+          {group.label}
+        </Base.GroupLabel>
+      ) : null}
+      {entriesOf(group).map((item, i) => (
+        <PopoverItem key={i} item={item} destructive={false} emit={emit} />
+      ))}
+    </>
+  )
+  // menu/choice: the items are radio items of the menu.
+  if (isChoice(group)) {
+    return (
+      <Base.RadioGroup value={group.value} data-part="group" className={menuGroup}>
+        {content}
+      </Base.RadioGroup>
+    )
+  }
   // menu/item-name: the accessibility tree shows the group with its label as its name.
-  return (
+  return group.label ? (
     <Base.Group data-part="group" className={menuGroup}>
-      <Base.GroupLabel data-part="group-label" className={menuGroupLabel}>
-        {group.label}
-      </Base.GroupLabel>
-      {items}
+      {content}
     </Base.Group>
+  ) : (
+    content
   )
 }
 
-function PopoverItem({ item, destructive, emit }: { item: MenuItem; destructive: boolean; emit: (moment: Moment) => void }) {
+function PopoverItem({ item, destructive, emit }: { item: MenuEntry; destructive: boolean; emit: (moment: Moment) => void }) {
   const labelId = useId()
   const reasonId = useId()
-  return (
-    <Base.Item
-      label={item.label}
-      // menu/disabled: Base UI stops the action. The arrow keys can move the focus to the item.
-      disabled={item.disabled}
-      // menu/role and menu/item-name: the label is the name, and the item tells its shortcut.
-      aria-labelledby={labelId}
-      aria-keyshortcuts={item.shortcut}
-      aria-describedby={item.disabled && item.disabledReason ? reasonId : undefined}
-      data-part={destructive ? 'destructive-item' : 'item'}
-      onClick={() => {
-        if (item.disabled) return
-        // menu/moment: select comes at the choice of the item. Then Base UI closes the menu: close comes after select.
-        emit('select')
-        item.onSelect?.()
-      }}
-      className={menuItem(destructive)}
-    >
-      <MenuItemContent item={item} labelId={labelId} destructive={destructive} shortcut />
-      <MenuItemReason item={item} id={reasonId} />
-    </Base.Item>
-  )
+  const props = {
+    label: item.label,
+    // menu/disabled: Base UI stops the action. The arrow keys can move the focus to the item.
+    disabled: item.disabled,
+    // menu/role and menu/item-name: the label is the name, and the item tells its shortcut.
+    'aria-labelledby': labelId,
+    'aria-keyshortcuts': item.shortcut,
+    'aria-describedby': item.disabled && item.disabledReason ? reasonId : undefined,
+    'data-part': destructive ? 'destructive-item' : 'item',
+    onClick: () => {
+      if (item.disabled) return
+      // menu/moment: select comes at the choice of the item. Then Base UI closes the menu: close comes after select.
+      emit('select')
+      item.onSelect?.()
+    },
+    className: menuItem(destructive),
+    children: (
+      <>
+        <MenuItemContent item={item} labelId={labelId} destructive={destructive} shortcut />
+        <MenuItemReason item={item} id={reasonId} />
+      </>
+    ),
+  }
+  // menu/choice: the menu closes after the selection, as after an action.
+  return item.value === undefined ? <Base.Item {...props} /> : <Base.RadioItem {...props} value={item.value} closeOnClick />
 }
