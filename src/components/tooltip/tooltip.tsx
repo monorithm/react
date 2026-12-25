@@ -1,20 +1,27 @@
-// The Tooltip of the language (contract: tooltip). Base UI gives the behavior: the hover, the focus, Escape, and the
-// position. The tokens and the geometry of the contract give the look (tooltip.variants.ts, components.css).
-import { Tooltip as Base } from '@base-ui/react/tooltip'
-import { cloneElement, type HTMLAttributes, type ReactElement, type ReactNode, type Ref, type RefCallback, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { useMediaQuery } from '@monorithm/react/hooks/use-media-query'
-import { offsetOf, useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
-import { cx, describedBy } from '@monorithm/react/lib/cx'
+// The Tooltip of the language (contract: tooltip). The tip has its own code (tooltip.tip.tsx), and the tokens and the geometry
+// of the contract give its look (tooltip.variants.ts, components.css). A button that has only an icon shows its name with no
+// Tooltip around it (icon-button/tooltip).
+import { mergeProps } from '@base-ui/react/merge-props'
+import { cloneElement, type FocusEvent, type HTMLAttributes, type ReactElement, type ReactNode, type Ref, type RefCallback, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { describedBy } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
-import { tokens } from '@monorithm/react/tokens/values'
-import { tooltipKeys, tooltipPositioner, tooltipTip } from './tooltip.variants'
+import type { TooltipSide } from './tooltip.place'
+import { portalOf, TipText, useTip } from './tooltip.tip'
+import { showFirst } from './tooltip.trigger'
 
-/** The hover time before the tip shows, in milliseconds (tooltip/delay). */
-const DELAY = tokens['duration.tooltip-delay'].value.value
-/** The devices with hover (tooltip/hover-only). */
-const HOVER = '(hover: hover)'
+export type { TooltipSide }
 
-export type TooltipSide = 'top' | 'bottom'
+/** The attributes of the trigger that the tooltip reads. */
+interface TriggerProps {
+  'aria-describedby'?: string
+  'aria-label'?: string
+  /** The name of an IconButton. */
+  label?: ReactNode
+  disabled?: boolean
+  disabledReason?: ReactNode
+  ref?: Ref<HTMLElement>
+}
 
 /**
  * The other attributes go to the trigger. Thus a tooltip can be the trigger of a menu, a popover, or a dialog: they add
@@ -29,7 +36,7 @@ export interface TooltipProps extends Omit<HTMLAttributes<HTMLElement>, 'childre
    * The trigger: one element that accepts the attributes and the ref of a control, for example a Button or an
    * IconButton. It has its own name (tooltip/name).
    */
-  children: ReactElement<{ 'aria-describedby'?: string; disabled?: boolean; disabledReason?: ReactNode }>
+  children: ReactElement
   /** The side of the trigger. If there is no space, the tip goes to the other side (tooltip/position). */
   side?: TooltipSide
   /** The tip shows at the first render. */
@@ -39,92 +46,69 @@ export interface TooltipProps extends Omit<HTMLAttributes<HTMLElement>, 'childre
 }
 
 export function Tooltip({ label, keys, children, side = 'top', defaultOpen = false, onOpenChange, ref, 'aria-describedby': description, ...rest }: TooltipProps) {
-  // A device with no hover shows no tip. An environment with no media queries, and the server, give true.
-  const hover = useMediaQuery(HOVER, true)
   const id = useId()
-  const trigger = useRef<HTMLElement>(null)
-  const [wanted, setWanted] = useState(defaultOpen)
-  const open = wanted && hover
-  const axes = useOverlayAxes(open, () => trigger.current)
-  // tooltip/role: a disabled button already has its reason as its description. Assistive technology reads it one time, and the
-  // key of the tip stays a part of the description (tooltip/keys).
-  const child = children.props
-  const told = child.disabled === true && child.disabledReason === label
-  const keysId = `${id}-keys`
-  const text = told ? keys && keysId : id
-  const setTrigger = useCallback<RefCallback<HTMLElement>>(
-    (element) => {
-      if (!element) return
-      trigger.current = element
-      const takeBack = giveRef(ref, element)
+  const { open, cause, send, trigger, node } = useTip({ label, keys, side, id })
+  // tooltip/role: a screen reader reads the description when the focus comes. The tip shows later, or it does not show.
+  const [focused, setFocused] = useState<HTMLElement | null>(null)
+  const focus = {
+    onFocus: (event: FocusEvent<HTMLElement>) => setFocused(event.currentTarget),
+    onBlur: () => setFocused(null),
+  }
+  const child = children.props as TriggerProps
+
+  const element = useRef<HTMLElement>(null)
+  const childRef = child.ref
+  const setElement = useCallback<RefCallback<HTMLElement>>(
+    (next) => {
+      if (!next) return
+      element.current = next
+      const takeBack = [ref, childRef].map((each) => giveRef(each, next))
       return () => {
-        trigger.current = null
-        takeBack()
+        element.current = null
+        for (const take of takeBack) take()
       }
     },
-    [ref],
+    [ref, childRef],
   )
-  // tooltip/escape: Escape hides only the tip. The focus can be in a field of a dialog while the pointer is on the trigger: the
-  // tip takes the key before the dialog gets it. With an input method, Escape stops the composition of the text. Base UI closes
-  // the tip, thus the tip does not come again while the pointer stays on the trigger.
-  const actions = useRef<Base.Root.Actions>(null)
-  const hide = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.isComposing) return
-    event.preventDefault()
-    event.stopPropagation()
-    actions.current?.close()
+
+  const start = useEffectEvent(() => {
+    if (defaultOpen && element.current) showFirst(element.current, send)
   })
+  useLayoutEffect(() => start(), [])
+
+  const tell = useEffectEvent((next: boolean) => {
+    // The app knows that the tip shows at the first render.
+    if (!next || cause !== 'app') onOpenChange?.(next)
+  })
+  const told = useRef(false)
   useEffect(() => {
-    if (!open) return
-    const page = trigger.current?.ownerDocument ?? document
-    const end = new AbortController()
-    page.addEventListener('keydown', (event) => hide(event), { capture: true, signal: end.signal })
-    return () => end.abort()
+    if (told.current === open) return
+    told.current = open
+    tell(open)
   }, [open])
+
+  // tooltip/role: the tip is the description of the trigger, together with its own description. If the text is already the name
+  // of the trigger or the reason of its disabled state, assistive technology reads it one time. The key stays a part of the
+  // description (tooltip/keys).
+  const known = [child['aria-label'], child.label, child.disabled && child.disabledReason].includes(label)
+  const text = known ? keys && `${id}-keys` : id
+  const hidden = focused && text && !node
   return (
-    <Base.Root
-      open={open}
-      disabled={!hover}
-      actionsRef={actions}
-      onOpenChange={(next) => {
-        setWanted(next)
-        onOpenChange?.(next)
-      }}
-    >
-      <Base.Trigger
-        {...rest}
-        ref={setTrigger}
-        delay={DELAY}
-        // tooltip/role: the text of the tip is the description of the trigger, together with its own description.
-        render={cloneElement(children, { 'aria-describedby': describedBy(description, child['aria-describedby'], open && text) })}
-      />
-      <Base.Portal>
-        <Base.Positioner
-          data-mono="tooltip"
-          data-theme={axes.theme}
-          data-density={axes.density}
-          data-motion={axes.motion}
-          lang={axes.lang}
-          dir={axes.dir}
-          side={side}
-          align="center"
-          sideOffset={() => offsetOf(document.getElementById(id)?.closest('[data-mono="tooltip"]') ?? null, '--mono-tooltip-tip-offset')}
-          collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
-          className={cx(tooltipPositioner, axes.layer)}
-        >
-          <Base.Popup id={id} role="tooltip" data-part="tip" className={tooltipTip}>
-            <span data-part="label">{label}</span>
-            {keys ? (
-              <>
-                {/* The space divides the label and the key for assistive technology. */}{' '}
-                <span id={keysId} data-part="keys" className={tooltipKeys}>
-                  {keys}
-                </span>
-              </>
-            ) : null}
-          </Base.Popup>
-        </Base.Positioner>
-      </Base.Portal>
-    </Base.Root>
+    <>
+      {cloneElement(children as ReactElement<TriggerProps>, {
+        ...mergeProps<'button'>(trigger, focus as object, rest as object, child as object),
+        ref: setElement,
+        'aria-describedby': describedBy(description, child['aria-describedby'], (open || focused) && text),
+      })}
+      {node}
+      {hidden
+        ? createPortal(
+            <span id={id} hidden>
+              <TipText label={label} keys={keys} id={id} />
+            </span>,
+            portalOf(focused),
+          )
+        : null}
+    </>
   )
 }
