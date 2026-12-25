@@ -78,7 +78,7 @@ describe('Select', () => {
       'select/target', 'select/help', 'select/keyboard', 'select/list-keys', 'select/escape', 'select/typeahead',
       'select/active-option', 'select/focus', 'select/hover', 'select/pointer', 'select/selected-sign', 'select/list',
       'select/max-height', 'select/system-picker', 'select/direction', 'select/motion', 'select/motion-reduced',
-      'select/moment', 'select/no-direct-feedback', 'select/disabled', 'select/disabled-option', 'select/error',
+      'select/moment', 'select/no-direct-feedback', 'select/disabled', 'select/forced-colors', 'select/disabled-option', 'select/error',
       'select/error-motion', 'select/error-time', 'select/form', 'select/surfaces', 'select/tv', 'select/car',
       'select/watch', 'select/xr', 'select/reset', 'select/autofill', 'select/required', 'select/field-focus', 'select/layer',
       'select/picker-change',

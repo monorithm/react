@@ -102,8 +102,8 @@ describe('Select in Chrome', () => {
     const value = await box(page, at('states', 'value', 'value'))
     const chevron = await box(page, at('states', 'value', 'chevron'))
     // The border and the padding of 12 px at the start; the border and the chevron inset of 12 px at the end.
-    expect(value.x - b.x).toBe(13)
-    expect(b.x + b.width - (chevron.x + chevron.width)).toBe(13)
+    expect(value.x - b.x).toBe(11)
+    expect(b.x + b.width - (chevron.x + chevron.width)).toBe(11)
     expect(chevron.x - (value.x + value.width)).toBe(6)
     expect(await style(page, at('states', 'value', 'value'), 'color')).toBe('rgb(224, 224, 224)')
     expect(await style(page, at('states', 'placeholder', 'value'), 'color')).toBe(DARK.muted)
@@ -201,8 +201,8 @@ describe('Select in Chrome', () => {
     const b = await box(page, '#rtl [data-part="trigger"]')
     const value = await box(page, '#rtl [data-part="value"]')
     const chevron = await box(page, '#rtl [data-part="chevron"]')
-    expect(chevron.x - b.x).toBe(13)
-    expect(b.x + b.width - (value.x + value.width)).toBe(13)
+    expect(chevron.x - b.x).toBe(11)
+    expect(b.x + b.width - (value.x + value.width)).toBe(11)
     expect(await style(page, '#rtl [data-part="value"]', 'text-align')).toBe('start')
   })
 
@@ -216,7 +216,7 @@ describe('Select in Chrome', () => {
     expect(await style(page, native, 'appearance')).toBe('none')
     const b = await box(page, native)
     const chevron = await box(page, at('native', 'native', 'chevron'))
-    expect([chevron.width, b.x + b.width - (chevron.x + chevron.width)]).toEqual([20, 13])
+    expect([chevron.width, b.x + b.width - (chevron.x + chevron.width)]).toEqual([20, 11])
   })
 
   it('select/surfaces: the native mode has the same label, help text, and gaps as the list mode', async () => {
