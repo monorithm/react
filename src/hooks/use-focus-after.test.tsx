@@ -1,7 +1,8 @@
 import { act, render, screen } from '@testing-library/react'
 import { StrictMode, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useFocusAfter } from './use-focus-after'
+import { useFocusAfter, useFocusReturn } from './use-focus-after'
 
 const previous = (element: HTMLElement) => element.previousElementSibling as HTMLElement | null
 
@@ -57,6 +58,35 @@ describe('useFocusAfter', () => {
     expect(await removed((notice) => page(notice, true))).toBe(button('After'))
   })
 
+  it('new content in the place of the component comes first, also when the box around the component goes away', async () => {
+    const page = (notice: boolean, box: boolean) => (
+      <main>
+        <button type="button">Before</button>
+        {notice ? box ? <section><Notice name="Notice" /></section> : <Notice name="Notice" /> : null}
+        {notice ? null : <ul><li><button type="button">First row</button></li></ul>}
+        <button type="button">After</button>
+      </main>
+    )
+    expect(await removed((notice) => page(notice, false))).toBe(button('First row'))
+    document.body.replaceChildren()
+    expect(await removed((notice) => page(notice, true))).toBe(button('First row'))
+  })
+
+  it('a control of the main content comes before a control of a bar of the app', async () => {
+    const page = (notice: boolean) => (
+      <>
+        <main>
+          <button type="button">Before</button>
+          {notice ? <Notice name="Notice" /> : null}
+        </main>
+        <nav>
+          <button type="button">Home</button>
+        </nav>
+      </>
+    )
+    expect(await removed(page)).toBe(button('Before'))
+  })
+
   it('it does nothing when the focus is on a different element, or when the app moves the focus', async () => {
     const page = (notice: boolean) => (
       <>
@@ -96,6 +126,45 @@ describe('useFocusAfter', () => {
     // The box is not a stop of the page after that: a press on an empty place of it does nothing.
     box.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
     expect([box.hasAttribute('tabindex'), box.getAttribute('style')]).toEqual([false, 'color: red;'])
+  })
+
+  it('a control that has the focus from a key, and that the user then presses with a pointer, counts as a press with a pointer', async () => {
+    const page = (notice: boolean) => (
+      <main>
+        {notice ? <Notice name="Notice" /> : null}
+        <button type="button">After</button>
+      </main>
+    )
+    const press = () => button('Notice').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    expect(await removed(page, press)).toBe(screen.getByRole('main'))
+    document.body.replaceChildren()
+    const both = () => (press(), button('Notice').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    expect(await removed(page, both)).toBe(button('After'))
+  })
+
+  it('after a press with a pointer, the page does not move. After a key, the element with the focus comes into view', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    const page = (notice: boolean) => (
+      <main>
+        <button type="button">Near</button>
+        {notice ? <Notice name="Notice" near={previous} /> : null}
+      </main>
+    )
+    await removed(page)
+    expect(focus.mock.lastCall).toEqual([{ preventScroll: false }])
+    document.body.replaceChildren()
+    usePointer()
+    await removed(page)
+    expect([document.activeElement, focus.mock.lastCall]).toEqual([button('Near'), [{ preventScroll: true }]])
+  })
+
+  it('next to a child of the body, the focus goes to the part of the page beside it', async () => {
+    function Layer({ notice }: { notice: boolean }) {
+      return notice ? createPortal(<Notice name="Notice" />, document.body) : null
+    }
+    usePointer()
+    const focus = await removed((notice) => <Layer notice={notice} />)
+    expect([focus?.parentElement, focus?.getAttribute('tabindex')]).toEqual([document.body, '-1'])
   })
 
   it('the box keeps the focus while the user is in a different window, and loses its tabindex when the focus goes to a control', async () => {
@@ -189,5 +258,32 @@ describe('useFocusAfter', () => {
     key('keyup')
     // A new key operates, and it can repeat.
     expect([key('keydown'), key('keydown', true), pressed.mock.calls.length]).toEqual([false, false, 2])
+  })
+})
+
+describe('useFocusReturn', () => {
+  it('when a choice in the overlay closes the section with the trigger, the focus goes to the header of the section', async () => {
+    let finalFocus: ReturnType<typeof useFocusReturn> | undefined
+    function Section({ open, overlay }: { open: boolean; overlay: boolean }) {
+      const trigger = useRef<HTMLButtonElement>(null)
+      finalFocus = useFocusReturn(overlay, trigger)
+      return (
+        <>
+          <button type="button" id="header">
+            Header
+          </button>
+          <div role="region" aria-labelledby="header" hidden={!open}>
+            <button type="button" ref={trigger}>
+              Menu
+            </button>
+          </div>
+          <button type="button">After</button>
+        </>
+      )
+    }
+    const { rerender } = render(<Section open overlay />)
+    rerender(<Section open={false} overlay={false} />)
+    await act(async () => finalFocus?.('item-press'))
+    expect(document.activeElement).toBe(button('Header'))
   })
 })

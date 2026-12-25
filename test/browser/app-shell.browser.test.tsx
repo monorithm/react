@@ -217,8 +217,9 @@ describe.concurrent('App shell in Chrome', { timeout: 60_000 }, () => {
     expect((await focused(page))[0]).toBe('content')
     expect(await scrolled(page)).toBe(300)
     // An overlay is open during the change. Then its control does not show, and it cannot take the focus back.
-    // The menu of a phone is a sheet: at the breakpoint, the menu also has a new control.
-    for (const [name, from, to, bar] of [['Share', 900, 700, 'phone-header'], ['Share', 700, 900, 'header'], ['More', 1280, 900, 'header'], ['More', 900, 700, 'phone-header'], ['More', 700, 900, 'header']] as const) {
+    // The menu of a phone is a sheet: at the breakpoint, the menu also has a new control. An overlay can give the focus to the
+    // nearest control that shows, thus also to a bar next to the header.
+    for (const [name, from, to, ...bars] of [['Share', 900, 700, 'phone-header'], ['Share', 700, 900, 'header', 'rail'], ['More', 1280, 900, 'header'], ['More', 900, 700, 'phone-header'], ['More', 700, 900, 'header', 'rail']] as const) {
       await page.evaluate(() => window.show({}))
       await page.setViewportSize({ width: from, height: 700 })
       await page.getByRole('button', { name }).focus()
@@ -226,7 +227,7 @@ describe.concurrent('App shell in Chrome', { timeout: 60_000 }, () => {
       await expect.poll(async () => (await focused(page))[0], LONG).toBe(undefined)
       await page.setViewportSize({ width: to, height: 700 })
       await page.keyboard.press('Escape')
-      await expect.poll(async () => [name, from, (await focused(page))[0]], LONG).toEqual([name, from, bar])
+      await expect.poll(async () => [name, from, (await focused(page))[0]], LONG).toEqual([name, from, expect.toBeOneOf([...bars])])
     }
     // A print has the layout of its paper for a moment. This paper has the phone layout.
     await page.getByRole('textbox', { name: 'Filter' }).focus()

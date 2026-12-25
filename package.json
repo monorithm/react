@@ -31,7 +31,7 @@
     "@lexical/markdown": "0.54.0",
     "@lexical/rich-text": "0.54.0",
     "@lexical/selection": "0.54.0",
-    "@monorithm/design": "github:monorithm/design#tag=v0.11.0",
+    "@monorithm/design": "github:monorithm/design#tag=v0.12.0",
     "@tailwindcss/cli": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",

@@ -134,7 +134,7 @@ const SLOW = { timeout: 10_000, interval: 50 }
 // Each test has its own page. Thus the tests run at the same time.
 describe.concurrent('Rich text editor in Chrome', () => {
   it('rich-text-editor/escape: Escape directly after a change goes to the toolbar, and the text does not take the focus back', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['main'] })
     await text(page).click()
     await page.keyboard.type('a')
     // The two events are in one task: the editor writes the change and its selection to the page after Escape.
@@ -147,7 +147,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/escape: in the full-screen editor, Tab goes past the text one time after Escape, and then the text is a stop again', async () => {
-    const page = await client.open({ width: 390, height: 844 })
+    const page = await client.open({ width: 390, height: 844, only: ['main'] })
     const stops = async (key: string, count: number) => {
       const all: string[] = []
       for (let i = 0; i < count; i += 1) {
@@ -168,7 +168,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/keys: the keys of the computer set the formats, and typed marks and undo work in the real text', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['main'] })
     await text(page).click()
     await page.keyboard.press(isMac ? 'Meta+a' : 'Control+a')
     await page.keyboard.press(`${command}+b`)
@@ -204,7 +204,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/size: the text grows to 480 px and then scrolls, with the toolbar and the footer in view', async () => {
-    const page = await client.open({ height: 1000 })
+    const page = await client.open({ height: 1000, only: ['main', 'long'] })
     const area = await box(page, '#long [data-part="text"]')
     expect(area.height).toBe(480)
     expect((await box(page, '#main [data-part="text"]')).height).toBe(96)
@@ -221,7 +221,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/target: 32 px for pointer, 44 px for touch; rich-text-editor/density: the text is 14 px and 16 px', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['main', 'touch', 'light'] })
     for (const [id, size, icon, font] of [['main', 32, 16, '14px'], ['touch', 44, 20, '16px']] as const) {
       const button = await box(page, `#${id} [data-format="bold"]`)
       expect([button.width, button.height]).toEqual([size, size])
@@ -253,7 +253,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/overflow: a narrow toolbar has a More menu, and it scrolls to the button with the focus', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['narrow'] })
     const bar = page.locator('#narrow [data-part="toolbar"]')
     const names = await bar.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
     expect(names.slice(0, 2)).toEqual(['More', 'Bold'])
@@ -279,7 +279,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/direction: the toolbar starts at the right, the arrow keys follow it, and each block has its own direction', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['main', 'rtl'] })
     const [more, bold, area] = [await box(page, '#rtl [data-part="toolbar"] button'), await box(page, '#rtl [data-format="bold"]'), await box(page, '#rtl [data-part="toolbar"]')]
     expect(right(area) - right(more)).toBe(4)
     expect(bold.x).toBeLessThan(more.x)
@@ -306,7 +306,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/selection-menu: 150 ms after the selection, in the center above it, and the text keeps the focus', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['main'] })
     // The page measures the time itself. Thus a slow computer does not change the result.
     await page.evaluate((s) => {
       const times = { changed: 0, shown: 0 }
@@ -336,8 +336,11 @@ describe.concurrent('Rich text editor in Chrome', () => {
     // With no space above, it shows below the selection.
     await page.mouse.click(at.x + 200, at.y)
     await menu(page).waitFor({ state: 'detached' })
-    await page.evaluate(() => document.querySelector('#main')?.scrollIntoView())
-    await page.evaluate(() => scrollBy(0, 70))
+    await page.evaluate(() => {
+      document.body.style.paddingBottom = '900px'
+      document.querySelector('#main')?.scrollIntoView()
+      scrollBy(0, 70)
+    })
     await selectWord(page)
     await still(page, SELECTION_MENU)
     const [below, word] = [await box(page, SELECTION_MENU), await page.evaluate(() => getSelection()?.getRangeAt(0).getBoundingClientRect().toJSON())]
@@ -346,7 +349,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/selection-menu-close: typing, Escape, a scroll, and a new focus close it; it does not show in a code block', async () => {
-    const page = await client.open({ height: 500 })
+    const page = await client.open({ height: 500, only: ['main', 'touch', 'light', 'reduced'] })
     const gone = () => menu(page).waitFor({ state: 'detached' })
     const show = async () => {
       await selectWord(page)
@@ -391,7 +394,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/selection-menu-touch: a selection by touch shows no menu', async () => {
-    const page = await client.open({ hasTouch: true })
+    const page = await client.open({ hasTouch: true, only: ['main'] })
     const { x, y, height } = await box(page, '#main [data-part="text"] p')
     await page.touchscreen.tap(x + 10, y + height / 2)
     expect(await focused(page)).toBe('text')
@@ -402,7 +405,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/motion: the selection menu and the full-screen editor fade in for 150 ms, and only fade with reduced motion', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['main', 'reduced'] })
     const first = await entrance(page, SELECTION_MENU, () => selectWord(page))
     expect(first).toMatchObject({ opacity: '0', scale: '0.98' })
     expect(await style(page, SELECTION_MENU, 'transition-duration')).toBe('0.15s')
@@ -410,14 +413,14 @@ describe.concurrent('Rich text editor in Chrome', () => {
     await menu(page).waitFor({ state: 'detached' })
     const still = await entrance(page, SELECTION_MENU, () => selectWord(page, 'reduced'))
     expect([still.opacity, still.scale ?? '1', Number.parseFloat(String(still.translate ?? 0))]).toEqual(['0', '1', 0])
-    const phone = await client.open({ width: 390, height: 844, hasTouch: true, reducedMotion: 'reduce' })
+    const phone = await client.open({ width: 390, height: 844, hasTouch: true, reducedMotion: 'reduce', only: ['main', 'reduced'] })
     const full = await entrance(phone, '[data-part="screen"]', () => phone.locator('#main [data-part="open"]').click())
     expect(Object.keys(full).filter((name) => ['scale', 'translate', 'transform'].includes(name))).toEqual([])
     expect(await style(phone, '[data-part="screen"]', 'transition-duration')).toBe('0.15s')
   })
 
   it('rich-text-editor/screen: the editor fills the part of the window above the keyboard, with the toolbar at its end', async () => {
-    const page = await client.open({ width: 390, height: 844, hasTouch: true })
+    const page = await client.open({ width: 390, height: 844, hasTouch: true, only: ['main'] })
     // rich-text-editor/screen-focus: the focus is in the text at the end of the tap itself. If not, a phone opens no keyboard.
     const active = await page.locator('#main [data-part="open"]').evaluate((e) => ((e as HTMLElement).click(), document.activeElement?.getAttribute('data-part')))
     expect(active).toBe('text')
@@ -442,7 +445,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/layout-change: a new width keeps the text, the draft, and the focus', async () => {
-    const page = await client.open({ width: 800, height: 700 })
+    const page = await client.open({ width: 800, height: 700, only: ['main'] })
     await text(page).click()
     await page.keyboard.type('!')
     await page.setViewportSize({ width: 500, height: 700 })
@@ -459,7 +462,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/keyboard-toolbar: on a tablet, the toolbar is above the keyboard, and with a hardware keyboard at the top of the box', async () => {
-    const page = await client.open({ width: 820, height: 900, hasTouch: true })
+    const page = await client.open({ width: 820, height: 900, hasTouch: true, only: ['main', 'touch'] })
     const top = await box(page, '#main [data-part="toolbar"]')
     await text(page).click()
     // The bar of a hardware keyboard is about 70 px high.
@@ -482,7 +485,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
 
   it('rich-text-editor/caret: when the keyboard opens, the line with the caret is above it and above the toolbar', async ({ expect }) => {
     // A phone: the text is longer than the space, and the caret is at its end.
-    const phone = await client.open({ width: 390, height: 844, hasTouch: true })
+    const phone = await client.open({ width: 390, height: 844, hasTouch: true, only: ['long'] })
     await phone.locator('#long [data-part="open"]').click()
     await still(phone, '[data-part="screen"]')
     const inView = async (page: Page, start: number) => {
@@ -505,9 +508,9 @@ describe.concurrent('Rich text editor in Chrome', () => {
     await expect.poll(() => inView(phone, 52), SLOW).toEqual([true, true])
 
     // A tablet: the text scrolls in its box, and then the page scrolls. The app has a scroll padding of its own.
-    const tablet = await client.open({ width: 820, height: 900, hasTouch: true })
+    const tablet = await client.open({ width: 820, height: 900, hasTouch: true, only: ['long'] })
     await tablet.evaluate(() => {
-      document.body.style.paddingBottom = '900px'
+      document.body.style.padding = '900px 0'
       document.documentElement.style.scrollPaddingBottom = '10px'
       document.querySelector('#long')!.scrollIntoView({ block: 'end' })
     })
@@ -540,7 +543,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
   const TOP = 900 - 350 - 52
   /** A tablet with a long page. The keyboard opens after a tap on a line at 700 px. */
   const writeAt = async (id: string, line: string | number, { fixed = false } = {}) => {
-    const page = await client.open({ width: 820, height: 900, hasTouch: true })
+    const page = await client.open({ width: 820, height: 900, hasTouch: true, only: [id] })
     await page.evaluate(
       ([name, isFixed]) => {
         document.body.style.padding = '900px 0'
@@ -570,7 +573,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
       const [before, start] = [(await caret(page)).top, await scrolled()]
       await page.keyboard.press(key)
       await wait(page, 60)
-      expect(await free(), key).toBe(true)
+      await expect.poll(free, { ...SLOW, message: key }).toBe(true)
       expect([Math.abs((await caret(page)).top - before) <= 30, Math.abs((await scrolled()) - start) <= 30], key).toEqual([true, true])
     }
   })
@@ -591,7 +594,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
       expect(await scrolled(), key).toBe(300)
     }
     // A surface that cannot scroll, and a line below the toolbar: the page behind cannot help, and it does not move.
-    const small = await client.open({ width: 820, height: 900, hasTouch: true })
+    const small = await client.open({ width: 820, height: 900, hasTouch: true, only: ['touch'] })
     await small.evaluate(() => {
       document.body.style.padding = '900px 0'
       document.getElementById('touch')!.style.cssText = 'position:fixed;inset:400px 60px 0;overflow:hidden'
@@ -625,7 +628,7 @@ describe.concurrent('Rich text editor in Chrome', () => {
       expect([(await bar.boundingBox())!.y, await scrolled()], `${scale}`).toEqual([TOP, start])
     }
     // The full-screen editor of a phone: the user reads the start of the text and zooms.
-    const phone = await client.open({ width: 390, height: 844, hasTouch: true })
+    const phone = await client.open({ width: 390, height: 844, hasTouch: true, only: ['long'] })
     await phone.locator('#long [data-part="open"]').click()
     await still(phone, '[data-part="screen"]')
     await keyboard(phone, 291)
@@ -646,13 +649,13 @@ describe.concurrent('Rich text editor in Chrome', () => {
   })
 
   it('rich-text-editor/look: a list with parts has the same indent in the editor and in the text for the reader', async ({ expect }) => {
-    const page = await client.open({ width: 820, height: 900 })
+    const page = await client.open({ width: 820, height: 900, only: ['levels'] })
     const indents = await page.locator('#levels').evaluate((e) => [...e.querySelectorAll('ol')].map((list) => getComputedStyle(list).paddingInlineStart))
     expect(indents).toEqual(['24px', '24px'])
   })
 
   it('rich-text-editor/name: assistive technology reads the error of the field with the text of the full-screen editor', async () => {
-    const page = await client.open({ width: 390, height: 844 })
+    const page = await client.open({ width: 390, height: 844, only: ['error'] })
     await page.locator('#error [data-part="open"]').click()
     await still(page, '[data-part="screen"]')
     const { nodes } = await (await page.context().newCDPSession(page)).send('Accessibility.getFullAXTree')

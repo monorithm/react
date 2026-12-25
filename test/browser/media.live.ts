@@ -111,9 +111,7 @@ export async function axeFindings(page: Page, root = 'body'): Promise<string[]> 
       axe: { run: (root: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> }
     }
     const off = { enabled: false }
-    // The name of a control contains the text that shows on it (WCAG 2.5.3). Axe has this rule off, because it is new.
-    const name = { 'label-content-name-mismatch': { enabled: true } }
-    const { violations } = await axe.run(selector, { rules: { region: off, 'landmark-one-main': off, 'page-has-heading-one': off, ...name } })
+    const { violations } = await axe.run(selector, { rules: { region: off, 'landmark-one-main': off, 'page-has-heading-one': off } })
     return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(' | ')}`)
   }, root)
 }

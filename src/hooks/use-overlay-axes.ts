@@ -13,7 +13,8 @@ export interface OverlayAxes {
   layer: OverlayLayer
 }
 
-const NO_AXES: OverlayAxes = { dir: 'ltr', layer: overlayLayer(null) }
+/** The axes before the first opening. */
+export const NO_AXES: OverlayAxes = { dir: 'ltr', layer: overlayLayer(null) }
 
 function axesOf(trigger: Element): OverlayAxes {
   const axis = (name: string) => trigger.closest(`[${name}]`)?.getAttribute(name) ?? undefined

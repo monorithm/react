@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { DeadlineNotice, type DeadlineNoticeProps } from '.'
@@ -287,7 +288,8 @@ describe('Deadline notice', () => {
     vi.unstubAllEnvs()
   })
 
-  it('deadline-notice/no-direct-feedback: the end of the time emits no moment; only the action emits press', async () => {
+  it('deadline-notice/no-direct-feedback: the end of the time starts no moment, no haptic, and no sound; only the action emits press', async () => {
+    const feedback = watchFeedback()
     const events: MomentEvent[] = []
     vi.useFakeTimers({ now: NOW })
     const { unmount } = render(
@@ -296,7 +298,8 @@ describe('Deadline notice', () => {
       </MomentProvider>,
     )
     act(() => void vi.advanceTimersByTime(60_000))
-    expect(events).toEqual([])
+    expect([live(), events]).toEqual([expect.stringContaining('Ended'), []])
+    feedback.expectNone()
     unmount()
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
     render(
@@ -306,6 +309,7 @@ describe('Deadline notice', () => {
     )
     await userEvent.click(screen.getByRole('button'))
     expect(events).toEqual([{ moment: 'press', variant: undefined, source: 'button' }])
+    feedback.expectNone()
   })
 
   it('the id, the class, the description, and the other attributes are on the root', () => {

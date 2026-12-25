@@ -10,6 +10,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { type TabsItem, Tabs, type TabsProps } from './tabs'
 import { revealTab } from './tabs.scroll'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 
 const contract = loadContract('tabs')
 const level = (id: string) => contract.clauses.find((c: { id: string }) => c.id === id)?.level
@@ -444,12 +445,11 @@ describe('Tabs', () => {
     expect(onMoment).toHaveBeenCalledTimes(2)
   })
 
-  it('tabs/no-direct-feedback: a change calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('tabs/no-direct-feedback: a change starts no vibration and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Storefront />)
     await userEvent.setup().click(tab('About'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('tabs/disabled: the user cannot select a disabled tab, and its description tells why', async () => {

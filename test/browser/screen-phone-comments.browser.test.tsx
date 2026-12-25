@@ -17,8 +17,10 @@ afterAll(async () => {
 const HALF = 422
 const FULL = 16
 const sheet = '[data-mono="bottom-sheet"]'
+const composer = `${sheet} [data-mono="composer"]`
 const list = (page: Page) => page.getByRole('dialog', { name: 'Comments' }).getByRole('listitem')
 const input = (page: Page) => page.getByRole('textbox', { name: 'Add a comment' })
+const send = (page: Page) => page.getByRole('button', { name: 'Send the comment' })
 const like = (page: Page, name: string) => page.getByRole('button', { name: `Like the comment of ${name}` }).first()
 const active = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim())
 const top = async (page: Page) => (await box(page, sheet)).y
@@ -52,11 +54,10 @@ describe('Screen phone comments in Chrome', () => {
     // The heart is below the close button: the two centers have the same distance from the edge, plus or minus 2 px.
     const close = await box(page, `${sheet} [data-part="header"] button`)
     expect(Math.abs(heart.x + heart.width / 2 - (close.x + close.width / 2))).toBeLessThanOrEqual(2)
-    const field = await box(page, `${sheet} form [data-part="input"]`)
-    const send = await box(page, `${sheet} form button`)
-    expect([field.height, send.height, field.y, send.x + send.width]).toEqual([44, 44, send.y, 374])
+    const [field, button] = [await box(page, `${composer} [data-part="field"]`), await box(page, `${composer} button`)]
+    expect([field.x, field.height, button.height, field.y, button.x - (field.x + field.width), button.x + button.width]).toEqual([16, 44, 44, button.y, 8, 374])
     // With no comment, the button Send tells why it is disabled.
-    const cause = await page.locator(`${sheet} form button`).evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent)
+    const cause = await send(page).evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent)
     expect(cause).toBe('Write a comment first')
     expect(errors).toEqual([])
   })
@@ -80,7 +81,7 @@ describe('Screen phone comments in Chrome', () => {
     const narrow = await screen.open({ width: 320, height: 568 })
     await settled(narrow.page)
     expect(await horizontalOverflow(narrow.page)).toBe(0)
-    const edges = await narrow.page.locator(`${sheet} button, ${sheet} input, ${sheet} li *`).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right))
+    const edges = await narrow.page.locator(`${sheet} button, ${sheet} textarea, ${sheet} li *`).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right))
     expect(Math.max(...edges)).toBeLessThanOrEqual(320)
     // With a large text, a name goes to a second line, and nothing cuts it.
     const { page: large } = await screen.open({ width: 320, height: 568, textSize: 2 })
@@ -140,12 +141,15 @@ describe('Screen phone comments in Chrome', () => {
     // A reply to a different person replaces the name, and the text stays.
     await page.getByRole('button', { name: 'Reply to Sam Rivera' }).first().press('Enter')
     expect(await input(page).inputValue()).toBe('@Sam Rivera Yes, it is.')
+    // On a touch screen, Enter makes a new line. The user goes to the button.
+    await page.keyboard.press('Tab')
+    expect(await active(page)).toBe('Send the comment')
     await page.keyboard.press('Enter')
     await page.getByRole('status').getByText('Comment added. 15 comments.').waitFor()
     expect(await list(page).first().textContent()).toContain('@Sam Rivera Yes, it is.')
     expect([await input(page).inputValue(), await input(page).evaluate((el) => el === document.activeElement)]).toEqual(['', true])
     // An empty comment does not go to the list.
-    await page.keyboard.press('Enter')
+    await page.keyboard.press('Control+Enter')
     expect(await list(page).count()).toBe(9)
     await page.keyboard.press('Escape')
     await page.locator(sheet).waitFor({ state: 'detached' })
@@ -169,7 +173,7 @@ describe('Screen phone comments in Chrome', () => {
   it('phone comments: a different page of the app keeps the comments, the likes, and the draft of the feed', async () => {
     const { page, errors } = await screen.open()
     await input(page).fill('A comment')
-    await page.keyboard.press('Enter')
+    await send(page).click()
     await input(page).fill('A draft')
     await page.keyboard.press('Escape')
     await page.locator(sheet).waitFor({ state: 'detached' })
@@ -186,7 +190,7 @@ describe('Screen phone comments in Chrome', () => {
     const own = list(page).first()
     expect([await own.locator('p').last().textContent(), await own.getByRole('button').count()]).toEqual(['A comment', 1])
     expect(await own.getByRole('button').getAttribute('aria-label')).toBe('Like your comment, 0 likes')
-    expect(await page.locator(`${sheet} [role=status]`).textContent()).toBe('')
+    expect((await page.locator(`${sheet} [role=status]`).allTextContents()).join('')).toBe('')
     expect(errors).toEqual([])
   })
 
@@ -216,7 +220,7 @@ describe('Screen phone comments in Chrome', () => {
     await page.getByRole('heading', { level: 3, name: 'No comments' }).waitFor()
     expect(await input(page).inputValue()).toBe('')
     await input(page).fill('The first comment')
-    await page.getByRole('button', { name: 'Send the comment' }).click()
+    await page.keyboard.press('Enter')
     await page.getByRole('status').getByText('Comment added. 1 comment.').waitFor()
     expect([await list(page).count(), await page.getByText('No comments').count()]).toEqual([1, 0])
     // A different page hides the feed and its sheet. At the return, the sheet is there at once, with the draft of the user.

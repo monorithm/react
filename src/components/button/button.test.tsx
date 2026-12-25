@@ -12,6 +12,7 @@ import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { Popover } from '../popover'
 import { Tooltip } from '../tooltip'
 import { Button } from './button'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 
 const contract = loadContract('button')
 
@@ -264,12 +265,11 @@ describe('Button', () => {
     expect(onMoment).toHaveBeenCalledTimes(1)
   })
 
-  it('button/no-direct-feedback: a press calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('button/no-direct-feedback: a press starts no vibration and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Button>Save</Button>)
     await userEvent.setup().click(screen.getByRole('button'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('button/layout: the order of the actions is a rule for the screen (review)', () => {
