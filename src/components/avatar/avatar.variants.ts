@@ -103,5 +103,8 @@ export const avatarButton = [
 
 /** The avatar in the button: the photo and the initials fill the inside of the ring. */
 export const avatarButtonFace = 'relative flex size-full items-center justify-center overflow-hidden rounded-mono-full'
-/** avatar/button-initials: the initials of the button have the caption size of the density. */
-export const avatarButtonInitials = 'text-mono-caption'
+/**
+ * avatar/button-initials: the initials of the button have the caption size of the density. The circle does not grow with the
+ * text of the user, thus the initials stop at 16 px: two larger letters do not fit in it.
+ */
+export const avatarButtonInitials = 'text-[length:min(var(--mono-font-size-caption),16px)] leading-(--mono-line-height-caption)'

@@ -23,7 +23,7 @@ const contract = loadContract('avatar')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[] }) | undefined
 
 const PHOTO = 'https://example.com/ama-160.jpg'
-const followers = [{ name: 'Kwame' }, { name: 'Efua' }, { name: 'Yaw' }, { name: 'Akosua' }, { name: 'Kofi' }]
+const followers = [{ name: 'Karim' }, { name: 'Efua' }, { name: 'Yaw' }, { name: 'Alma' }, { name: 'Kofi' }]
 
 /** The element of the initials in a container. */
 const initialsOf = (el: Element) => el.querySelector('[data-part="initials"]') as HTMLElement | null
@@ -185,7 +185,7 @@ describe('Avatar', () => {
 
   it('avatar/initials: the first letter of the first word and of the last word, as capitals; one word gives one letter', () => {
     expect(initials('Ama Mensah')).toBe('AM')
-    expect(initials('Kwame Nkrumah Mensah')).toBe('KM')
+    expect(initials('Karim Nabil Mensah')).toBe('KM')
     expect(initials('ama')).toBe('A')
     expect(initials('  efua   owusu ')).toBe('EO')
     expect(initials('\u00e9lodie (Yaw) \u00f1u\u00f1ez')).toBe('\u00c9\u00d1')
@@ -263,7 +263,7 @@ describe('Avatar', () => {
 
   it('avatar/group-name: the group is one image; its name gives the names that show and the count', () => {
     render(<AvatarGroup items={followers} total={6} noun="followers" />)
-    const group = screen.getByRole('img', { name: 'Kwame, Efua, Yaw, and 3 more followers' })
+    const group = screen.getByRole('img', { name: 'Karim, Efua, Yaw, and 3 more followers' })
     expect(screen.getAllByRole('img')).toEqual([group])
     for (const child of group.children) expect(child.getAttribute('aria-hidden')).toBe('true')
   })
@@ -276,8 +276,8 @@ describe('Avatar', () => {
         <AvatarGroup items={followers} label={'Les abonn\u00e9s de la boutique'} />
       </div>,
     )
-    expect(screen.getByRole('img', { name: 'Kwame and Efua' })).toBeTruthy()
-    expect(screen.getByRole('img', { name: 'Kwame, Efua, Yaw et 2 autres abonn\u00e9s' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Karim and Efua' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Karim, Efua, Yaw et 2 autres abonn\u00e9s' })).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Les abonn\u00e9s de la boutique' })).toBeTruthy()
   })
 
@@ -341,7 +341,7 @@ describe('Avatar', () => {
     render(<AvatarButton name="Ama Mensah" />)
     const ini = initialsOf(screen.getByRole('button')) as HTMLElement
     expect(ini.textContent).toBe('AM')
-    expect(ini.className).toContain('text-mono-caption')
+    expect(ini.className).toContain('text-[length:min(var(--mono-font-size-caption),16px)]')
     expect(ini.className).not.toContain('--mono-avatar-md-initials-size')
   })
 
@@ -459,15 +459,15 @@ describe('Avatar', () => {
       <MomentProvider onMoment={onMoment}>
         <AvatarButton name="Ama Mensah" />
         <AvatarButton name="Efua Owusu" label="Other account" disabled />
-        <Avatar name="Kwame" />
+        <Avatar name="Karim" />
         <AvatarGroup items={followers} />
       </MomentProvider>,
     )
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Account' }))
     await user.click(screen.getByRole('button', { name: 'Other account' }))
-    await user.click(screen.getByRole('img', { name: 'Kwame' }))
-    await user.click(screen.getByRole('img', { name: /Kwame, Efua/ }))
+    await user.click(screen.getByRole('img', { name: 'Karim' }))
+    await user.click(screen.getByRole('img', { name: /Karim, Efua/ }))
     expect(onMoment.mock.calls).toEqual([[{ moment: 'press', variant: undefined, source: 'avatar' }]])
   })
 

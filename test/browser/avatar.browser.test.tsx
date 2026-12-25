@@ -24,7 +24,7 @@ const SIZES = ['xs', 'sm', 'md', 'lg'] as const
 const PHOTO = `data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='100' height='100' fill='red'/><rect x='100' width='100' height='100' fill='blue'/></svg>",
 )}`
-const followers = [{ name: 'Kwame' }, { name: 'Efua' }, { name: 'Yaw' }, { name: 'Akosua' }]
+const followers = [{ name: 'Karim' }, { name: 'Efua' }, { name: 'Yaw' }, { name: 'Alma' }]
 
 const sizes = (
   <>
