@@ -37,11 +37,14 @@ export function TabsTab({ value, label, count, disabled, disabledReason, size, p
         </span>
       </span>
       {count === undefined ? null : (
-        // tabs/count: the digits go from left to right in each script. tabs/direction: the count is after the label, at
-        // its left in right-to-left.
-        <span data-part="count" dir="ltr" className={countPill}>
-          {count}
-        </span>
+        <>
+          {/* The text that shows is then "Products 24", the same as the name. A flex row does not show this space. */}{' '}
+          {/* tabs/count: the digits go from left to right in each script. tabs/direction: the count is after the label, at
+              its left in right-to-left. */}
+          <span data-part="count" dir="ltr" className={countPill}>
+            {count}
+          </span>
+        </>
       )}
       {reason ? (
         <span id={reason} hidden>
