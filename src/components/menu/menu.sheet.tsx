@@ -3,45 +3,19 @@
 // dialog, the focus trap, Escape, the press on the scrim, and the return of the focus to the trigger
 // (menu/action-sheet-role, menu/action-sheet-close). The sheet has no drag: the draggable sheet is the Bottom sheet.
 import { Dialog } from '@base-ui/react/dialog'
-import { Fragment, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, type RefObject, useId, useLayoutEffect, useState } from 'react'
 import type { Moment } from '@monorithm/react/lib/moments'
 import { axesOf, NO_AXES } from './menu.axes'
 import { type MenuGroup, type MenuItem, MenuItemContent, MenuItemReason } from './menu.item'
 import type { menuTriggerProps } from './menu.trigger'
 import { menuGroupLabel, menuItem, sheetClose, sheetHandle, sheetList, sheetPopup, sheetScrim, sheetSeparator } from './menu.variants'
-import { tokens } from '@monorithm/react/tokens/values'
-
-/**
- * The media of the action sheet: a width of less than 768 px (menu/action-sheet). The contract gives the width. The
- * language has no token for it, and a media query cannot read a custom property.
- */
-export const SHEET_MEDIA = `(width < ${tokens['breakpoint.tablet'].value.value}px)`
-
-const sheetQuery = (): MediaQueryList | undefined =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(SHEET_MEDIA) : undefined
-
-function subscribe(onChange: () => void): () => void {
-  const query = sheetQuery()
-  query?.addEventListener('change', onChange)
-  return () => query?.removeEventListener('change', onChange)
-}
-
-/**
- * True at a width of less than 768 px (menu/action-sheet). A tablet is wider: its menu opens at the trigger
- * (menu/tablet). The server and the first render of the client give false. Thus the hydration matches.
- */
-export function useActionSheet(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => sheetQuery()?.matches === true,
-    () => false,
-  )
-}
 
 export interface MenuSheetProps {
   /** The name of the menu: the name of the trigger (menu/action-sheet-role). */
   label: string
   trigger: ReturnType<typeof menuTriggerProps>
+  /** The element of the trigger. */
+  triggerRef: RefObject<HTMLButtonElement | null>
   groups: readonly MenuGroup[]
   destructive?: MenuItem
   open: boolean
@@ -51,13 +25,12 @@ export interface MenuSheetProps {
   closeLabel: string
 }
 
-export function MenuSheet({ label, trigger, groups, destructive, open, setOpen, emit, closeLabel }: MenuSheetProps) {
-  const triggerRef = useRef<HTMLButtonElement>(null)
+export function MenuSheet({ label, trigger, triggerRef, groups, destructive, open, setOpen, emit, closeLabel }: MenuSheetProps) {
   const [axes, setAxes] = useState(NO_AXES)
   // The sheet in the portal gets the axes of the trigger before the first frame.
   useLayoutEffect(() => {
     if (open) setAxes(axesOf(triggerRef.current))
-  }, [open])
+  }, [open, triggerRef])
   const select = (item: MenuItem) => {
     if (item.disabled) return
     // menu/moment: select comes before close.
@@ -67,7 +40,7 @@ export function MenuSheet({ label, trigger, groups, destructive, open, setOpen, 
   }
   return (
     <Dialog.Root open={open} onOpenChange={(next) => setOpen(next)} triggerId={trigger.id}>
-      <Dialog.Trigger ref={triggerRef} {...trigger} />
+      <Dialog.Trigger {...trigger} />
       <Dialog.Portal
         data-mono="menu"
         data-theme={axes.theme}
@@ -75,11 +48,12 @@ export function MenuSheet({ label, trigger, groups, destructive, open, setOpen, 
         data-density="touch"
         data-motion={axes.motion}
         // menu/direction-motion: the sheet comes up from the bottom edge in each reading direction.
+        lang={axes.lang}
         dir={axes.dir}
       >
         <Dialog.Backdrop data-part="scrim" className={sheetScrim} />
         {/* menu/action-sheet-role: a modal dialog with the name of the menu. Base UI makes the page behind it inert. */}
-        <Dialog.Popup data-part="action-sheet" aria-label={label} aria-modal="true" className={sheetPopup}>
+        <Dialog.Popup data-part="action-sheet" data-trigger={trigger.id} aria-label={label} aria-modal="true" className={sheetPopup}>
           <div aria-hidden="true" data-part="handle" className={sheetHandle} />
           <div data-part="items" className={sheetList}>
             {groups.map((group, g) => (
