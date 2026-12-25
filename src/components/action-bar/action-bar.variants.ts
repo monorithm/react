@@ -69,9 +69,9 @@ export function actionBar(layout: ActionBarLayout, placement: ActionBarPlacement
 
 /**
  * The start content: it takes the free space of the row, thus the actions stay at the end side. An action next to a text keeps
- * its size in the column (action-bar/start).
+ * its size in the column. With too little space, it goes below the text (action-bar/start).
  */
 export const actionBarStart = [
   'flex min-w-0 items-center text-mono-small text-mono-fg-muted wrap-anywhere [flex:var(--ab-start,1)_1_auto]',
-  'data-[text]:gap-(--mono-space-2) data-[text]:[--ab-action-height:initial] data-[text]:[--ab-action-width:initial]',
+  'data-[text]:flex-wrap data-[text]:gap-(--mono-space-2) data-[text]:[--ab-action-height:initial] data-[text]:[--ab-action-width:initial]',
 ].join(' ')
