@@ -1,0 +1,293 @@
+// @vitest-environment node
+// The browser test of the Slider: the real CSS in a real Chrome. Each test name starts with the id of a clause of the
+// contract. The track of each cell is 400 px wide and starts at the left edge of the cell. The sample price goes from 0
+// to 500 in steps of 10: one step is 8 px.
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Client, openClient } from './bundle'
+import { box, style } from './harness'
+
+let client: Client
+
+const at = (left: number, top: number, attrs = 'data-density="pointer"') => `${attrs} style="position:absolute;left:${left}px;top:${top}px;width:400px"`
+
+beforeAll(async () => {
+  client = await openClient(
+    {
+      pointer: at(40, 20),
+      touch: at(40, 120, 'data-density="touch"'),
+      light: at(40, 240, 'data-density="pointer" data-theme="light"'),
+      range: at(40, 340),
+      disabled: at(40, 440),
+      reduced: at(40, 540, 'data-density="pointer" data-motion="reduced"'),
+      rtl: at(600, 20, 'data-density="pointer" dir="rtl"'),
+      nested: at(600, 120, 'data-density="pointer" dir="rtl"'),
+      stepped: at(600, 240, 'data-density="touch"'),
+      app: at(600, 360),
+      // The track ends 20 px from the right edge of the window, and the thumb is at the right end.
+      edge: at(860, 640, 'data-density="pointer" dir="rtl"'),
+    },
+    `
+import { useState } from 'react'
+import { Slider } from '@monorithm/react/components/slider/slider'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+window.moments = []
+const log = (e) => window.moments.push(e.moment)
+const price = { label: 'Maximum price', max: 500, step: 10, format: (v) => 'EUR ' + v }
+const one = (props) => <MomentProvider onMoment={log}><Slider {...price} defaultValue={240} limits {...props} /></MomentProvider>
+function App() {
+  const [value, setValue] = useState(240)
+  return <>{one({ value, onValueChange: setValue })}<button type="button" onClick={() => setValue(100)}>Reset</button></>
+}
+const cells = {
+  app: <App />, pointer: one(), touch: one(), light: one(), reduced: one(), rtl: one(),
+  range: one({ defaultValue: [100, 400] }),
+  disabled: one({ disabled: true, disabledReason: 'Select a category first.' }),
+  nested: <div dir="ltr">{one()}</div>,
+  stepped: one({ min: 1, max: 5, step: 1, defaultValue: 1, stepped: true }),
+  edge: one({ defaultValue: 0 }),
+}
+`,
+  )
+}, 60_000)
+
+afterAll(async () => {
+  await client?.browser.close()
+})
+
+const TRACK = '[data-part="track"]'
+const FILL = '[data-part="fill"]'
+const THUMB = '[data-part="thumb"]'
+const TARGET = '[data-part="target"]'
+/** Waits for one frame: React shows a move of the pointer in the next task. */
+const frame = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))))
+async function values(page: Page, id: string) {
+  await frame(page)
+  return page.locator(`#${id} input`).evaluateAll((all) => all.map((el) => Number(el.getAttribute('aria-valuenow'))))
+}
+/** Waits for the end of the motion of one cell. */
+const still = (page: Page, id: string) =>
+  page.waitForFunction((s) => document.querySelector(s)?.getAnimations({ subtree: true }).length === 0, `#${id}`)
+/** The place of the center of each thumb on the track, in px from the left edge. */
+async function centers(page: Page, id: string) {
+  await frame(page)
+  const track = await box(page, `#${id} ${TRACK}`)
+  return page.locator(`#${id} ${THUMB}`).evaluateAll((all, x) => all.map((el) => Math.round(el.getBoundingClientRect().x + el.getBoundingClientRect().width / 2 - x)), track.x)
+}
+/** The left end and the right end of the fill on the track, in px from the left edge. */
+async function filled(page: Page, id: string) {
+  await frame(page)
+  const track = await box(page, `#${id} ${TRACK}`)
+  const fill = await box(page, `#${id} ${FILL}`)
+  return [Math.round(fill.x - track.x), Math.round(fill.x + fill.width - track.x)]
+}
+/** The point on the track of a cell, x px from its left edge. */
+async function point(page: Page, id: string, x: number): Promise<[number, number]> {
+  const track = await box(page, `#${id} ${TRACK}`)
+  return [track.x + x, track.y + track.height / 2]
+}
+
+// Each test has its own page. Thus the tests run at the same time.
+describe.concurrent('Slider in Chrome', () => {
+  it('slider/target and slider/density: the sizes of the target, the thumb, the track, and the texts', async () => {
+    const page = await client.open()
+    const sizes = async (id: string) => [
+      (await box(page, `#${id} ${TARGET}`)).height,
+      (await box(page, `#${id} ${THUMB}`)).width,
+      (await box(page, `#${id} ${THUMB}`)).height,
+      (await box(page, `#${id} ${TRACK}`)).height,
+      await style(page, `#${id} [data-part="label"]`, 'font-size'),
+      await style(page, `#${id} [data-part="value"]`, 'font-size'),
+      await style(page, `#${id} [data-part="limits"]`, 'font-size'),
+    ]
+    expect(await sizes('pointer')).toEqual([24, 16, 16, 4, '13px', '13px', '12px'])
+    expect(await sizes('touch')).toEqual([44, 20, 20, 4, '14px', '14px', '13px'])
+    // The target includes the thumb and its focus ring at the two ends of the track.
+    const [track, target] = [await box(page, `#pointer ${TRACK}`), await box(page, `#pointer ${TARGET}`)]
+    expect([track.width, track.x - target.x, target.width]).toEqual([400, 12, 424])
+  })
+
+  it('slider/look: the band is 20 px high, 10 px from the label row and 10 px from the limits', async () => {
+    const page = await client.open()
+    const [value, track, limits] = [await box(page, '#pointer [data-part="value"]'), await box(page, `#pointer ${TRACK}`), await box(page, '#pointer [data-part="limits"]')]
+    const middle = track.y + track.height / 2
+    expect(middle - (value.y + value.height)).toBeCloseTo(20, 0)
+    expect(limits.y - middle).toBeCloseTo(20, 0)
+  })
+
+  it('slider/look: the colors of the two themes, the white thumb with its shadow, and the parts in forced colors', async () => {
+    const page = await client.open()
+    const colors = async (id: string) => Promise.all([TRACK, FILL, THUMB].map((s) => style(page, `#${id} ${s}`, 'background-color')))
+    expect(await colors('pointer')).toEqual(['rgb(46, 46, 46)', 'rgb(92, 163, 255)', 'rgb(255, 255, 255)'])
+    expect(await colors('light')).toEqual(['rgb(224, 224, 224)', 'rgb(31, 111, 224)', 'rgb(255, 255, 255)'])
+    expect(await style(page, `#pointer ${THUMB}`, 'box-shadow')).toContain('rgba(0, 0, 0, 0.18) 0px 0px 0px 1px, rgba(0, 0, 0, 0.4) 0px 1px 3px 0px')
+    // The ring has the field line color of each theme: 3:1 or more on the light surface.
+    expect(await style(page, `#pointer ${THUMB}`, 'box-shadow')).toContain('rgb(107, 107, 107) 0px 0px 0px 1px')
+    expect(await style(page, `#light ${THUMB}`, 'box-shadow')).toContain('rgb(138, 138, 138) 0px 0px 0px 1px')
+    await page.emulateMedia({ forcedColors: 'active' })
+    const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    for (const color of await colors('pointer')) expect(color).not.toBe(ground)
+  })
+
+  it('slider/look and slider/direction: the fill goes from the start edge to the thumb, also from the right', async () => {
+    const page = await client.open()
+    expect([await filled(page, 'pointer'), await centers(page, 'pointer')]).toEqual([[0, 192], [192]])
+    expect([await filled(page, 'range'), await centers(page, 'range')]).toEqual([[80, 320], [80, 320]])
+    expect([await filled(page, 'rtl'), await centers(page, 'rtl')]).toEqual([[208, 400], [208]])
+    // A left-to-right part of a right-to-left page keeps its direction.
+    expect([await filled(page, 'nested'), await centers(page, 'nested')]).toEqual([[0, 192], [192]])
+  })
+
+  it('slider/pointer and slider/direction: a press on the track moves the nearest thumb to the press', async () => {
+    const page = await client.open()
+    await page.mouse.click(...(await point(page, 'pointer', 42)))
+    await page.mouse.click(...(await point(page, 'range', 40)))
+    await page.mouse.click(...(await point(page, 'range', 360)))
+    await page.mouse.click(...(await point(page, 'rtl', 40)))
+    await page.mouse.click(...(await point(page, 'nested', 40)))
+    // 42 px is 52.5: the nearest step is 50.
+    expect([await values(page, 'pointer'), await values(page, 'range')]).toEqual([[50], [50, 450]])
+    expect([await values(page, 'rtl'), await values(page, 'nested')]).toEqual([[450], [50]])
+  })
+
+  it('slider/pointer: a press on the thumb does not move it, and a drag moves it with the pointer', async () => {
+    const page = await client.open()
+    // 6 px from the center of the thumb.
+    const [x, y] = await point(page, 'pointer', 198)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    expect(await values(page, 'pointer')).toEqual([240])
+    await page.mouse.move(x + 80, y + 30, { steps: 5 })
+    expect([await values(page, 'pointer'), await centers(page, 'pointer')]).toEqual([[340], [272]])
+    await page.mouse.move(x + 900, y, { steps: 5 })
+    await page.mouse.up()
+    expect(await values(page, 'pointer')).toEqual([500])
+  })
+
+  it('slider/range: in a drag, a thumb that goes past the other thumb changes its place with it', async () => {
+    const page = await client.open()
+    const [x, y] = await point(page, 'range', 80)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 280, y, { steps: 10 })
+    expect([await values(page, 'range'), await filled(page, 'range')]).toEqual([[400, 450], [320, 360]])
+    // The drag continues with the end thumb, and the end thumb has the focus.
+    await page.mouse.move(x + 320, y, { steps: 4 })
+    await page.mouse.up()
+    expect(await values(page, 'range')).toEqual([400, 500])
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-valuenow'))).toBe('500')
+  })
+
+  it('slider/focus: the keyboard shows the focus ring on the thumb, and a press shows no ring', async () => {
+    const page = await client.open()
+    const ring = async () => [await style(page, `#pointer ${THUMB}`, 'outline-style'), await style(page, `#pointer ${THUMB}`, 'outline-width')]
+    await page.mouse.click(...(await point(page, 'pointer', 40)))
+    await page.waitForFunction(() => document.activeElement?.closest('#pointer'))
+    expect((await ring())[0]).toBe('none')
+    await page.keyboard.press('ArrowRight')
+    expect(await ring()).toEqual(['solid', '2px'])
+    expect([await style(page, `#pointer ${THUMB}`, 'outline-color'), await style(page, `#pointer ${THUMB}`, 'outline-offset')]).toEqual(['rgb(92, 163, 255)', '2px'])
+  })
+
+  it('slider/motion: spring-control after a press, spring-quick after a key, and no easing in a drag', async () => {
+    const page = await client.open()
+    // The motion is 1,000 times slower. Thus a slow computer also sees it.
+    const devtools = await page.context().newCDPSession(page)
+    await devtools.send('Animation.enable')
+    await devtools.send('Animation.setPlaybackRate', { playbackRate: 0.001 })
+    /** The motion of one cell: the property and the duration in ms. Then the motion ends. */
+    const moves = async (id = 'pointer') => {
+      await frame(page)
+      return page.locator(`#${id}`).evaluate((el) =>
+        el
+          .getAnimations({ subtree: true })
+          .map((a) => {
+            const move = `${(a as CSSTransition).transitionProperty} ${a.effect?.getTiming().duration}`
+            a.finish()
+            return move
+          })
+          .sort(),
+      )
+    }
+    await page.mouse.move(...(await point(page, 'pointer', 40)))
+    await page.mouse.down()
+    // The carrier moves with translate, and the fill grows with scale. No other property moves.
+    expect(await moves()).toEqual(['scale 248', 'translate 248'])
+    const [x, y] = await point(page, 'pointer', 200)
+    await page.mouse.move(x, y, { steps: 5 })
+    expect([await moves(), await centers(page, 'pointer')]).toEqual([[], [200]])
+    await page.mouse.up()
+    await page.keyboard.press('ArrowRight')
+    expect(await moves()).toEqual(['scale 186', 'translate 186'])
+    // A change by the app moves with spring-control, also after a drag and after a key.
+    const [ax, ay] = await point(page, 'app', 192)
+    await page.mouse.move(ax, ay)
+    await page.mouse.down()
+    await page.mouse.move(ax + 80, ay, { steps: 5 })
+    await page.mouse.up()
+    await page.click('#app button')
+    expect(await moves('app')).toEqual(['scale 248', 'translate 248'])
+    await page.focus('#app input')
+    await page.keyboard.press('ArrowRight')
+    expect(await moves('app')).toEqual(['scale 186', 'translate 186'])
+    await page.click('#app button')
+    expect(await moves('app')).toEqual(['scale 248', 'translate 248'])
+    // slider/motion: with steps that the user can feel, a drag goes from step to step with the spring.
+    const [sx, sy] = await point(page, 'stepped', 0)
+    await page.mouse.move(sx, sy)
+    await page.mouse.down()
+    await page.mouse.move(sx + 100, sy)
+    await page.mouse.move(sx + 104, sy)
+    expect(await moves('stepped')).toEqual(['scale 248', 'translate 248'])
+  })
+
+  it('slider/motion-reduced: the thumb goes to the value with no movement, and the drag stays', async () => {
+    const system = await client.open({ reducedMotion: 'reduce' })
+    for (const [page, id] of [[await client.open(), 'reduced'], [system, 'pointer']] as const) {
+      const [x, y] = await point(page, id, 40)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      expect([await centers(page, id), await filled(page, id)]).toEqual([[40], [0, 40]])
+      await page.mouse.move(x + 80, y, { steps: 5 })
+      expect([await centers(page, id), await values(page, id)]).toEqual([[120], [150]])
+    }
+  })
+
+  it('slider/moment: drag-start one time in each drag, and snap at each step that the user can feel', async () => {
+    const page = await client.open({ hasTouch: true })
+    const moments = () => page.evaluate(() => (window as unknown as { moments: string[] }).moments.splice(0))
+    const [x, y] = await point(page, 'pointer', 192)
+    await page.mouse.click(x + 100, y)
+    await page.mouse.click(x + 100, y)
+    expect(await moments()).toEqual([])
+    for (const to of [40, 100]) {
+      await page.mouse.move(x + 140 - to, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y, { steps: 10 })
+      await page.mouse.up()
+      await still(page, 'pointer')
+    }
+    expect(await moments()).toEqual(['drag-start', 'drag-start'])
+    // A finger sends pointer events and touch events: each step still emits one snap.
+    const finger = await page.context().newCDPSession(page)
+    const [sx, sy] = await point(page, 'stepped', 0)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) =>
+      finger.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [{ x: sx + at, y: sy }] })
+    await touch('touchStart', 0)
+    for (let move = 20; move <= 200; move += 20) await touch('touchMove', move)
+    await touch('touchEnd')
+    expect([await values(page, 'stepped'), await moments()]).toEqual([[3], ['drag-start', 'snap', 'snap']])
+  })
+
+  it('slider/disabled and slider/target: a disabled slider does not change, and no slider makes the page scroll', async () => {
+    const page = await client.open()
+    const opacity = (part: string) => style(page, `#disabled [data-part="${part}"]`, 'opacity')
+    expect([await opacity('target'), await opacity('value'), await opacity('limits')]).toEqual(['0.4', '0.4', '0.4'])
+    expect([await opacity('label'), await opacity('help')]).toEqual(['1', '1'])
+    await page.mouse.click(...(await point(page, 'disabled', 40)))
+    expect(await values(page, 'disabled')).toEqual([240])
+    expect(await style(page, `#disabled ${TARGET}`, 'cursor')).toBe('not-allowed')
+    expect(await centers(page, 'edge')).toEqual([400])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280)
+  })
+})

@@ -154,8 +154,9 @@ export interface DocumentListProps {
 /** The list of the rows, with a line between two rows. */
 export function DocumentList({ label, children, id, className }: DocumentListProps) {
   return (
-    // The list has the geometry of the row too, for the line between two rows.
-    <ul id={id} data-mono="document-row" data-part="list" aria-label={label} className={cx(look.list, className)}>
+    // The list has the geometry of the row too, for the line between two rows. role="list": Safari removes the list role
+    // from a list with no bullets.
+    <ul id={id} role="list" data-mono="document-row" data-part="list" aria-label={label} className={cx(look.list, className)}>
       {Children.map(children, (child) =>
         isValidElement(child) ? (
           <li key={child.key} className={look.item}>

@@ -241,10 +241,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@monorithm/design@github:monorithm/design#tag=v0.7.0":
-  version: 0.7.0
-  resolution: "@monorithm/design@https://github.com/monorithm/design.git#commit=641baa22452a3afac703e51db298884607189d65"
-  checksum: 10c0/6cf40d9e6d61c93fb512ddecdb249e20120580f17e72d2557f6c8d2bf475f97b0f29a68d36cee543f90df7681f856405d03bafdad3257ce30ef7856992392332
+"@monorithm/design@github:monorithm/design#tag=v0.8.0":
+  version: 0.8.0
+  resolution: "@monorithm/design@https://github.com/monorithm/design.git#commit=82db0db13f86fa92d0f54490d64dda384bc83222"
+  checksum: 10c0/1fb6af92664f7bc611cb0bba855bda17b8a00c3adac6020465ab6205aab53991dfcc88b5edcd8e9ce81c76339eb1d44131495ba487222e4745c5de32828aae23
   languageName: node
   linkType: hard
 
@@ -253,7 +253,7 @@ __metadata:
   resolution: "@monorithm/react@workspace:."
   dependencies:
     "@base-ui/react": "npm:1.9.0"
-    "@monorithm/design": "github:monorithm/design#tag=v0.7.0"
+    "@monorithm/design": "github:monorithm/design#tag=v0.8.0"
     "@tailwindcss/cli": "npm:4.3.5"
     "@tailwindcss/vite": "npm:4.3.5"
     "@testing-library/dom": "npm:10.4.2"
@@ -264,6 +264,7 @@ __metadata:
     "@types/react-dom": "npm:19.3.0"
     axe-core: "npm:4.14.0"
     jsdom: "npm:31.0.1"
+    libphonenumber-js: "npm:1.13.19"
     playwright-core: "npm:1.65.1"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
@@ -1577,6 +1578,13 @@ __metadata:
     "@napi-rs/canvas":
       optional: true
   checksum: 10c0/e0f5567543401f2897984682a4139e42b8190fe8ed3f5d53f7e391333cb98b553870018685dbea5eb98549649ac8d5980800a774729a19aabca6fa0fd2b5f83d
+  languageName: node
+  linkType: hard
+
+"libphonenumber-js@npm:1.13.19":
+  version: 1.13.19
+  resolution: "libphonenumber-js@npm:1.13.19"
+  checksum: 10c0/8d7036f982617ee490b9c37349c1f6f5c0aa856ad6a81342614db5a446cc387232f55bb40c93ac114f33a007f14fbe32db0a9a171a85ed23c86defc68dad3c7a
   languageName: node
   linkType: hard
 

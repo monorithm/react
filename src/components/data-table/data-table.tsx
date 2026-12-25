@@ -1,0 +1,477 @@
+// The Data table of the language (contract: ir/contracts/data-table.json). It shows the records of the app in a table, and
+// in a list at a width of less than 768 px. The app gives the rows and typed columns. The table does the search, the
+// status filter, the sort, the pages, and the selection. With the prop remote, the server does them.
+import {
+  type CSSProperties,
+  type FocusEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { cx } from '@monorithm/react/lib/cx'
+import { Button } from '../button/button'
+import { Menu } from '../menu/menu'
+import { IconCheck } from '@monorithm/react/icons'
+import { ColumnsMenu } from './data-table.columns'
+import { formatNumber } from './data-table.format'
+import { keepHidden, readHidden, useControlled, useNarrow, useScrolls } from './data-table.hooks'
+import { type DataTableLabels, englishLabels } from './data-table.labels'
+import { ListRows } from './data-table.list'
+import {
+  canSort,
+  changeSelection,
+  chipsOf,
+  cleanView,
+  countRows,
+  nextSort,
+  optionalColumns,
+  PAGE_SIZES,
+  pageCount,
+  rangeOf,
+  searchRows,
+  sortRows,
+  statusColumn,
+  visibleColumns,
+} from './data-table.model'
+import { LoadMore, Pager } from './data-table.pager'
+import type { DataTableRowActions } from './data-table.rows'
+import { TableMessage } from './data-table.state'
+import { TableRows } from './data-table.table'
+import { BulkBar, type DataTableLayout, SearchField, StatusFilter } from './data-table.toolbar'
+import type { DataTableBulkAction, DataTableColumn, DataTableDirection, DataTableMessage, DataTableRemote, DataTableView } from './data-table.types'
+import { chipRow, container, endControls, heading, toolbar, viewport } from './data-table.variants'
+
+export interface DataTableProps<Row> {
+  /** The name of the table: the records, for example "Orders" (data-table/role). */
+  label: string
+  /** A title that shows at the start of the toolbar. */
+  title?: ReactNode
+  /** The records. With remote, the rows of the page that shows. */
+  rows: readonly Row[]
+  /** The key of a row. It stays the same when the rows change. */
+  rowId: (row: Row) => string
+  /** The name of a row in the names of its controls, for example "order 1048". The default is the text of the first column. */
+  rowName?: (row: Row) => string
+  /** The columns. The first one identifies the row, and it always shows. */
+  columns: readonly DataTableColumn<Row>[]
+  /** ready: the rows are current. loading: skeleton rows. error: the message of the error (data-table/states). */
+  state?: 'ready' | 'loading' | 'error'
+  /** The message of a table with no records: why there are none, and the next step (data-table/states). */
+  empty: DataTableMessage
+  /** Called by the action of the error. With no value, the error has no action. */
+  onRetry?: () => void
+  /** The locale of the formats and of the sort, for example "en-GH". The default is the locale of the platform. */
+  locale?: string
+  /** The search field. The default is true when a text column exists. */
+  searchable?: boolean
+  searchPlaceholder?: string
+  /** The view, when the app keeps it (data-table/same-view). See dataTableParams. */
+  view?: DataTableView
+  /** The view at the start, when the table keeps it. */
+  defaultView?: Partial<DataTableView>
+  onViewChange?: (view: DataTableView) => void
+  /** The server does the search, the filter, the sort, and the pages. */
+  remote?: DataTableRemote
+  /** With remote, in the list layout: called to add the next rows to `rows`. */
+  onLoadMore?: () => void
+  /** The next rows load. */
+  loadingMore?: boolean
+  /** The app has a filter of its own that applies. With no rows, the table then shows the no-result message. */
+  filtered?: boolean
+  /** Called by "Remove the filters". Remove the filters of the app here. */
+  onRemoveFilters?: () => void
+  /** The user can select rows. The default is true when there are bulk actions. */
+  selectable?: boolean
+  /** The keys of the selected rows, when the app keeps them. */
+  selected?: readonly string[]
+  defaultSelected?: readonly string[]
+  onSelectedChange?: (ids: readonly string[]) => void
+  /** The actions on the selected rows (data-table/bulk). */
+  bulkActions?: readonly DataTableBulkAction[]
+  /** The actions of a row, in a menu at its end side. null: no menu for this row. */
+  rowActions?: (row: Row) => DataTableRowActions | null
+  /** Called when the user opens the link of a row. A router can prevent the default action of the event. */
+  onRowOpen?: (row: Row, event: MouseEvent<HTMLAnchorElement>) => void
+  /** Other controls at the end of the toolbar, for example a range of dates and Export. */
+  toolbar?: ReactNode
+  /** The numbers of rows on a page. The first one is the default (data-table/pages). */
+  pageSizes?: readonly number[]
+  /** The layout. With no value, the width of the window sets it (data-table/list). */
+  layout?: DataTableLayout
+  /** The largest height of the box of the rows. The default is 520 px. "none" shows all the rows of the page. */
+  maxHeight?: string
+  /** The height of a fixed bar of the app at the top of the window. In the list layout, the bulk bar stays below it. */
+  topInset?: string
+  /** The browser keeps the choice of the columns under this key for the next visit (data-table/columns). */
+  storageKey?: string
+  /** The texts, in the language of the app. The default is English. */
+  labels?: Partial<DataTableLabels>
+  id?: string
+  className?: string
+}
+
+const START: DataTableView = { search: '', status: null, sort: null, page: 1, pageSize: 0, hidden: [] }
+const DIRECTIONS: readonly DataTableDirection[] = ['descending', 'ascending']
+/** The largest number of skeleton rows: more rows are out of the box. */
+const SKELETONS = 10
+
+export function DataTable<Row>(props: DataTableProps<Row>) {
+  const { label, rows, rowId, columns, state = 'ready', locale, remote, bulkActions = [], rowActions, pageSizes = PAGE_SIZES, storageKey } = props
+  const emit = useMoment('data-table')
+  const captionId = useId()
+  const box = useRef<HTMLDivElement>(null)
+  const narrow = useNarrow()
+  const layout = props.layout ?? (narrow ? 'list' : 'table')
+  const format = (value: number) => formatNumber(value, locale)
+  const text = useMemo(() => ({ ...englishLabels((value) => formatNumber(value, locale)), ...props.labels }), [locale, props.labels])
+
+  // The view: the search, the status, the sort, the page, and the hidden columns.
+  const [given, setView] = useControlled(props.view, { ...START, ...props.defaultView }, props.onViewChange)
+  const view = cleanView(given, columns, pageSizes)
+  const change = (next: Partial<DataTableView>) => setView({ ...view, ...next })
+  /** data-table/first-page: a change of what the rows are gives the first page. */
+  const changeRows = (next: Partial<DataTableView>) => {
+    if (box.current) box.current.scrollTop = 0
+    change({ page: 1, ...next })
+  }
+  const restore = useEffectEvent((key: string) => {
+    const hidden = readHidden(key)
+    if (hidden) change({ hidden })
+  })
+  useLayoutEffect(() => {
+    if (storageKey) restore(storageKey)
+  }, [storageKey])
+
+  // The rows. The server did the work, or the table does it here.
+  const status = statusColumn(columns)
+  const found = useMemo(() => (remote ? rows : searchRows(rows, columns, view.search)), [remote, rows, columns, view.search])
+  const matched = useMemo(() => {
+    if (remote) return rows
+    const some = view.status === null || !status ? found : found.filter((row) => status.value(row) === view.status)
+    return sortRows(some, columns, view.sort, locale)
+    // The sort is a new object at each render of a controlled view: its two parts are the dependencies.
+  }, [remote, rows, found, status, view.status, columns, view.sort?.column, view.sort?.direction, locale])
+  const total = remote ? remote.total : matched.length
+  const pages = pageCount(total, view.pageSize)
+  const page = Math.min(view.page, pages)
+  const from = (page - 1) * view.pageSize
+  // With remote, the rows are the current page. In the list layout, they are all the pages that the app added.
+  const shown =
+    state !== 'ready'
+      ? []
+      : layout === 'list'
+        ? remote
+          ? matched
+          : matched.slice(0, page * view.pageSize)
+        : remote && matched.length <= view.pageSize
+          ? matched
+          : matched.slice(from, from + view.pageSize)
+  // data-table/stale: after an error, the counts are not current. While the first rows load, there are no counts.
+  const counts = state === 'error' || (state === 'loading' && rows.length === 0 && !remote?.counts) ? undefined : remote ? remote.counts : countRows(found, status)
+  const filtered = view.search.trim() !== '' || view.status !== null || props.filtered === true
+
+  // The selection. The keys of rows that do not exist now have no effect.
+  const selectable = props.selectable ?? bulkActions.length > 0
+  const [chosen, setChosen] = useControlled(props.selected, props.defaultSelected ?? [], props.onSelectedChange)
+  const [selecting, setSelecting] = useState(false)
+  const selected = useMemo(() => {
+    if (remote || state !== 'ready') return chosen
+    const known = new Set(rows.map(rowId))
+    return chosen.filter((id) => known.has(id))
+  }, [remote, state, chosen, rows, rowId])
+  const isSelected = useMemo(() => {
+    const set = new Set(selected)
+    return (id: string) => set.has(id)
+  }, [selected])
+  const anchor = useRef<string | null>(null)
+  const ids = shown.map(rowId)
+  const select = (id: string, on: boolean, range: boolean) => {
+    setChosen(changeSelection(selected, range ? rangeOf(ids, anchor.current, id) : [id], on))
+    anchor.current = id
+  }
+  const bulk = selectable && selected.length > 0
+  const choosing = selectable && (selecting || selected.length > 0)
+
+  // data-table/focus-stays: a control can go away while it has the focus, for example Clear selection, Try again, or the
+  // pager after an error. The focus then goes to the rows.
+  const focused = useRef<Element | null>(null)
+  // After Load more, the focus goes to the first new row, when the row is there.
+  const newRow = useRef<number | null>(null)
+  useEffect(() => {
+    const rowsBox = box.current
+    if (!rowsBox) return
+    const element = newRow.current === null ? undefined : rowsBox.querySelectorAll<HTMLElement>('[data-row]')[newRow.current]
+    if (element) {
+      newRow.current = null
+      ;(element.querySelector<HTMLElement>('a[href], [role="checkbox"]') ?? element).focus({ preventScroll: true })
+    } else if (focused.current && !focused.current.isConnected) {
+      focused.current = null
+      if (document.activeElement === null || document.activeElement === document.body) rowsBox.focus({ preventScroll: true })
+    }
+  })
+
+  const clear = () => {
+    anchor.current = null
+    setSelecting(false)
+    setChosen([])
+  }
+  const sortBy = (sort: NonNullable<DataTableView['sort']>) => {
+    if (sort.column === view.sort?.column && sort.direction === view.sort.direction) return
+    // data-table/moment: the moment comes at the change of the sort.
+    emit('select')
+    changeRows({ sort })
+  }
+
+  const message = ((): { kind: 'empty' | 'no-result' | 'error'; message: DataTableMessage } | null => {
+    if (state === 'loading') return null
+    if (state === 'error') {
+      const { onRetry } = props
+      const action = onRetry && { label: text.retry, onClick: () => onRetry() }
+      return { kind: 'error', message: { title: text.errorTitle, text: text.errorText, action } }
+    }
+    if (total > 0) return null
+    if (!filtered) return { kind: 'empty', message: props.empty }
+    const remove = () => {
+      changeRows({ search: '', status: null })
+      props.onRemoveFilters?.()
+    }
+    return { kind: 'no-result', message: { title: text.noResultTitle, text: text.noResultText, action: { label: text.removeFilters, onClick: remove } } }
+  })()
+
+  const start = layout === 'list' ? 0 : from
+  const range = state === 'loading' ? text.loading : text.range(total === 0 ? 0 : start + 1, start + shown.length, total)
+  // data-table/announce: one region tells all of it. Thus a new text replaces the old one.
+  const announced = [message ? message.message.title : range, bulk ? text.selected(selected.length) : ''].filter(Boolean).join('. ')
+
+  // The controls of the toolbar.
+  const columnsShown = visibleColumns(columns, view.hidden)
+  const optional = optionalColumns(columns)
+  const sortable = columns.filter(canSort)
+  const statuses = chipsOf(status)
+  const searchable = props.searchable ?? columns.some((c) => c.type === 'text' && c.searchable !== false)
+  const chips =
+    status && statuses.length > 0 ? (
+      <StatusFilter
+        label={status.header}
+        all={text.all}
+        statuses={statuses}
+        value={view.status}
+        onChange={(value) => changeRows({ status: value })}
+        counts={counts}
+        format={format}
+        layout={layout}
+      />
+    ) : null
+  const title = props.title ?? (searchable || chips || props.toolbar || optional.length > 0 || !selectable ? null : label)
+  const toggleColumn = (id: string, on: boolean) => {
+    const hidden = on ? view.hidden.filter((h) => h !== id) : [...view.hidden, id]
+    if (storageKey) keepHidden(storageKey, hidden)
+    change({ hidden })
+  }
+
+  const controls = (
+    <>
+      {title ? <span className={heading}>{title}</span> : null}
+      {searchable ? (
+        <SearchField label={text.search} placeholder={props.searchPlaceholder} value={view.search} onChange={(value) => changeRows({ search: value })} layout={layout} />
+      ) : null}
+      {layout === 'table' ? (
+        <>
+          {chips}
+          {props.toolbar || optional.length > 0 ? (
+            <span className={endControls}>
+              {props.toolbar}
+              {optional.length > 0 ? <ColumnsMenu label={text.columns} columns={optional} hidden={view.hidden} onToggle={toggleColumn} emit={emit} /> : null}
+            </span>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {sortable.length > 0 ? (
+            <Menu
+              label={text.sort}
+              aria-describedby={view.sort ? captionId : undefined}
+              items={sortable.flatMap((column) =>
+                DIRECTIONS.map((direction) => ({
+                  label: text.sortOption(column.header, direction),
+                  icon: view.sort?.column === column.id && view.sort.direction === direction ? <IconCheck /> : <span />,
+                  onSelect: () => sortBy({ column: column.id, direction }),
+                })),
+              )}
+            />
+          ) : null}
+          {selectable ? (
+            <Button aria-pressed={choosing} onClick={() => setSelecting(!selecting)}>
+              {text.select}
+            </Button>
+          ) : null}
+          {props.toolbar}
+        </>
+      )}
+    </>
+  )
+  const empty = !title && !searchable && !props.toolbar && (layout === 'table' ? !chips && optional.length === 0 : sortable.length === 0 && !selectable)
+  const sortedColumn = columns.find((c) => c.id === view.sort?.column)
+
+  const shared = {
+    label,
+    columns: columnsShown,
+    rows: shown,
+    rowId,
+    rowName: props.rowName ?? ((row: Row) => nameOf(columns[0], row)),
+    locale,
+    text,
+    sort: view.sort,
+    skeletons: state === 'loading' ? Math.min(view.pageSize, SKELETONS) : 0,
+    selectable,
+    isSelected,
+    onSelect: select,
+    rowActions,
+    onRowOpen: props.onRowOpen,
+  }
+
+  return (
+    <div
+      id={props.id}
+      data-mono="data-table"
+      data-layout={layout}
+      data-state={state}
+      // A menu is in a portal, but its events come here too. Only the controls in the table count.
+      onFocus={(event: FocusEvent) => {
+        focused.current = event.currentTarget.contains(event.target) ? event.target : null
+      }}
+      onBlur={() => {
+        focused.current = null
+      }}
+      className={cx(container, props.className)}
+      style={props.topInset ? ({ '--dt-top': props.topInset } as CSSProperties) : undefined}
+    >
+      {empty ? null : (
+        // data-table/bulk: the toolbar keeps its place under the bulk bar. Thus the rows do not move.
+        <div data-part="toolbar" data-covered={bulk ? '' : undefined} className={toolbar}>
+          {controls}
+        </div>
+      )}
+      {layout === 'list' && chips ? (
+        <div data-part="chips" className={chipRow}>
+          {chips}
+        </div>
+      ) : null}
+      {bulk ? <BulkBar text={text} selected={selected} actions={bulkActions} onClear={clear} layout={layout} /> : null}
+      <Box box={box} label={label} layout={layout} busy={state === 'loading'} maxHeight={props.maxHeight}>
+        {layout === 'table' ? (
+          <TableRows
+            {...shared}
+            captionId={captionId}
+            onSort={(column) => sortBy(nextSort(view.sort, column))}
+            onSelectPage={(on) => {
+              anchor.current = null
+              setChosen(changeSelection(selected, ids, on))
+            }}
+          />
+        ) : (
+          <>
+            {view.sort && sortedColumn ? (
+              <span id={captionId} hidden>
+                {text.sortedBy(sortedColumn.header, view.sort.direction)}
+              </span>
+            ) : null}
+            {shown.length > 0 || state === 'loading' ? (
+              <ListRows
+                {...shared}
+                choosing={choosing}
+                onLongPress={(id) => {
+                  // data-table/moment: the long press has no checkbox, thus the table emits the change.
+                  emit('toggle', 'on')
+                  select(id, true, false)
+                }}
+              />
+            ) : null}
+          </>
+        )}
+        {message ? <TableMessage message={message.message} kind={message.kind} /> : null}
+      </Box>
+      {/* The footer stays while the data loads: the user can press Next two times, and the button keeps the focus. */}
+      {message ? null : layout === 'table' ? (
+        <Pager
+          text={text}
+          range={range}
+          page={page}
+          pages={pages}
+          pageSize={view.pageSize}
+          pageSizes={pageSizes}
+          single={total <= (pageSizes[0] ?? 0)}
+          format={format}
+          onPage={(to) => {
+            if (box.current) box.current.scrollTop = 0
+            change({ page: to })
+          }}
+          onPageSize={(pageSize) => changeRows({ pageSize })}
+        />
+      ) : (
+        <LoadMore
+          text={text}
+          range={range}
+          more={state === 'ready' && shown.length < total}
+          loading={props.loadingMore === true}
+          onLoad={() => {
+            newRow.current = shown.length
+            if (remote) props.onLoadMore?.()
+            else change({ page: page + 1 })
+          }}
+        />
+      )}
+      <span role="status" data-part="announcer" className="sr-only">
+        {announced}
+      </span>
+    </div>
+  )
+}
+
+/** The text of the first column: the name of a row. */
+function nameOf<Row>(column: DataTableColumn<Row> | undefined, row: Row): string {
+  if (!column || column.type === 'custom') return ''
+  const value = column.value(row)
+  return value === null || value === undefined ? '' : typeof value === 'object' && 'minor' in value ? String(value.minor) : String(value)
+}
+
+interface BoxProps {
+  box: RefObject<HTMLDivElement | null>
+  label: string
+  layout: DataTableLayout
+  busy: boolean
+  maxHeight?: string
+  children: ReactNode
+}
+
+/**
+ * The box of the rows (data-table/header, data-table/focus). It scrolls in the table layout. It is a stop of Tab only when
+ * it scrolls. The table can always move the focus to it (data-table/focus-stays).
+ */
+function Box({ box, label, layout, busy, maxHeight, children }: BoxProps) {
+  const scrolls = useScrolls(box, layout === 'table')
+  return (
+    <div
+      ref={box}
+      role="region"
+      aria-label={label}
+      aria-busy={busy}
+      tabIndex={scrolls ? 0 : -1}
+      data-part="viewport"
+      style={layout === 'table' ? ({ maxHeight: maxHeight ?? 'var(--mono-data-table-viewport-max-height)' } as CSSProperties) : undefined}
+      // data-table/header: a line at the end of the identifier shows that the other columns are under it.
+      onScroll={(event) => event.currentTarget.toggleAttribute('data-scrolled', Math.abs(event.currentTarget.scrollLeft) > 0)}
+      className={viewport[layout]}
+    >
+      {children}
+    </div>
+  )
+}

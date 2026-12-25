@@ -1,0 +1,253 @@
+// @vitest-environment node
+// The browser test of the Accordion: the real CSS in a real Chrome. Each test name starts with the id of a clause of the
+// contract.
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Client, openClient } from './bundle'
+import { box, style } from './harness'
+
+let client: Client
+
+const at = (left: number, top: number, attrs = 'data-density="pointer"') => `${attrs} style="position:absolute;left:${left}px;top:${top}px;width:280px"`
+
+beforeAll(async () => {
+  client = await openClient(
+    {
+      pointer: at(20, 20),
+      touch: at(320, 20, 'data-density="touch"'),
+      light: at(620, 20, 'data-density="pointer" data-theme="light"'),
+      rtl: at(920, 20, 'data-density="pointer" dir="rtl"'),
+      long: at(20, 380),
+      reduced: at(320, 380, 'data-density="pointer" data-motion="reduced"'),
+    },
+    `
+import { Accordion } from '@monorithm/react/components/accordion/accordion'
+import { Button } from '@monorithm/react/components/button/button'
+const items = [
+  { value: 'care', title: 'Materials', summary: 'Cotton, washable', panel: <Button>Copy</Button> },
+  { value: 'delivery', title: 'Delivery', panel: <p>We send each package on the next work day. <a href="#part">Returns</a></p> },
+  { value: 'returns', title: 'Returns', panel: <p id="part">You can send an item back in 30 days.</p> },
+]
+const long = [{ value: 'long', title: 'A long title that does not fit on one line of a narrow column', summary: 'A_long_word_with_no_space_in_it_that_is_wider_than_the_column', panel: 'Text' }]
+const one = <Accordion items={items} defaultValue={['care']} />
+const cells = {
+  // Only one cell has the id of a part: a link needs one target.
+  pointer: one,
+  ...Object.fromEntries(['touch', 'light', 'rtl', 'reduced'].map((id) => [id, <Accordion items={items.map((i) => (i.value === 'returns' ? { ...i, panel: 'Text' } : i))} defaultValue={['care']} />])),
+  long: <Accordion items={long} />,
+}
+`,
+  )
+}, 60_000)
+
+afterAll(async () => {
+  await client?.browser.close()
+})
+
+const header = (id: string, n: number) => `#${id} [data-part="section"]:nth-child(${n}) [data-part="header"]`
+const part = (id: string, n: number, name: string) => `#${id} [data-part="section"]:nth-child(${n}) [data-part="${name}"]`
+const expanded = (page: Page, id: string) =>
+  page.$$eval(`#${id} [data-part="header"]`, (all) => all.map((el) => el.getAttribute('aria-expanded') === 'true'))
+const styles = (page: Page, selector: string, props: string[], pseudo?: string) => Promise.all(props.map((p) => style(page, selector, p, pseudo)))
+
+// Each test has its own page. Thus the tests run at the same time.
+describe.concurrent('Accordion in Chrome', () => {
+  it('accordion/look: the fill, the radius, the ring, and the line between two sections, in the two themes', async () => {
+    const page = await client.open()
+    const root = (id: string) => `#${id} [data-mono="accordion"]`
+    expect(await styles(page, root('pointer'), ['background-color', 'border-radius'])).toEqual(['rgb(20, 20, 20)', '12px'])
+    expect(await styles(page, root('light'), ['background-color', 'border-radius'])).toEqual(['rgb(255, 255, 255)', '12px'])
+    expect(await styles(page, root('pointer'), ['border-top-width', 'border-top-color', 'pointer-events'], '::after')).toEqual(['1px', 'rgb(46, 46, 46)', 'none'])
+    expect(await style(page, root('light'), 'border-top-color', '::after')).toBe('rgb(224, 224, 224)')
+    const section = (n: number) => `#pointer [data-part="section"]:nth-child(${n})`
+    expect(await style(page, section(1), 'border-top-width')).toBe('0px')
+    expect(await styles(page, section(2), ['border-top-width', 'border-top-color'])).toEqual(['1px', 'rgb(37, 37, 37)'])
+    expect(await style(page, '#light [data-part="section"]:nth-child(2)', 'border-top-color')).toBe('rgb(235, 235, 235)')
+  })
+
+  it('accordion/density: 52 px and a title of 15 px for pointer, 56 px and 16 px for touch', async () => {
+    const page = await client.open()
+    expect((await box(page, header('pointer', 2))).height).toBe(52)
+    expect((await box(page, header('touch', 2))).height).toBe(56)
+    expect(await styles(page, part('pointer', 1, 'title'), ['font-size', 'line-height', 'font-weight'])).toEqual(['15px', '20px', '500'])
+    expect(await styles(page, part('touch', 1, 'title'), ['font-size', 'line-height', 'font-weight'])).toEqual(['16px', '22px', '500'])
+    expect(await styles(page, part('pointer', 1, 'summary'), ['font-size', 'line-height'])).toEqual(['13px', '16px'])
+    expect(await styles(page, part('touch', 1, 'summary'), ['font-size', 'line-height'])).toEqual(['14px', '20px'])
+    expect(await style(page, '#touch [data-mono="accordion"]', 'border-radius')).toBe('14px')
+  })
+
+  it('accordion/header and accordion/look: the padding, the gaps, the sizes, and the colors', async () => {
+    const page = await client.open()
+    const row = await box(page, header('pointer', 1))
+    const title = await box(page, part('pointer', 1, 'title'))
+    const summary = await box(page, part('pointer', 1, 'summary'))
+    const chevron = await box(page, part('pointer', 1, 'chevron'))
+    expect([title.x - row.x, title.y - row.y]).toEqual([16, 10])
+    expect(summary.y - (title.y + title.height)).toBe(2)
+    expect(row.y + row.height - (summary.y + summary.height)).toBe(10)
+    expect([chevron.width, chevron.height]).toEqual([18, 18])
+    expect(row.x + row.width - (chevron.x + chevron.width)).toBe(16)
+    expect(chevron.x - (title.x + title.width)).toBe(12)
+    expect(chevron.y + 9 - row.y).toBeCloseTo(row.height / 2, 0)
+    expect(await style(page, part('pointer', 1, 'title'), 'color')).toBe('rgb(245, 245, 245)')
+    expect(await style(page, part('pointer', 1, 'summary'), 'color')).toBe('rgb(158, 158, 158)')
+    expect(await style(page, part('light', 1, 'summary'), 'color')).toBe('rgb(107, 107, 107)')
+    expect(await style(page, part('pointer', 1, 'chevron'), 'color')).toBe('rgb(176, 176, 176)')
+    const content = (id: string) => `${part(id, 1, 'content')} > div`
+    expect(await styles(page, content('pointer'), ['padding', 'font-size', 'line-height', 'color'])).toEqual(['0px 16px 16px', '14px', '22px', 'rgb(176, 176, 176)'])
+    expect(await styles(page, content('touch'), ['font-size', 'line-height'])).toEqual(['16px', '24px'])
+  })
+
+  it('accordion/target and accordion/header: a press at each corner of the row opens or closes, and the chevron points up when open', async () => {
+    const page = await client.open()
+    const row = await box(page, header('reduced', 2))
+    const corners = [[1, 1], [row.width - 1, 1], [1, row.height - 1], [row.width - 1, row.height - 1]] as const
+    let open = false
+    for (const [x, y] of corners) {
+      const now = await box(page, header('reduced', 2))
+      await page.mouse.click(now.x + x, now.y + y)
+      open = !open
+      expect(await expanded(page, 'reduced')).toEqual([false, open, false])
+      expect(await style(page, part('reduced', 2, 'chevron'), 'rotate')).toBe(open ? '180deg' : 'none')
+    }
+  })
+
+  it('accordion/wrap: a long title and a long word go to more lines, and the header becomes higher', async () => {
+    const page = await client.open()
+    expect((await box(page, header('long', 1))).height).toBeGreaterThan(52)
+    expect((await box(page, part('long', 1, 'title'))).height).toBeGreaterThanOrEqual(40)
+    expect((await box(page, part('long', 1, 'summary'))).height).toBeGreaterThanOrEqual(32)
+    expect(await page.$eval('#long [data-mono="accordion"]', (el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect((await box(page, part('long', 1, 'chevron'))).width).toBe(18)
+  })
+
+  it('accordion/hover: the hover fill, the pressed fill, and with touch only the pressed fill', async () => {
+    const page = await client.open()
+    /** Waits for the end of the change of the fill. */
+    const settle = (on: Page, color: string) =>
+      on.waitForFunction(([s, c]) => getComputedStyle(document.querySelector(s as string) as Element).backgroundColor === c, [header('pointer', 2), color], { timeout: 2000 })
+    await settle(page, 'rgba(0, 0, 0, 0)')
+    await page.hover(header('pointer', 2))
+    await settle(page, 'rgb(30, 30, 30)')
+    await page.mouse.down()
+    await settle(page, 'rgb(46, 46, 46)')
+    await page.mouse.up()
+    const phone = await client.open({ hasTouch: true, isMobile: true })
+    await phone.tap(header('pointer', 2))
+    expect(await expanded(phone, 'pointer')).toEqual([false, true, false])
+    // The pressed fill goes away, and no hover fill stays after the tap.
+    await settle(phone, 'rgba(0, 0, 0, 0)')
+  })
+
+  it('accordion/focus: a ring of 2 px on the inner side of the header, with the corners of the container, and none after a press', async () => {
+    const page = await client.open()
+    const ring = ['outline-style', 'outline-width', 'outline-offset', 'outline-color']
+    await page.keyboard.press('Tab')
+    expect(await styles(page, header('pointer', 1), ring)).toEqual(['solid', '2px', '-2px', 'rgb(92, 163, 255)'])
+    expect(await style(page, header('pointer', 1), 'border-radius')).toBe('12px 12px 0px 0px')
+    expect(await style(page, header('pointer', 3), 'border-radius')).toBe('0px 0px 12px 12px')
+    // The ring of a control at the top of the content is not cut.
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Copy')
+    expect(await style(page, part('pointer', 1, 'content'), 'overflow')).toBe('visible')
+    await page.click(header('light', 2))
+    expect(await style(page, header('light', 2), 'outline-style')).toBe('none')
+    await page.focus(header('light', 1))
+    await page.keyboard.press('Tab')
+    expect(await style(page, header('light', 2), 'outline-color')).toBe('rgb(31, 111, 224)')
+  })
+
+  it('accordion/role and accordion/closed: the accessibility tree and the tab stops have the open content only', async () => {
+    const page = await client.open()
+    const cdp = await page.context().newCDPSession(page)
+    const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#pointer' })
+    const find = async (role: string) => {
+      const { nodes } = await cdp.send('Accessibility.queryAXTree', { nodeId, role })
+      return nodes.filter((n) => !n.ignored).map((n) => [n.name?.value, n.properties?.find((p) => p.name === 'expanded')?.value.value])
+    }
+    expect(await find('heading')).toHaveLength(3)
+    expect(await find('region')).toEqual([['Materials Cotton, washable', undefined]])
+    expect(await find('button')).toEqual([['Materials Cotton, washable', true], ['Copy', undefined], ['Delivery', false], ['Returns', false]])
+    expect([await find('link'), await find('paragraph')]).toEqual([[], []])
+    // A closed section has the height of its header and its line.
+    expect((await box(page, `#pointer [data-part="section"]:nth-child(2)`)).height).toBe(53)
+    const stops = []
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab')
+      stops.push(await page.evaluate(() => document.activeElement?.textContent))
+    }
+    expect(stops).toEqual(['Materials Cotton, washable', 'Copy', 'Delivery', 'Returns'])
+  })
+
+  it('accordion/find: a link to a part of a closed section opens the section', async () => {
+    const page = await client.open()
+    expect(await expanded(page, 'pointer')).toEqual([true, false, false])
+    await page.evaluate(() => void (location.hash = 'part'))
+    await page.waitForFunction((s) => document.querySelector(s)?.getAttribute('aria-expanded') === 'true', header('pointer', 3))
+    expect(await expanded(page, 'pointer')).toEqual([false, false, true])
+    await page.waitForFunction((s) => (document.querySelector(s) as HTMLElement).offsetHeight > 30, part('pointer', 3, 'content'))
+  })
+
+  it('accordion/direction: in right-to-left, the text is at the right and the chevron is at the left', async () => {
+    const page = await client.open()
+    const row = await box(page, header('rtl', 1))
+    const title = await box(page, part('rtl', 1, 'title'))
+    const chevron = await box(page, part('rtl', 1, 'chevron'))
+    expect(row.x + row.width - (title.x + title.width)).toBe(16)
+    expect(await style(page, part('rtl', 1, 'title'), 'text-align')).toBe('start')
+    expect(chevron.x - row.x).toBe(16)
+  })
+
+  it('accordion/motion: 200 ms with ease-in-out for the height and the chevron, and the content that closes gets no focus', async () => {
+    const page = await client.open()
+    for (const [name, prop] of [['content', 'height'], ['chevron', 'rotate']] as const) {
+      expect(await styles(page, part('pointer', 2, name), ['transition-property', 'transition-duration', 'transition-timing-function'])).toEqual([prop, '0.2s', 'cubic-bezier(0.65, 0, 0.35, 1)'])
+    }
+    // Stops the two transitions at their center: each panel has approximately half of its height.
+    const half = await page.evaluate(
+      async ([press, opens, closes]) => {
+        const get = (s: string) => document.querySelector(s) as HTMLElement
+        const from = get(closes as string).offsetHeight
+        get(press as string).click()
+        while (get(opens as string).getAnimations().length === 0 || get(closes as string).getAnimations().length === 0) await new Promise(requestAnimationFrame)
+        const share = (s: string) => {
+          for (const a of get(s).getAnimations()) {
+            a.pause()
+            a.currentTime = 100
+          }
+          return get(s).getBoundingClientRect().height / (s === closes ? from : get(s).scrollHeight)
+        }
+        return { opens: share(opens as string), closes: share(closes as string), inert: get(closes as string).inert }
+      },
+      [header('pointer', 2), part('pointer', 2, 'content'), part('pointer', 1, 'content')],
+    )
+    expect(half.opens).toBeCloseTo(0.5, 1)
+    expect(half.closes).toBeCloseTo(0.5, 1)
+    expect(half.inert).toBe(true)
+  })
+
+  it('accordion/motion-reduced: no animation, with the attribute and with the option of the system', async () => {
+    /** Presses the second header. Tells if an animation runs in one of the next frames, and if the change is then complete. */
+    const press = (page: Page, id: string) =>
+      page.evaluate(
+        async ([button, closes, opens, chevron]) => {
+          const get = (s: string | undefined) => document.querySelector(s as string) as HTMLElement
+          get(button).click()
+          let animated = false
+          for (let i = 0; i < 4; i++) {
+            await new Promise(requestAnimationFrame)
+            if ([closes, opens, chevron].some((s) => get(s).getAnimations().length > 0)) animated = true
+          }
+          const height = get(opens).offsetHeight
+          return { animated, complete: height > 30 && height === get(opens).scrollHeight && get(closes).offsetHeight === 0 && getComputedStyle(get(chevron)).rotate === '180deg' }
+        },
+        [header(id, 2), part(id, 1, 'content'), part(id, 2, 'content'), part(id, 2, 'chevron')],
+      )
+    const page = await client.open()
+    expect(await press(page, 'pointer')).toEqual({ animated: true, complete: false })
+    expect(await press(page, 'reduced')).toEqual({ animated: false, complete: true })
+    const system = await client.open({ reducedMotion: 'reduce' })
+    expect(await press(system, 'pointer')).toEqual({ animated: false, complete: true })
+  })
+})

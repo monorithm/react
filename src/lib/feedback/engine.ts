@@ -87,11 +87,9 @@ export function createSoundEngine(context: AudioContext): SoundEngine {
         gain.gain.linearRampToValueAtTime(0, from + ms / 1000)
         source.stop(from + ms / 1000)
       }
+      source.loop = loop !== undefined
       source.start(at)
-      if (loop) {
-        source.loop = true
-        ramp(at + loop.limitMs / 1000, loop.fadeMs)
-      }
+      if (loop) ramp(at + loop.limitMs / 1000, loop.fadeMs)
       return { fade: (ms) => ramp(context.currentTime, ms), cut: () => source.stop() }
     },
     dispose() {

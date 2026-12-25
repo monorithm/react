@@ -8,6 +8,8 @@ export interface ComboboxOption {
   value: string
   /** The name of the option. The matched part of the name is bold (combobox/match-sign). */
   label: string
+  /** The language of the name, if it is not the language of the page: "de" for "Deutsch". */
+  lang?: string
   /** The place of the option in its hierarchy, below the name: "Home > Garden" (combobox/path). */
   path?: string
   /** The cause that the option is not available, with a lock: "Approval needed" (combobox/locked). */
