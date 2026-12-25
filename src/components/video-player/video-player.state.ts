@@ -64,6 +64,7 @@ type Handlers = Pick<
   | 'onVolumeChange'
   | 'onEnded'
   | 'onError'
+  | 'onEmptied'
 >
 
 const START: Item = { playing: false, waiting: false, ended: false, failed: false, time: 0, loaded: 0 }
@@ -98,17 +99,26 @@ export function useVideo(ref: RefObject<HTMLVideoElement | null>, options: Video
   /** The time to go to after a new load. */
   const resume = useRef(0)
 
-  // A new video starts at the beginning, in the state before the first play.
+  // A new video starts at the beginning, in the state before the first play. If there was no address, the user can wait for the
+  // video: the spinner then stays.
   const [current, setCurrent] = useState(src)
   if (current !== src) {
     setCurrent(src)
-    setItem(START)
+    setItem(({ playing, waiting }) => (current ? START : { ...START, playing, waiting }))
     setKnown(undefined)
   }
+  const last = useRef(src)
   useLayoutEffect(() => {
-    // The user pressed play before the app gave the address: the browser starts the video now, with no new event play.
     const el = ref.current
+    const hadAddress = Boolean(last.current)
+    last.current = src
+    // With no address, the browser continues with the old video until the next load.
+    if (el && hadAddress && !src) el.load()
+    // The address can come in the same task as the press. The browser then stops the start.
+    if (el?.paused && !hadAddress && src && wanted.current) return void start(el)
+    // The user pressed play before the app gave the address: the browser starts the video now, with no new event play.
     if (el && !el.paused) return change({ playing: true, waiting: el.readyState < HAVE_FUTURE_DATA })
+    setItem((item) => (item.playing || item.waiting ? { ...item, playing: false, waiting: false } : item))
     // A new address stops the video, and the browser sends no event pause.
     if (running.current) onPause?.()
     running.current = false
@@ -179,7 +189,8 @@ export function useVideo(ref: RefObject<HTMLVideoElement | null>, options: Video
       if (!ref.current || !length) return
       const time = Math.min(Math.max(next, 0), length)
       ref.current.currentTime = time
-      change({ time, ended: false })
+      // video-player/ended: Safari sends no event for a move that does not change the time, for example a second move to the end.
+      change({ time, ended: ref.current.ended })
     },
     mute: (next) => {
       if (!ref.current) return
@@ -209,12 +220,14 @@ export function useVideo(ref: RefObject<HTMLVideoElement | null>, options: Video
     onWaiting: () => change({ waiting: true }),
     onPause: (event) => {
       change({ playing: false, waiting: false })
-      // At the end, the element sends pause and then ended.
-      if (event.currentTarget.ended) return
+      // At the end, the element sends pause and then ended. After a failure, it can also send pause: the video stopped before.
+      if (event.currentTarget.ended || !running.current) return
       running.current = false
+      // An address that comes later does not start it again.
+      wanted.current = false
       onPause?.()
     },
-    // video-player/ended: the user can also move the video to its end. The browser sends no event ended for the first move.
+    // video-player/ended: the user can also move the video to its end. Some browsers send no event ended for the first move.
     onTimeUpdate: (event) => {
       const el = event.currentTarget
       // The step to the first picture is not a movement: the time stays 0.
@@ -237,6 +250,15 @@ export function useVideo(ref: RefObject<HTMLVideoElement | null>, options: Video
       running.current = false
       change({ playing: false, waiting: false, failed: true })
       onError?.()
+    },
+    // A library can give a different video to the element. The browser stops the old one, and sends no event pause.
+    onEmptied: (event) => {
+      if (!running.current || !event.currentTarget.paused) return
+      running.current = false
+      wanted.current = false
+      setItem(START)
+      setKnown(undefined)
+      onPause?.()
     },
   }
 

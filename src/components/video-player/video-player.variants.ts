@@ -45,9 +45,11 @@ export const picture = 'absolute inset-0 block size-full object-contain'
 
 /**
  * video-player/size: a small player with a larger text has the time on a line of its own above the controls, for example a
- * player of 358 px with a text size of 200 %. The parts above the controls read the height of this line.
+ * player of 358 px with a text size of 200 %. The parts above the controls read the height of this line. At the normal text
+ * size, two lines of the time are not higher than a control, thus the time stays next to the controls. The first part of the
+ * limit gives this. The second part is the width of the controls and of a long time, for example 1:01:40 / 1:30:00.
  */
-const timeLine = '@max-[calc(9.5rem_+_60px)]:[--player-time-line:calc(var(--mono-line-height-caption)_+_var(--mono-video-player-control-gap))]'
+const timeLine = '@max-[min(50rem_-_600px,8rem_+_264px)]:[--player-time-line:calc(var(--mono-line-height-caption)_+_var(--mono-video-player-control-gap))]'
 
 /** The center: only its parts take a press. */
 export const center = [
@@ -99,7 +101,8 @@ export const failure = [
   'absolute inset-0 flex flex-col items-center justify-center text-center text-mono-caption wrap-anywhere',
   'gap-(--mono-video-player-center-gap) p-(--mono-video-player-failure-padding)',
   'bg-mono-media-ground bg-[image:linear-gradient(var(--mono-color-role-danger-soft),var(--mono-color-role-danger-soft))]',
-  'forced-colors:forced-color-adjust-auto',
+  // Firefox keeps the color that comes from the parent, thus the text has the color of the system here.
+  'forced-colors:forced-color-adjust-auto forced-colors:text-[CanvasText]',
 ].join(' ')
 
 /**
@@ -129,7 +132,7 @@ export const wideOnly = '@max-[480px]:hidden'
  */
 export const timeText = [
   'ms-(--mono-video-player-time-inset) min-w-0 flex-[1_1_var(--player-time-width,0%)] font-mono-code text-mono-caption tabular-nums',
-  '@max-[calc(9.5rem_+_60px)]:[--player-time-width:100%] @max-[calc(9.5rem_+_60px)]:order-first',
+  '@max-[min(50rem_-_600px,8rem_+_264px)]:[--player-time-width:100%] @max-[min(50rem_-_600px,8rem_+_264px)]:order-first',
 ].join(' ')
 export const timeLength = 'whitespace-nowrap'
 
