@@ -174,7 +174,7 @@ describe.concurrent('Form in Chrome', () => {
     }
   })
 
-  it('form/summary, form/summary-field, form/motion, form/enter: a form that is higher than the window', async () => {
+  it('form/summary, form/summary-field, form/motion, form/enter: a form that is higher than the window', async ({ expect }) => {
     const page = await open('long', { width: 390, height: 500, hasTouch: true })
     await page.addStyleTag({ content: 'html { scroll-behavior: smooth }' })
     // The positions of the page in the frames after the press: the start and the summary, and no position between them.
