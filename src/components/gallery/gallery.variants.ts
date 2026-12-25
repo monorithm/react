@@ -8,12 +8,14 @@ import { FOCUS } from '@monorithm/react/lib/row'
 
 const REDUCED = 'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none'
 /**
- * The part shows when the pointer is on the photo, and when a control in it has the focus of the keyboard. A part that
- * does not show takes no press: on a touch screen, the press goes to the photo (gallery/viewer, gallery/zoom).
+ * The part shows when the pointer is on the photo or on the tip of a control, and when a control in it has the focus of the
+ * keyboard. A part that does not show takes no press: on a touch screen, the press goes to the photo (gallery/viewer,
+ * gallery/zoom).
  */
 const onHover = [
   'pointer-events-none opacity-0 transition-opacity duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   'group-hover/photo:pointer-events-auto group-hover/photo:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100',
+  'has-[[data-mono-tip=open]]:pointer-events-auto has-[[data-mono-tip=open]]:opacity-100',
   REDUCED,
 ].join(' ')
 
