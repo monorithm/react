@@ -75,8 +75,8 @@ export function VideoFeed({ label, children, onIndexChange, id, className, 'aria
     const next = posts[from + step]
     if (!next) return
     goal.current = { index: from + step, until: performance.now() + SCROLL }
-    // The focus goes with the post, thus Space operates the video in view.
-    if (document.activeElement !== list) next.querySelector<HTMLElement>('[data-part=surface],button')?.focus({ preventScroll: true })
+    // The focus goes with the post, thus Space operates the video in view, or tries again after a failure.
+    if (document.activeElement !== list) next.querySelector<HTMLElement>('[data-part=surface],[data-part=failure] button')?.focus({ preventScroll: true })
     // feed-video/motion
     list.scrollTo({ top: list.scrollTop + travel(next), behavior: prefersReducedMotion(list) ? 'instant' : 'smooth' })
   }

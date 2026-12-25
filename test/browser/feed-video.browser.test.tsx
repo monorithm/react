@@ -3,7 +3,7 @@
 // Chrome of the computer. Each test name starts with the id of a clause of ir/contracts/feed-video.json.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { axeFindings, giveImage, iconMotion, iconSize, live, type Live, type LiveOptions, longWord, ROOT, SHOW } from './media.live'
+import { axeFindings, giveImage, iconMotion, iconSize, live, type Live, type LiveOptions, longWord, ROOT, SHOW, textSize } from './media.live'
 
 const ENTRY = `import { createElement as h, useState } from 'react'
 import { clip } from '${ROOT}/playground/media/video'
@@ -18,11 +18,16 @@ function Save() {
 const rail = [h(Save, { key: 1 }), h(FeedAction, { key: 2, label: 'Share', icon: h(IconShare) })]
 window.film = async () => Array.from(new Uint8Array(await (await fetch(await clip({ seconds: 6, width: 90, height: 160 }))).arrayBuffer()))
 const tabs = h(SegmentedControl, { label: 'Feed', segments: [{ value: 'a', label: 'Following' }, { value: 'b', label: 'For you' }], defaultValue: 'b' })
-window.mount = ({ count = 3, bad, alone, long, control, ...props }) => {
+const fields = ['select', 'textarea', 'summary'].map((type) => type === 'summary'
+  ? h('details', { key: type }, h('summary', null, 'More'), 'Two colors') : h(type, { key: type, 'aria-label': type }, type === 'select' ? h('option', null, 'Small') : undefined))
+window.mount = ({ count = 3, bad, alone, over, long, control, ...props }) => {
   const posts = Array.from({ length: count }, (_, i) => h(FeedVideo, {
     key: i, src: i === bad ? '/none.webm' : '/film.webm?' + i, title: 'Post ' + (i + 1), poster: '/poster.svg', heading: control ? tabs : 'For you', locale: 'en',
-    actions: i === 2 ? undefined : rail, children: h('span', { 'data-part': 'text' }, 'New bags are available. '.repeat(long ? 90 : 1)), ...props }))
-  show(alone ? posts : h(VideoFeed, { label: 'For you' }, posts))
+    actions: i === 2 ? undefined : rail, children: [h('span', { key: 1, 'data-part': 'text' }, 'New bags are available. '.repeat(long ? 90 : 1)), control ? h('div', { key: 2 }, fields) : null], ...props }))
+  const list = h(VideoFeed, { label: 'For you' }, posts)
+  // The feed over a page that has a video.
+  const below = () => h('div', null, h(FeedVideo, { src: '/film.webm?below', title: 'Below', locale: 'en' }), h('div', { style: { position: 'fixed', inset: 0 } }, list))
+  show(alone ? posts : over ? below() : list)
 }`
 
 const WIDE: LiveOptions = { viewport: { width: 1024, height: 700 } }
@@ -78,7 +83,7 @@ beforeAll(async () => {
 afterAll(() => env?.browser.close())
 
 describe('Feed video in Chrome', () => {
-  it('feed-video/start: a swipe brings the next post, which starts without sound, and the last one stops', async () => {
+  it('feed-video/start: a swipe brings the next post, which starts without sound, and over a page with a video only the feed plays', async () => {
     await open(PHONE)
     await expect.poll(states).toEqual(['playing', 'idle', 'idle'])
     expect((await video()).muted).toBe(true)
@@ -91,6 +96,16 @@ describe('Feed video in Chrome', () => {
     // The scroll stops at a post.
     await expect.poll(async () => (await box('picture', 2)).y).toBe(0)
     expect((await video()).paused).toBe(true)
+    await open(WIDE, { count: 4, over: true })
+    // The first item is the video of the page. It never starts, also between two posts.
+    await post(1).locator('video').evaluate((el) => el.addEventListener('play', () => document.body.setAttribute('data-below', '')))
+    await expect.poll(states).toEqual(['idle', 'playing', 'idle', 'idle', 'idle'])
+    await page.getByRole('feed').focus()
+    for (const now of [2, 3]) {
+      await page.keyboard.press('ArrowDown')
+      await expect.poll(async () => (await states()).indexOf('playing')).toBe(now)
+    }
+    expect([await post(5).locator('video').getAttribute('poster'), await page.evaluate(() => document.body.hasAttribute('data-below'))]).toEqual(['/poster.svg', false])
   })
 
   it('feed-video/layout and feed-video/target: on a phone, from edge to edge with the parts on the picture', async () => {
@@ -150,12 +165,16 @@ describe('Feed video in Chrome', () => {
     for (const [ratio, width, height] of [
       ['square', 668, 668],
       ['portrait', 534, 668],
-      ['wide', 912, 513],
+      ['wide', 888, 500],
     ] as const) {
       await open(WIDE, { ratio })
       const [picture, rail] = [await box('picture'), await box('actions')]
-      expect([picture.width, picture.height, picture.x + picture.width / 2, picture.y + picture.height / 2].map(Math.round)).toEqual([width, height, 512, 350])
+      expect([picture.width, picture.x + picture.width / 2, picture.y + picture.height / 2].map(Math.round)).toEqual([width, 512, 350])
+      // The height comes from the ratio. The browsers round it in different ways.
+      expect(Math.abs(picture.height - height)).toBeLessThan(1)
       expect(Math.round(picture.y + picture.height - rail.y - rail.height)).toBe(20)
+      // The focus ring of an action has room in the feed.
+      expect(1024 - rail.x - (await box('action')).width).toBeGreaterThanOrEqual(12)
     }
   })
 
@@ -192,6 +211,16 @@ describe('Feed video in Chrome', () => {
       return [(text?.y ?? 0) < label.y + label.height, await css('length', 'visibility')]
     }
     await expect.poll(over).toEqual([true, 'hidden'])
+    // Only the information changes, and the window keeps its size.
+    const say = (times: number) =>
+      part('information').evaluate((el, n) => {
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text
+        text.data = 'New bags are available. '.repeat(n)
+      }, times)
+    await say(1)
+    await expect.poll(over).toEqual([false, 'visible'])
+    await say(36)
+    await expect.poll(over).toEqual([true, 'hidden'])
     await page.setViewportSize({ width: 667, height: 760 })
     await expect.poll(over).toEqual([false, 'visible'])
   })
@@ -211,6 +240,16 @@ describe('Feed video in Chrome', () => {
     const following = post(1).getByRole('radio', { name: 'Following' })
     await following.tap()
     expect([await following.getAttribute('aria-checked'), (await states())[0]]).toEqual(['true', 'playing'])
+    // Each type of control in the information takes its press.
+    const taken = await part('information').evaluate((el) =>
+      [...el.querySelectorAll('select, textarea, summary')].map((field) => {
+        const b = field.getBoundingClientRect()
+        return field === document.elementFromPoint(b.x + 5, b.y + b.height / 2)
+      }),
+    )
+    expect(taken).toEqual([true, true, true])
+    await post(1).getByText('More').tap()
+    expect([await part('information').locator('details').getAttribute('open'), (await states())[0]]).toEqual(['', 'playing'])
   })
 
   it('feed-video/feed: the down key goes to the next post with the focus, and only the posts near it load', async () => {
@@ -265,6 +304,27 @@ describe('Feed video in Chrome', () => {
     expect(await longWord(page, '[data-part="failure"]')).toBe(0)
     await page.locator('[role="feed"]').evaluate((el) => el.scrollTo({ top: 760, behavior: 'instant' }))
     await expect.poll(states).toEqual(['failed', 'playing', 'idle'])
+    // In a low picture, a long information scrolls below the problem.
+    for (const ratio of ['wide', 'square']) {
+      await open(PHONE, { bad: 0, alone: true, count: 1, long: true, ratio }, { 'data-density': 'touch' })
+      await expect.poll(states).toEqual(['failed'])
+      const [picture, sound, failure, info] = [await box('picture'), await box('sound'), await box('failure'), await box('information')]
+      expect([sound.y + sound.height <= failure.y, failure.y + failure.height <= info.y, info.height > 40, info.y + info.height]).toEqual([true, true, true, picture.y + picture.height])
+      const again = part('failure').getByRole('button')
+      expect(await again.evaluate((el) => {
+        const b = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+      })).toBe(true)
+      expect(await part('information').locator('> *').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    }
+    // With a text size of 200 % in a small window, the user scrolls to Try again.
+    await open({ viewport: { width: 320, height: 568 }, touch: true }, { bad: 0, alone: true, count: 1, ratio: 'wide' }, { 'data-density': 'touch' })
+    await expect.poll(states).toEqual(['failed'])
+    await textSize(page, 200)
+    const again = part('failure').getByRole('button')
+    await again.scrollIntoViewIfNeeded()
+    const [low, action] = [await box('picture'), await again.boundingBox()]
+    expect([(action?.y ?? 0) >= low.y, (action?.y ?? 0) + (action?.height ?? 0) <= low.y + low.height]).toEqual([true, true])
   })
 
   it('feed-video/motion: with reduced motion, the next post is there at once and the icons only fade', async () => {
@@ -300,6 +360,13 @@ describe('Feed video in Chrome', () => {
     expect((await size())[1]).toBe(700)
     await open(WIDE, { alone: true, count: 1, ratio: 'square' })
     expect(await size()).toEqual([700, 700])
+    // The actions can be higher than a small picture. The picture keeps its ratio.
+    await open(WIDE, { alone: true, count: 1, ratio: 'wide' })
+    await page.evaluate(() => Object.assign((document.getElementById('app') as HTMLElement).style, { width: '260px' }))
+    await expect.poll(async () => (await box('picture')).width).toBeLessThan(260)
+    const [low, rail] = [await box('picture'), await box('actions')]
+    // The actions have a space of 20 px below them.
+    expect([Math.round((low.width / low.height) * 100), rail.height + 20 > low.height]).toEqual([178, true])
     // On a phone, a low picture has no room for the actions: they are next to it, and the sound stays free.
     const free = (name: string) => part(name).evaluate((el) => {
       const b = el.getBoundingClientRect()
@@ -309,11 +376,14 @@ describe('Feed video in Chrome', () => {
       await open({ viewport: { width: 320, height: 568 }, touch: true }, { alone: true, count: 1, ratio })
       await part('sound').waitFor()
       const [picture, actions] = [await box('picture'), await box('actions')]
-      expect([Math.round((picture.width / picture.height) * 100), actions.x - picture.x - picture.width, actions.y >= 0, actions.x + actions.width <= 320, await free('sound')]).toEqual([ratio === 'wide' ? 178 : 100, 12, true, true, true])
+      expect([Math.round((picture.width / picture.height) * 100), actions.x - picture.x - picture.width, actions.y >= 0, 320 - actions.x - actions.width, await free('sound')]).toEqual([ratio === 'wide' ? 178 : 100, 12, true, 4, true])
     }
     // In a low window, the picture is not as wide as the post, and the actions stay on it.
     await open({ viewport: { width: 667, height: 375 }, touch: true }, { alone: true, count: 1 })
     const [picture, actions] = [await box('picture'), await box('actions')]
     expect([Math.round(picture.width), actions.x > picture.x, actions.x + actions.width <= picture.x + picture.width]).toEqual([211, true, true])
+    // The scrim of the actions ends at the edge of the picture.
+    const scrimAt = (x: number) => page.evaluate(([a, b]) => document.elementFromPoint(a ?? 0, b ?? 0)?.closest('[data-part=actions]') !== null, [x, actions.y + actions.height / 2])
+    expect([await scrimAt(picture.x + picture.width - 1), await scrimAt(picture.x + picture.width + 3)]).toEqual([true, false])
   })
 })

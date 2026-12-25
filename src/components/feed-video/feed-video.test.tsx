@@ -14,7 +14,7 @@ import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { tokens } from '@monorithm/react/tokens/values'
 import { FeedAction, FeedVideo, type FeedVideoProps, VideoFeed } from '.'
 import { setSound } from './feed-video.sound'
-import { actionCount, actions, actionsInFeed, actionsNext, actionsOnPicture, film, information, picture, pictureAlone, pictureInFeed, postInFeed, postRatios, progress, top } from './feed-video.variants'
+import { actionCount, actions, actionsInFeed, actionsNext, actionsOnPicture, film, informationShade, picture, pictureAlone, pictureInFeed, postInFeed, postRatios, progress, top } from './feed-video.variants'
 import { MIN_PART } from './feed-video.view'
 
 const contract = loadContract('feed-video')
@@ -161,6 +161,88 @@ describe('FeedVideo', () => {
     expect([state('One'), state('Two')]).toEqual(['playing', 'idle'])
   })
 
+  it('feed-video/start: the video of a feed over the page plays, and the video below the feed does not start between two posts', async () => {
+    const changed = vi.fn()
+    const Page = ({ open }: { open: boolean }) => (
+      <>
+        <Post title="Page" />
+        {open ? (
+          <VideoFeed label="For you" onIndexChange={changed}>
+            {['One', 'Two', 'Three'].map((name) => (
+              <Post key={name} title={name} poster="poster.jpg" />
+            ))}
+          </VideoFeed>
+        ) : null}
+      </>
+    )
+    const { rerender } = render(<Page open={false} />)
+    await view({ Page: 1 })
+    // The user pressed the video before the app opens the feed.
+    await press(surface('Page'))
+    await press(surface('Page'))
+    expect(state('Page')).toBe('playing')
+    await act(async () => rerender(<Page open />))
+    await view({ One: 1 })
+    const states = () => ['Page', 'One', 'Two', 'Three'].map((name) => state(name))
+    expect(states()).toEqual(['idle', 'playing', 'idle', 'idle'])
+    await view({ One: 0.4, Two: 0.5 })
+    expect(states()).toEqual(['idle', 'idle', 'idle', 'idle'])
+    await view({ One: 0, Two: 1 })
+    expect([states(), changed.mock.calls, videoOf('Three').hasAttribute('poster')]).toEqual([['idle', 'idle', 'playing', 'idle'], [[1]], true])
+    // The feed is not in view, for example in a dialog that is hidden and stays in the page.
+    await view({ Two: 0 })
+    expect(state('Page')).toBe('playing')
+    await view({ Two: 1 })
+    expect(states()).toEqual(['idle', 'idle', 'playing', 'idle'])
+    // The feed closes, and no part of the page changes its position.
+    rerender(<Page open={false} />)
+    await act(async () => {})
+    expect(state('Page')).toBe('playing')
+  })
+
+  it('feed-video/start: a change of the page below an open feed does not stop the feed', async () => {
+    show(
+      <>
+        <Post title="Page" />
+        <Post title="Next" />
+        <VideoFeed label="For you">
+          <Post title="One" />
+        </VideoFeed>
+      </>,
+    )
+    const states = () => ['Page', 'Next', 'One'].map((name) => state(name))
+    await view({ Page: 1 })
+    await view({ One: 1 })
+    expect(states()).toEqual(['idle', 'idle', 'playing'])
+    // For example a turn of the phone, or an image that loads late.
+    await view({ Page: 0, Next: 1 })
+    expect(states()).toEqual(['idle', 'idle', 'playing'])
+  })
+
+  it('feed-video/start: a feed next to a different video knows its post in view, and a press or a new post plays', async () => {
+    const changed = vi.fn()
+    show(
+      <>
+        <Post title="Page" />
+        <VideoFeed label="For you" onIndexChange={changed}>
+          {['One', 'Two', 'Three'].map((name) => (
+            <Post key={name} title={name} poster="poster.jpg" />
+          ))}
+        </VideoFeed>
+      </>,
+    )
+    const states = () => ['Page', 'One', 'Two'].map((name) => state(name))
+    // The two come into view at the same time: the feed plays.
+    await view({ Page: 1, One: 1 })
+    expect(states()).toEqual(['idle', 'playing', 'idle'])
+    await press(surface('Page'))
+    expect(states()).toEqual(['playing', 'idle', 'idle'])
+    // A dialog that hides the page does not change the post in view.
+    expect(changed).not.toHaveBeenCalled()
+    await view({ One: 0, Two: 1 })
+    expect([states(), changed.mock.calls, videoOf('Three').hasAttribute('poster')]).toEqual([['idle', 'idle', 'playing'], [[1]], true])
+  })
+
   it('feed-video/stop: out of view or with a page that is not visible, and it continues from the same time', async () => {
     const stopped = vi.fn()
     show(<Post onPause={stopped} />)
@@ -289,6 +371,30 @@ describe('FeedVideo', () => {
     expect([state(), part('play-icon') !== null]).toEqual(['paused', true])
   })
 
+  it('feed-video/press: with the data saver, a press before the address plays the video when the address comes', async () => {
+    const [played, paused] = [vi.fn(), vi.fn()]
+    const ui = (src: string | undefined) => <Post dataSaver src={src} onPlay={played} onPause={paused} />
+    const { rerender } = render(ui(undefined))
+    await view({ [NAME]: 1 })
+    await press(surface())
+    await act(async () => rerender(ui('film.webm')))
+    expect([state(), videoOf().paused, played.mock.calls.length, paused.mock.calls.length]).toEqual(['waiting', false, 1, 0])
+    fireEvent.playing(videoOf())
+    expect(state()).toBe('playing')
+    // A different address stops the video, and the post shows its poster again.
+    playing.delete(videoOf())
+    await act(async () => rerender(ui('next.webm')))
+    expect([state(), videoOf().paused, paused.mock.calls.length]).toEqual(['poster', true, 1])
+  })
+
+  it('feed-video/start: a new address starts the new video in view', async () => {
+    const { rerender } = render(<Post />)
+    await view({ [NAME]: 1 })
+    playing.delete(videoOf())
+    await act(async () => rerender(<Post src="next.webm" />))
+    expect([state(), play.mock.calls.length]).toEqual(['playing', 2])
+  })
+
   it('feed-video/sound: the next video has the same option', async () => {
     show(
       <>
@@ -317,6 +423,20 @@ describe('FeedVideo', () => {
     expect(screen.getByRole('button', { name: 'Turn on sound' })).toBeTruthy()
   })
 
+  it('feed-video/sound: with an address that comes late, the video also plays without the sound', async () => {
+    setSound(true)
+    // With no address, the element waits, and the browser does not tell the result.
+    play.mockImplementationOnce(function (this: HTMLMediaElement) {
+      playing.add(this)
+      return new Promise(() => {})
+    })
+    const { rerender } = render(<Post src={undefined} />)
+    await view({ [NAME]: 1 })
+    strict = true
+    await act(async () => rerender(<Post />))
+    expect([state(), videoOf().muted]).toEqual(['playing', true])
+  })
+
   it('feed-video/press: when the browser permits no start, the play icon shows', async () => {
     play.mockImplementation(() => Promise.reject(new DOMException('No press', 'NotAllowedError')))
     show(<Post />)
@@ -337,7 +457,7 @@ describe('FeedVideo', () => {
 
   it('feed-video/scrim: a shade behind the top, behind the information, and behind the actions', () => {
     expect(top).toContain('var(--mono-color-media-scrim)_calc(100%-var(--mono-feed-video-top-fade))')
-    expect(information).toContain('var(--mono-color-media-shade)_calc(100%-var(--mono-feed-video-information-fade))')
+    expect(informationShade).toContain('var(--mono-color-media-shade)_calc(100%-var(--mono-feed-video-information-fade))')
     expect(actionsOnPicture).toContain('max-mono-tablet:before:bg-mono-media-scrim')
     expect([contract.tokens['top.shade'], contract.tokens['information.shade'], contract.tokens['actions.shade']]).toEqual(['color.media.scrim', 'color.media.shade', 'color.media.scrim'])
   })
@@ -458,6 +578,22 @@ describe('FeedVideo', () => {
     expect(scrolls).toHaveLength(3)
   })
 
+  it('feed-video/failed: an arrow key to a post that failed gives the focus to Try again', () => {
+    show(
+      <VideoFeed label="For you">
+        <Post title="One" />
+        <Post title="Two" heading={<button type="button">Following</button>} />
+      </VideoFeed>,
+    )
+    fireEvent.error(videoOf('Two'))
+    // feed-video/forced-colors: Firefox keeps a text color that comes from the parent. Chrome does not, thus its test cannot see this.
+    expect(post('Two').querySelector('[data-part="parts"]')?.className).toContain('forced-colors:text-[CanvasText]')
+    screen.getByRole('feed').scrollTo = vi.fn() as unknown as HTMLElement['scrollTo']
+    surface('One').focus()
+    fireEvent.keyDown(surface('One'), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(within(post('Two')).getByRole('button', { name: 'Try again' }))
+  })
+
   it('feed-video/feed: only the post in view and the post on each side of it load', async () => {
     show(
       <VideoFeed label="For you">
@@ -476,8 +612,8 @@ describe('FeedVideo', () => {
 
   it('feed-video/feed: the app knows the position of each new post in view', async () => {
     const changed = vi.fn()
-    const Feed = ({ names }: { names: string[] }) => (
-      <VideoFeed label="For you" onIndexChange={changed}>
+    const Feed = ({ names, onChange = changed }: { names: string[]; onChange?: (index: number) => void }) => (
+      <VideoFeed label="For you" onIndexChange={onChange}>
         {names.map((name) => (
           <Post key={name} title={name} />
         ))}
@@ -498,6 +634,11 @@ describe('FeedVideo', () => {
     // The app adds a post before the post in view.
     rerender(<Feed names={['New', 'One', 'Two', 'Three']} />)
     expect(changed.mock.calls.at(-1)).toEqual([1])
+    // The feed calls the function of the last render.
+    const [calls, next] = [changed.mock.calls.length, vi.fn()]
+    rerender(<Feed names={['New', 'One', 'Two', 'Three']} onChange={next} />)
+    await view({ One: 0, Two: 1 })
+    expect([changed.mock.calls.length, next.mock.calls]).toEqual([calls, [[2]]])
   })
 
   it('feed-video/feed: a control in a post that uses an arrow key keeps it', () => {
@@ -617,7 +758,10 @@ describe('FeedVideo', () => {
     show(<Post />)
     await view({ [NAME]: 1 })
     await press(part('sound'))
-    expect(feedback.calls).toEqual(['play'])
+    // The element of this test never plays, thus each press on the picture starts it.
+    await press(surface())
+    await press(surface())
+    expect(feedback.calls).toEqual(['play', 'play', 'play'])
   })
 
   it('feed-video/role: a translation that is missing keeps the English text', () => {

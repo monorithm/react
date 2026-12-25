@@ -12,12 +12,19 @@ export const feed = [
   'focus-visible:outline-solid focus-visible:outline-(length:--mono-focus-ring-width) focus-visible:outline-mono-ring focus-visible:-outline-offset-(--mono-focus-ring-width)',
 ].join(' ')
 
-/** A post. It cuts the soft edge of the scrim of the actions, thus the scrim is only on the picture. */
 export const post = [
-  'group/post relative flex w-full min-w-0 justify-center text-start max-mono-tablet:overflow-clip',
+  'group/post relative flex w-full min-w-0 justify-center text-start',
   '[--media-center-size:var(--mono-feed-video-center-size)] [--media-center-icon:var(--mono-feed-video-center-icon)]',
   '[--media-center-spinner:var(--mono-feed-video-center-spinner)]',
   '[--media-pill-height:var(--mono-feed-video-length-height)] [--media-pill-padding:var(--mono-feed-video-length-padding)]',
+].join(' ')
+/**
+ * With the actions on the picture: the post cuts the soft edge of their scrim at the edges of the picture, thus the scrim is
+ * only on the picture. The edge of the picture with forced colors is 1 px out of the picture (--post-edge).
+ */
+export const postClip = [
+  'max-mono-tablet:overflow-clip forced-colors:[overflow-clip-margin:1px] forced-colors:[--post-edge:1px]',
+  'max-mono-tablet:[clip-path:inset(calc(-1*var(--post-edge,0px))_calc(var(--post-side,0px)-var(--post-edge,0px)))]',
 ].join(' ')
 /** The ratio of the video: the width divided by the height. */
 export const postRatios: Record<ImageFrameRatio, string> = {
@@ -28,12 +35,12 @@ export const postRatios: Record<ImageFrameRatio, string> = {
 }
 /**
  * A post in a feed has the height of the feed. In a wide window, a space separates two posts, and the post is the container
- * of its parts: --post-width is the largest width with the ratio of the video that has room in the post. The actions have
- * room at the end side, and the same space is at the start side.
+ * of its parts: --post-width is the largest width with the ratio of the video that has room in the post. The actions and
+ * their focus ring have room at the end side, and the same space is at the start side.
  */
 export const postInFeed = [
   'h-full shrink-0 snap-center snap-always mono-tablet:py-(--mono-space-4) mono-tablet:[container-type:size]',
-  'mono-tablet:[--post-width:min(100cqw_-_2_*_(var(--mono-feed-video-control-size)_+_var(--mono-feed-video-actions-gap-wide)),_100cqh_*_var(--post-ratio))]',
+  'mono-tablet:[--post-width:min(100cqw_-_2_*_(var(--mono-feed-video-control-size)_+_2_*_var(--mono-feed-video-actions-gap-wide)),_100cqh_*_var(--post-ratio))]',
 ].join(' ')
 /** On a phone, the picture has the ratio of the screen. A video that is not 9:16 shows complete, on the dark ground. */
 export const postComplete = 'max-mono-tablet:[--post-fit:contain]'
@@ -80,13 +87,21 @@ export const lengthPlace =
   'absolute inset-x-0 top-1/2 mt-[calc(var(--media-center-size)/2+var(--mono-feed-video-center-gap))] flex justify-center data-[covered]:invisible'
 
 /**
+ * The parts above the picture, from the top to the bottom: the top, the problem of a video that failed, and the information.
+ * A part does not cover the one above it, also in a low picture.
+ */
+const layer = 'absolute inset-0 flex flex-col'
+/** A press goes to the picture. */
+export const parts = `${layer} pointer-events-none`
+
+/**
  * The top: the name of the feed and the sound. The scrim has its full strength behind the two, then it fades. A press on it
  * goes to the picture, and a press on a control in it goes to the control. A control is not always a button: a segment of a
- * segmented control is an element with a tabindex.
+ * segmented control is an element with a tabindex. The soft edge of the scrim is behind the part below the top.
  */
 export const top = [
-  'pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-(--mono-space-2) [&_:is(a,button,input,label,[tabindex])]:pointer-events-auto',
-  'ps-(--mono-feed-video-top-padding-start) pe-(--mono-feed-video-top-padding-end) pb-(--mono-feed-video-top-padding-bottom)',
+  'flex shrink-0 items-center justify-between gap-(--mono-space-2) [&_:is(a,button,input,select,textarea,summary,label,[tabindex],[contenteditable])]:pointer-events-auto',
+  'ps-(--mono-feed-video-top-padding-start) pe-(--mono-feed-video-top-padding-end) pb-(--mono-feed-video-top-padding-bottom) -mb-(--mono-feed-video-top-padding-bottom)',
   // In a feed on a phone, the top is below the bar of the system.
   'pt-[calc(var(--mono-feed-video-top-offset)_+_var(--post-safe-top,0px))]',
   'bg-[image:linear-gradient(to_bottom,var(--mono-color-media-scrim)_calc(100%-var(--mono-feed-video-top-fade)),transparent)]',
@@ -98,12 +113,11 @@ export const topRow = 'flex min-h-(--mono-feed-video-control-size) min-w-0 items
 /** The label of the data saver: at the distance of the start side, because it is not a control. */
 export const saverPlace = 'me-[calc(var(--mono-feed-video-top-padding-start)-var(--mono-feed-video-top-padding-end))]'
 
-/** The shade at the bottom. It ends below the top row, thus a long text does not go over the two. */
-export const information = [
-  'pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 flex-col pt-(--mono-feed-video-information-fade) [&_:is(a,button,input,label,[tabindex])]:pointer-events-auto',
-  'max-h-[calc(100%_-_var(--mono-feed-video-top-offset)_-_var(--post-safe-top,0px)_-_var(--mono-feed-video-control-size))]',
-  'bg-[image:linear-gradient(to_top,var(--mono-color-media-shade)_calc(100%-var(--mono-feed-video-information-fade)),transparent)]',
-].join(' ')
+/** The information at the bottom. It uses the space below the top row, thus a long text does not go over the two. */
+export const information =
+  'relative mt-auto flex min-h-0 min-w-0 flex-col [&_:is(a,button,input,select,textarea,summary,label,[tabindex],[contenteditable])]:pointer-events-auto'
+export const informationShade =
+  'pt-(--mono-feed-video-information-fade) bg-[image:linear-gradient(to_top,var(--mono-color-media-shade)_calc(100%-var(--mono-feed-video-information-fade)),transparent)]'
 /**
  * The information on the shade. The end side stays free for the actions on a phone. A long text scrolls, and it takes the
  * focus: the arrow keys then scroll it.
@@ -137,7 +151,8 @@ export const actionsOnPicture = [
  * Thus they are next to the picture in each window.
  */
 export const actionsNext = [
-  'relative self-end ms-(--mono-feed-video-actions-gap-wide) mb-(--mono-feed-video-information-offset)',
+  // The end margin is the room for the focus ring.
+  'relative self-end ms-(--mono-feed-video-actions-gap-wide) me-(--mono-space-1) mb-(--mono-feed-video-information-offset)',
   '[--media-button-color:var(--mono-color-role-fg)] [--media-button-hover:var(--mono-color-role-hover)] [--media-button-pressed:var(--mono-color-role-pressed)]',
   '[--media-button-ring:var(--mono-color-role-ring)] [--media-button-gap:transparent]',
 ].join(' ')
@@ -167,9 +182,12 @@ export const actionCount = [
 export const progress = 'pointer-events-none absolute inset-x-0 bottom-0 h-(--mono-feed-video-progress-height) bg-mono-media-track'
 export const progressPart = 'block size-full origin-left scale-x-(--post-progress) bg-mono-media-fg'
 
-/** feed-video/failed: the shade is on the complete picture. */
-export const failure = [
-  'absolute inset-0 flex flex-col items-center justify-center gap-(--mono-space-2) bg-mono-media-shade p-(--mono-space-4) text-center text-mono-caption wrap-anywhere',
-  // feed-video/forced-colors: the message has the colors of the system, because it covers the picture.
-  'forced-colors:forced-color-adjust-auto',
-].join(' ')
+/**
+ * feed-video/failed: the shade is on the complete picture, behind each part. feed-video/forced-colors: the parts then have the
+ * colors of the system, because the shade covers the picture. Firefox keeps the text color that comes from the parent, thus
+ * the text has its color here. In a low picture with a large text of the user, the parts scroll, thus Try again is available.
+ */
+export const failedParts = `${layer} overflow-y-auto bg-mono-media-shade forced-colors:forced-color-adjust-auto forced-colors:text-[CanvasText]`
+/** The problem and Try again. They keep their size, and a long information scrolls below them. */
+export const failure =
+  'flex flex-[1_0_auto] flex-col items-center justify-center gap-(--mono-space-2) px-(--mono-space-4) py-(--mono-space-2) text-center text-mono-caption wrap-anywhere'

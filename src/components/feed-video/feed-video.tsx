@@ -31,13 +31,16 @@ import {
   actionsOnPicture,
   center,
   centerIcon,
+  failedParts,
   failure,
   film,
+  parts,
   picture,
   pictureAlone,
   pictureInFeed,
   post,
   postAlone,
+  postClip,
   postComplete,
   postInFeed,
   postNext,
@@ -137,7 +140,8 @@ export function FeedVideo({
   // feed-video/failed: the control with the focus goes away. The focus then goes to the control that replaces it.
   useKeptFocus(root, () => retryRef.current ?? surfaceRef.current)
 
-  const inView = useInView(frame)
+  const view = useInView(frame)
+  const inView = view === 'plays'
   // feed-video/layout: with no feed, a low picture has no room for the actions.
   const next = !place && Boolean(rail) && (ratio === 'square' || ratio === 'wide')
   const reduced = useReducedMotion(root)
@@ -178,9 +182,11 @@ export function FeedVideo({
   // feed-video/feed: the posts near the post in view load. A post with no feed always loads.
   const near = place?.near ?? true
   const { position, enter } = place ?? {}
+  // The feed also knows its post in view when a different video of the page plays.
+  const entered = view !== 'no'
   useEffect(() => {
-    if (inView && position !== undefined) enter?.(position)
-  }, [inView, position, enter])
+    if (entered && position !== undefined) enter?.(position)
+  }, [entered, position, enter])
 
   // feed-video/start and feed-video/stop
   useEffect(() => {
@@ -193,7 +199,17 @@ export function FeedVideo({
       setStopped(false)
     }
     // The functions read the element and not the render.
-  }, [inView, quiet, src])
+  }, [inView, quiet])
+  // A new address stops the last video, and the new one starts. After a press before the address, or a start with no
+  // address, the element waits for the address: the browser starts the video then, also with the data saver.
+  const address = useRef(src)
+  useEffect(() => {
+    if (address.current === src) return
+    const late = !address.current
+    address.current = src
+    // After a start with no address, a second start changes nothing. It tells that the browser does not permit the sound.
+    if (live.current && !quiet && (late || video.current?.paused)) void begin()
+  }, [src, quiet])
 
   // feed-video/progress: the line follows the video in each frame, with no render.
   useEffect(() => {
@@ -209,6 +225,8 @@ export function FeedVideo({
   }, [playing])
 
   const press = () => {
+    // A press on a long text is a press on the picture. The picture of a video that failed is not a control.
+    if (failed) return
     emit('press')
     if (video.current && !video.current.paused) return pause()
     choose(frame.current)
@@ -233,7 +251,7 @@ export function FeedVideo({
       aria-setsize={place?.count}
       data-mono="feed-video"
       data-state={state}
-      className={cx(post, postRatios[ratio], place ? postInFeed : postAlone, place && ratio !== 'story' && postComplete, next && postNext, className)}
+      className={cx(post, postRatios[ratio], place ? postInFeed : postAlone, place && ratio !== 'story' && postComplete, next ? postNext : postClip, className)}
     >
       <div ref={frame} data-part="picture" data-theme="dark" className={cx(picture, place ? pictureInFeed : pictureAlone, place && safeTop)}>
         {/* feed-video/no-sound: the element has no sound at the start. begin() sets the option of the user. A browser reads
@@ -252,14 +270,7 @@ export function FeedVideo({
           className={film}
           {...handlers}
         />
-        {failed ? (
-          <div data-part="failure" className={failure}>
-            <span aria-hidden="true">{messages.failed}</span>
-            <Button ref={retryRef} variant="secondary" size="sm" onClick={retry}>
-              {messages.retry}
-            </Button>
-          </div>
-        ) : (
+        {failed ? null : (
           <button
             ref={surfaceRef}
             type="button"
@@ -272,36 +283,46 @@ export function FeedVideo({
             className={surface}
           />
         )}
-        <div data-part="top" className={top}>
-          <div data-part="heading" className={topRow}>
-            {heading}
+        <div data-part="parts" className={failed ? failedParts : parts}>
+          <div data-part="top" className={top}>
+            <div data-part="heading" className={topRow}>
+              {heading}
+            </div>
+            {first ? (
+              saver ? (
+                <span data-part="saver" className={cx(mediaPill, saverPlace)}>
+                  {messages.saver}
+                </span>
+              ) : null
+            ) : (
+              <MediaButton
+                look="bare"
+                quiet
+                data-part="sound"
+                label={sound ? messages.soundOff : messages.soundOn}
+                icon={<IconChange icons={{ on: <IconVolume />, off: <IconMute /> }} shown={sound ? 'on' : 'off'} />}
+                onClick={() => {
+                  emit('toggle', sound ? 'off' : 'on')
+                  setSound(!sound)
+                  mute(sound)
+                }}
+              />
+            )}
           </div>
-          {first ? (
-            saver ? (
-              <span data-part="saver" className={cx(mediaPill, saverPlace)}>
-                {messages.saver}
-              </span>
-            ) : null
-          ) : (
-            <MediaButton
-              look="bare"
-              quiet
-              data-part="sound"
-              label={sound ? messages.soundOff : messages.soundOn}
-              icon={<IconChange icons={{ on: <IconVolume />, off: <IconMute /> }} shown={sound ? 'on' : 'off'} />}
-              onClick={() => {
-                emit('toggle', sound ? 'off' : 'on')
-                setSound(!sound)
-                mute(sound)
-              }}
-            />
-          )}
+          {failed ? (
+            <div data-part="failure" className={failure}>
+              <span aria-hidden="true">{messages.failed}</span>
+              <Button ref={retryRef} variant="secondary" size="sm" onClick={retry}>
+                {messages.retry}
+              </Button>
+            </div>
+          ) : null}
+          {children ? (
+            <Information shade={!failed} label={messages.information} onClick={press}>
+              {children}
+            </Information>
+          ) : null}
         </div>
-        {children ? (
-          <Information label={messages.information} onClick={press}>
-            {children}
-          </Information>
-        ) : null}
         <div data-part="center" className={center}>
           {waiting ? <CenterSpinner label={messages.loading} /> : null}
           {paused ? (
