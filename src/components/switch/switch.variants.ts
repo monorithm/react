@@ -8,13 +8,23 @@ export const switchRow = [
   'has-[[data-disabled]]:cursor-not-allowed',
 ].join(' ')
 
+/** The sizes of the icon of the error, for the shared look of the error of a field (switch/error). */
+export const switchVars = '[--field-icon:var(--mono-switch-error-icon)] [--field-icon-gap:var(--mono-switch-error-icon-gap)]'
+
+/** The label: the size of the text around the switch, and the letter spacing of the body text. */
+export const switchLabel = 'text-mono-fg-strong tracking-(--mono-letter-spacing-body)'
+/** The help text, or the cause of the disabled state: a line height of 20 px, or more in a script with high letters (text/scripts). */
+export const switchHelp = 'text-sm leading-[max(1.25rem,var(--mono-line-height-small))] tracking-(--mono-letter-spacing-small) text-mono-fg'
+
 /** The track: the control. */
 export const switchTrack = [
   'relative inline-flex shrink-0 rounded-mono-full outline-none',
   'w-(--mono-switch-track-width) h-(--mono-switch-track-height)',
   // Off: the pressed fill with a ring in line-strong. On: the accent fill (switch/on-sign).
-  'bg-mono-pressed shadow-[inset_0_0_0_1px_var(--mono-color-role-line-strong)]',
-  'data-[checked]:bg-mono-accent data-[checked]:shadow-none',
+  'bg-mono-pressed shadow-[inset_0_0_0_1px_var(--sw-line)] [--sw-line:var(--mono-color-role-line-strong)]',
+  'data-[checked]:bg-mono-accent not-aria-invalid:data-[checked]:[--sw-line:transparent]',
+  // switch/error: the ring in the danger color, in each state.
+  'aria-invalid:[--sw-line:var(--mono-color-role-danger)]',
   'transition-[background-color,box-shadow] duration-(--mono-spring-control-duration) ease-(--mono-spring-control)',
   // switch/focus: the focus ring of the language.
   'focus-visible:outline-solid focus-visible:outline-(length:--mono-focus-ring-width) focus-visible:outline-mono-ring',
