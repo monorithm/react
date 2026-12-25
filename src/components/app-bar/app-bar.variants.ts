@@ -57,4 +57,5 @@ export const switcher = [
   'before:transition-[background-color] before:duration-(--mono-duration-fast) before:ease-(--mono-easing-standard)',
 ].join(' ')
 export const switcherName = 'min-w-0 truncate text-mono-body font-mono-strong'
-export const switcherChevron = 'size-(--mono-app-bar-switcher-chevron-size) shrink-0 text-mono-fg-muted'
+/** With forced colors, an icon with a color of its own does not get the color of the system. */
+export const switcherChevron = 'size-(--mono-app-bar-switcher-chevron-size) shrink-0 text-mono-fg-muted forced-colors:text-inherit'

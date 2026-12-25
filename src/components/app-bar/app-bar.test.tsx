@@ -68,7 +68,8 @@ describe('App bar', () => {
   it('app-bar/switcher: one button tells the action and the current account, and it opens the accounts', async () => {
     const { container, rerender } = render(<AppBar variant="account" switcher={<AppBarSwitcher name="Sample shop" />} end={search} />)
     const button = screen.getByRole('button', { name: 'Switch account, current account Sample shop' })
-    expect(button.getAttribute('type')).toBe('button')
+    // Safari goes past a native button that has no tabindex.
+    expect([button.getAttribute('type'), button.getAttribute('tabindex')]).toEqual(['button', '0'])
     // The name comes from the content. Thus a voice command can use the text that shows.
     expect([button.hasAttribute('aria-label'), screen.getByText('Sample shop', { exact: true }).getAttribute('aria-hidden')]).toEqual([false, 'true'])
     // The title is in the content of the screen.
