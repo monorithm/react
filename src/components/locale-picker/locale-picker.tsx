@@ -9,7 +9,7 @@ import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { withMessages } from '@monorithm/react/lib/with-messages'
-import { type ComboboxControlProps, composes, dataOf, holdEnter, showItem, useEarlyText, useFieldFocus, useGroupFocus } from '../combobox/combobox.control'
+import { type ComboboxControlProps, composes, dataOf, firstResult, holdEnter, showItem, useEarlyText, useFieldFocus, useGroupFocus } from '../combobox/combobox.control'
 import { ComboboxFrame } from '../combobox/combobox.field'
 import { ComboboxOptions } from '../combobox/combobox.options'
 import { useComboboxContent } from '../combobox/combobox.search'
@@ -200,7 +200,7 @@ export function LocalePicker(props: LocalePickerProps) {
           itemToStringLabel={languageLabel}
           disabled={focus.off}
           readOnly={focus.held}
-          autoHighlight
+          autoHighlight={firstResult(query)}
           loopFocus={false}
           inputValue={query}
           // locale-picker/keyboard: a selection keeps the query. Only a key that types, and Escape, change it.
