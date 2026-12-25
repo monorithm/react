@@ -107,6 +107,8 @@ export function IconButton({
           className={cx(
             'absolute top-(--mono-icon-button-badge-inset) inset-e-(--mono-icon-button-badge-inset) size-(--mono-icon-button-badge-size)',
             'rounded-mono-full bg-mono-accent shadow-[0_0_0_var(--mono-icon-button-badge-ring)_var(--mono-color-role-bg)]',
+            // icon-button/forced-colors: the browser removes the fill. The dot then has the color of the system for a link.
+            'forced-colors:bg-[LinkText]',
           )}
         />
       ) : null}
