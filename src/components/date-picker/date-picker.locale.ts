@@ -19,13 +19,13 @@ export interface DateFormats {
   /** The direction of the texts and of the calendar in this locale. */
   dir: 'ltr' | 'rtl'
   /** The names of the days of the week. The first item is the first day of the week. */
-  weekdays: { short: string; long: string }[]
+  weekdays: { narrow: string; short: string; long: string }[]
   /** The field: 27 Oct 2026. */
   date: (iso: string) => string
   /** The name of a day: 27 October 2026. */
   fullDate: (iso: string) => string
-  /** The title of a month: October 2026. */
-  month: (iso: string) => string
+  /** The title of a month: October 2026. The short title is Oct 2026. */
+  month: (iso: string, name?: 'long' | 'short') => string
   /** The two dates of a range: a part that is the same shows one time. */
   range: (start: string, end: string) => string
   /** A number in the digits of the locale. */
@@ -60,11 +60,12 @@ const UTC = { timeZone: 'UTC' } as const
 const SAMPLE = '2026-11-20'
 const RTL = /^(ar|ckb|dv|fa|he|ks|ps|sd|ug|ur|yi)\b/
 /**
- * The dates of Kikuyu have the year of the week in the data of the platform. Thus the year is wrong near the new year, and the
- * parts of such a date stop the process of a Node server. The field then has the usual language of the platform, the same as
- * for a language that the platform does not know (date-picker/locale).
+ * The dates of Kikuyu have the year of the week in the data of the platform, and the dates of Burmese also have it in each
+ * calendar that is not Gregorian. Thus the year is wrong near the new year, and the parts of such a date stop the process of a
+ * Node server. The field then has the usual language of the platform, the same as for a language that the platform does not
+ * know (date-picker/locale). If that language is the same one, the field has English.
  */
-const WRONG_DATA = /^ki\b/
+const WRONG_DATA = { gregorian: /^ki\b/, other: /^(ki|my)\b/ }
 /** The signs that do not show, for example for the direction. Some locales and some apps put them in a date. */
 const MARKS = /\p{Cf}/gu
 
@@ -107,7 +108,9 @@ const isNear = (iso: string | null): iso is string => iso !== null && Math.abs(t
  * not know the week of the locale.
  */
 export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory', firstDay?: DatePickerWeekday): DateFormats {
-  const locale = WRONG_DATA.test(new Intl.DateTimeFormat(language).resolvedOptions().locale) ? undefined : language
+  const gregorian = calendar === 'gregory' || calendar === 'iso8601'
+  const wrong = WRONG_DATA[gregorian ? 'gregorian' : 'other']
+  const locale = [language, undefined, 'en'].find((name) => !wrong.test(new Intl.DateTimeFormat(name).resolvedOptions().locale))
   // A formatter is slow to make. Thus each one is made at its first use, and used again.
   const cache = new Map<string, Intl.DateTimeFormat>()
   const format = (options: Intl.DateTimeFormatOptions, of = locale): Intl.DateTimeFormat => {
@@ -164,7 +167,6 @@ export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory
   /** The digits of the locale, from 0 to 9. */
   const digits = Array.from({ length: 10 }, (_, value) => numbers.format(value))
 
-  const gregorian = calendar === 'gregory' || calendar === 'iso8601'
   // The years of the Japanese calendar start again with each era. Its months and its days are Gregorian.
   const japanese = calendar === 'japanese'
   /** The parts of a date in the calendar, with Latin digits. */
@@ -383,15 +385,15 @@ export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory
     Array.from({ length: 7 }, (_, i) => format({ weekday }).format(toDate(addDays('1970-01-05', first - 1 + i))))
   let weekdays: DateFormats['weekdays'] | undefined
   const weekdayNames = () => {
-    const longNames = weekdayTexts('long')
-    const shortNames = weekdayTexts('short')
+    const narrow = weekdayTexts('narrow')
+    const short = weekdayTexts('short')
     // Some locales have no short names: Arabic gives the full name. The column then has the narrow name.
-    const shown = shortNames.some((name) => name.length > 4) ? weekdayTexts('narrow') : shortNames
-    return shown.map((name, i) => ({ short: name, long: longNames[i] ?? name }))
+    const shown = short.some((name) => name.length > 4) ? narrow : short
+    return weekdayTexts('long').map((long, i) => ({ long, short: shown[i] ?? long, narrow: narrow[i] ?? long }))
   }
 
   return {
-    lang: locale === undefined ? undefined : resolved.locale,
+    lang: language === undefined && locale === undefined ? undefined : resolved.locale,
     dir: direction === 'rtl' ? 'rtl' : 'ltr',
     get weekdays() {
       weekdays ??= weekdayNames()
@@ -399,7 +401,7 @@ export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory
     },
     date: (iso) => short().format(toDate(iso)),
     fullDate: (iso) => long().format(toDate(iso)),
-    month: (iso) => format({ month: 'long', year: 'numeric' }).format(toDate(iso)),
+    month: (iso, name = 'long') => format({ month: name, year: 'numeric' }).format(toDate(iso)),
     // Around the dash, a server can write thin spaces and a browser usual ones: the two must give the same text.
     range: (start, end) => range(start, end).replaceAll('\u2009', ' '),
     number: (value) => numbers.format(value),
@@ -417,9 +419,11 @@ export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory
           .trim()
       const { year, month, day } = parts(SAMPLE)
       // The Hebrew calendar has no month numbers. In Chinese, the numbers of the Chinese calendar have no sign between them. The
-      // field cannot read such a sequence, thus the placeholder is a full date.
+      // field cannot read such a sequence, thus the placeholder is a full date. In Japanese, the Chinese calendar has no year
+      // number: then only a date in ISO 8601 is clear.
       operates ??= gregorian || japanese || (!Number.isNaN(Number.parseInt(month, 10)) && parse(fill({ year: String(year), month, day: String(day) })) === SAMPLE)
-      return operates ? fill({ ...letters }) : short().format(toDate(SAMPLE))
+      const sample = short().format(toDate(SAMPLE))
+      return operates ? fill({ ...letters }) : parse(sample) === SAMPLE ? sample : `${letters.year}-${letters.month}-${letters.day}`
     },
     read,
     parse,

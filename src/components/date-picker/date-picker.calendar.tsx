@@ -1,7 +1,8 @@
 // The calendar (contract: ir/contracts/date-picker.json): one month or two months, with the keys, the limits, and the
 // swipe. The date picker gives one day. The date range picker gives a first day and a last day. The owner keeps the
 // months in view, because a preset can change them.
-import { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { IconChevron } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
@@ -19,6 +20,7 @@ import {
   calendarPrevious,
   calendarRoot,
   calendarTitle,
+  calendarTitleFit,
   calendarWeek,
   calendarWeekday,
 } from './date-picker.variants'
@@ -92,6 +94,8 @@ export function Calendar(props: CalendarProps) {
     else if (day > last) onViewChange(viewOf(formats, day, months))
   }
 
+  const names = useNames(root, formats, first)
+
   const hasPrevious = first > (limits.min || FIRST_DATE)
   const hasNext = last < (limits.max || LAST_DATE)
   const turn = (step: 1 | -1) => {
@@ -151,7 +155,7 @@ export function Calendar(props: CalendarProps) {
     >
       {starts.map((month, index) => (
         <div key={index === 0 ? 'first' : 'second'} data-part="month" className={calendarMonth}>
-          <div className={calendarHeader}>
+          <div className={calendarHeader} style={names.height > 0 ? ({ '--cal-title': `${names.height}px` } as CSSProperties) : undefined}>
             {index === 0 ? (
               <IconButton
                 label={messages.previousMonth}
@@ -162,8 +166,8 @@ export function Calendar(props: CalendarProps) {
               />
             ) : null}
             {/* Assistive technology reads the name of the month when it changes. */}
-            <span id={`${titleId}-${index}`} data-part="title" aria-live="polite" className={calendarTitle}>
-              {formats.month(month)}
+            <span id={`${titleId}-${index}`} data-part="title" aria-live="polite" className={cx(calendarTitle, calendarTitleFit[names.height > 0 ? 'lines' : 'line'])}>
+              {formats.month(month, names.title)}
             </span>
             {index === starts.length - 1 ? (
               <IconButton
@@ -175,23 +179,100 @@ export function Calendar(props: CalendarProps) {
               />
             ) : null}
           </div>
-          <Month key={month} {...props} month={month} tabDay={tabDay} labelledBy={`${titleId}-${index}`} onPress={(day) => setActive({ active: day, moves })} onSelect={onSelect} />
+          <Month key={month} {...props} month={month} weekdays={names.days} tabDay={tabDay} labelledBy={`${titleId}-${index}`} onPress={(day) => setActive({ active: day, moves })} onSelect={onSelect} />
         </div>
       ))}
     </div>
   )
 }
 
+/** The names that fit in the calendar. */
+interface Names {
+  days: 'short' | 'narrow'
+  title: 'long' | 'short'
+  /** The height of the highest title in px. It is 0 when each title is on one line. */
+  height: number
+}
+
+/** The names at the usual text size. */
+const FULL: Names = { days: 'short', title: 'long', height: 0 }
+
+/**
+ * At a large text size, the names of the days and the titles can be wider than their places. No text is cut: the days then have
+ * their narrow names, and the titles have the short names of the months. The titles of a full year decide before the calendar
+ * shows, thus its height does not change between two months (date-picker/month). The names stay until the calendar closes, or
+ * until its width changes.
+ */
+function useNames(root: RefObject<HTMLElement | null>, formats: DateFormats, first: string): Names {
+  const [names, setNames] = useState(FULL)
+  const look = useEffectEvent((last: Names) => {
+    const [title, day] = ['title', 'weekday'].map((part) => root.current?.querySelector<HTMLElement>(`[data-part="${part}"]`))
+    if (!title || !day) return
+    // In some calendars, a year can have 13 months.
+    const months = Array.from({ length: 13 }, (_, index) => formats.addMonths(first, index))
+    const titles = (name: Names['title']) => months.map((month) => formats.month(month, name))
+    const [long, short] = [measure(title, titles('long')), measure(title, titles('short'))]
+    const days = measure(day, formats.weekdays.map((name) => name.short))
+    const next: Names = {
+      days: days.fits ? last.days : 'narrow',
+      title: long.fits ? last.title : 'short',
+      height: long.fits || short.fits ? last.height : Math.max(last.height, short.height),
+    }
+    if (next.days !== names.days || next.title !== names.title || next.height !== names.height) setNames(next)
+  })
+  useLayoutEffect(() => look(names), [formats, first])
+  // In a narrow window, a popup gets its final width after its first layout. A phone can also turn.
+  useLayoutEffect(() => {
+    const calendar = root.current
+    if (!calendar || typeof ResizeObserver === 'undefined') return
+    let width = calendar.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (calendar.clientWidth === width) return
+      width = calendar.clientWidth
+      flushSync(() => look(FULL))
+    })
+    observer.observe(calendar)
+    return () => observer.disconnect()
+  }, [root])
+  return names
+}
+
+/**
+ * Measures texts in the place of an element, before the browser shows a frame. fits: each text is on one line there. height: the
+ * height of the highest text in px, when the texts wrap.
+ */
+function measure(element: HTMLElement, texts: readonly string[]): { fits: boolean; height: number } {
+  const page = element.ownerDocument
+  const ruler = page.createElement('div')
+  ruler.className = element.className
+  const rows = texts.map((text) => {
+    const row = page.createElement('div')
+    row.textContent = text
+    return row
+  })
+  ruler.append(...rows)
+  const widthOf = (item: HTMLElement) => Number.parseFloat(getComputedStyle(item).width)
+  const place = widthOf(element)
+  Object.assign(ruler.style, { position: 'absolute', visibility: 'hidden', display: 'block', width: 'max-content', whiteSpace: 'nowrap' })
+  element.parentElement?.append(ruler)
+  const fits = !(widthOf(ruler) > place)
+  Object.assign(ruler.style, { width: `${place}px`, whiteSpace: 'normal', overflowWrap: 'break-word' })
+  const height = Math.max(...rows.map((row) => row.offsetHeight))
+  ruler.remove()
+  return { fits, height }
+}
+
 interface MonthProps extends CalendarProps {
   /** The first day of the month. */
   month: string
+  weekdays: Names['days']
   tabDay: string
   labelledBy: string
   onPress: (day: string) => void
 }
 
 /** The grid of one month (date-picker/role). The days of the other months do not show. */
-function Month({ formats, month, start, end, today, limits, tabDay, labelledBy, onPress, onSelect, messages }: MonthProps) {
+function Month({ formats, month, weekdays, start, end, today, limits, tabDay, labelledBy, onPress, onSelect, messages }: MonthProps) {
   const days = daysIn(month, formats.endOfMonth(month))
   const before = formats.dayOfWeek(month)
   const band = (day: string) => {
@@ -201,9 +282,9 @@ function Month({ formats, month, start, end, today, limits, tabDay, labelledBy, 
   return (
     <div role="grid" aria-labelledby={labelledBy} data-part="grid" className={calendarGrid}>
       <div role="row" className={calendarWeek}>
-        {formats.weekdays.map(({ short, long }) => (
-          <span key={long} role="columnheader" aria-label={long} data-part="weekday" className={calendarWeekday}>
-            {short}
+        {formats.weekdays.map((name) => (
+          <span key={name.long} role="columnheader" aria-label={name.long} data-part="weekday" className={calendarWeekday}>
+            {name[weekdays]}
           </span>
         ))}
       </div>
@@ -228,7 +309,8 @@ function Month({ formats, month, start, end, today, limits, tabDay, labelledBy, 
                   data-disabled={permitted ? undefined : ''}
                   tabIndex={day === tabDay ? 0 : -1}
                   aria-label={current ? `${name}, ${messages.today}` : name}
-                  aria-pressed={selected}
+                  // date-range-picker/band: each day of the range is pressed, also a day between the two ends.
+                  aria-pressed={selected || band(day) === 'middle'}
                   aria-current={current ? 'date' : undefined}
                   // date-picker/limits: the keys can move to the day, but the user cannot select it.
                   aria-disabled={permitted ? undefined : true}

@@ -17,6 +17,12 @@ export function toDays(iso: string): number {
 
 export const isDate = (iso: string | null | undefined): iso is string => typeof iso === 'string' && !Number.isNaN(toDays(iso))
 
+/** The day of a limit or of the current day that an app gives with a time: 2026-10-25T09:00:00Z. Undefined: it has no day. */
+export function dayOf(text: string | undefined): string | undefined {
+  const day = text?.slice(0, 10)
+  return isDate(day) ? day : undefined
+}
+
 /**
  * True for a date with a full year. In a native date input, each digit of the year gives a date: 0002, 0020, 0202, and 2026.
  * With one more digit, some browsers give the year 20266.
