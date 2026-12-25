@@ -228,7 +228,7 @@ export function Slider<Value extends SliderValue = number>({
 
   // slider/disabled-focus: a slider with the focus only ignores each change. Base UI has no property for an attribute of the
   // control.
-  const { held, follow } = useHeldFocus(disabled)
+  const { held, follow } = useHeldFocus(disabled, root)
   useLayoutEffect(() => {
     if (!held) return undefined
     const controls = [...(root.current?.querySelectorAll('input[type="range"]') ?? [])]
