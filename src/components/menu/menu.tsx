@@ -13,6 +13,7 @@ import { cx } from '@monorithm/react/lib/cx'
 import type { Moment } from '@monorithm/react/lib/moments'
 import type { ButtonNativeProps } from '../button/button'
 import type { Size } from '../button/button.variants'
+import { useIconTip } from '../tooltip/tooltip.tip'
 import { NO_AXES, useMenuAxes } from './menu.axes'
 import { actionOf, entriesOf, isChoice, type MenuChoiceGroup, type MenuEntry, type MenuGroup, type MenuItem, MenuItemContent, MenuItemReason } from './menu.item'
 import { MenuSheet } from './menu.sheet'
@@ -165,7 +166,10 @@ export function Menu({
     else told.current = true
   }
 
-  const trigger = menuTriggerProps({ element, native, ref: setTrigger, id: triggerId, label, icon, variant, size, disabled, reasonId: reason, describedBy, className })
+  // menu/trigger-tooltip: a trigger with only an icon shows its name, as an icon button does. The element of the app has its own tip.
+  const iconOnly = !element && icon !== undefined && icon !== null
+  const { native: attributes, tip } = useIconTip(iconOnly ? (ownDisabled && disabledReason) || label : undefined, native)
+  const trigger = menuTriggerProps({ element, native: attributes, ref: setTrigger, id: triggerId, label, icon, variant, size, disabled, reasonId: reason, describedBy, className })
   const shared = { trigger, triggerRef, groups, destructive, open, setOpen, emit }
 
   return (
@@ -177,6 +181,7 @@ export function Menu({
           {disabledReason}
         </span>
       ) : null}
+      {tip}
     </span>
   )
 }

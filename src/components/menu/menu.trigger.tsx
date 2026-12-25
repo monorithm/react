@@ -30,8 +30,8 @@ export interface MenuTriggerOptions {
 /** The props of the trigger element. */
 export function menuTriggerProps({ element, native, ref, id, label, icon, variant, size, disabled, reasonId, className, ...rest }: MenuTriggerOptions) {
   const iconOnly = icon !== undefined && icon !== null
-  // menu/trigger: a tooltip around the menu sets data-popup-open while the tip shows. On the trigger, this attribute tells
-  // that the menu is open, thus only Base UI Menu sets it.
+  // menu/trigger: a tooltip of Base UI around the menu sets data-popup-open while its tip shows. On the trigger, this attribute
+  // tells that the menu is open, thus only Base UI Menu sets it.
   const { onClick, 'data-popup-open': _tip, ...others } = native as typeof native & { 'data-popup-open'?: string }
   // menu/trigger-element: the element keeps its look and its name. Base UI adds the ref, the handlers, and the popup attributes.
   if (element) {

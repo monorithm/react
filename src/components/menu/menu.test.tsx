@@ -9,6 +9,7 @@ import { createRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
+import { dragAt } from '@monorithm/react/test/drag'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { media } from '@monorithm/react/hooks/use-media-query'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
@@ -643,10 +644,7 @@ describe('Menu', () => {
     const user = userEvent.setup()
     await user.click(trigger())
     const edit = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Edit' })
-    const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 100, bubbles: true }
-    fireEvent.pointerDown(edit, { ...pointer, clientY: 500 })
-    for (const clientY of [520, 600, 700]) act(() => void window.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientY })))
-    act(() => void window.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientY: 700 })))
+    dragAt(edit, [500, 520, 600, 700])
     fireEvent.click(edit)
     expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close'])
     expect(screen.queryByRole('dialog')).not.toBeNull()
@@ -882,6 +880,35 @@ describe('Menu', () => {
     await user.click(element)
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(true))
     expect(element.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it.each(['menu', 'action-sheet'] as const)('menu/trigger-tooltip: a trigger with only an icon shows its name, or the reason, with the container %s', async (container) => {
+    const user = userEvent.setup()
+    const menu = (props: Partial<MenuProps>) => <Menu {...({ label: 'More actions', icon: <Dots />, container, items: [{ label: 'Print' }], ...props } as MenuProps)} />
+    const { rerender } = render(menu({}))
+    const texts = () => screen.queryAllByRole('tooltip', { hidden: true }).map((el) => el.textContent)
+    await user.tab()
+    expect(texts()).toEqual(['More actions'])
+    // The name is in the trigger already: assistive technology reads it one time.
+    const element = screen.getByRole('button', { name: 'More actions' })
+    expect(element.hasAttribute('aria-describedby')).toBe(false)
+    await user.click(element)
+    await waitFor(() => expect(element.getAttribute('aria-expanded')).toBe('true'))
+    expect(texts()).toEqual([])
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(element))
+    // The app moves the focus back, thus no tip shows.
+    expect(texts()).toEqual([])
+    act(() => element.blur())
+    rerender(menu({ disabled: true, disabledReason: 'Select a row first' }))
+    await user.tab()
+    expect(texts()).toEqual(['Select a row first'])
+    expect(screen.getByRole('button', { name: 'More actions', description: 'Select a row first' })).toBe(element)
+    // A trigger that shows its label needs no tip.
+    act(() => element.blur())
+    rerender(menu({ icon: undefined }))
+    await user.tab()
+    expect([document.activeElement?.textContent, texts()]).toEqual([expect.stringContaining('More actions'), []])
   })
 
   it.each(['menu', 'action-sheet'] as const)('menu/trigger: an open tooltip does not give the look of an open menu, with the container %s', async (container) => {
