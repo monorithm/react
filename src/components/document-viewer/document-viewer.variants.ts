@@ -50,12 +50,16 @@ export const percent = `${digits} text-mono-fg-2`
 
 /**
  * The space below the header: the area that scrolls, and the counter of the full screen above it. The focus ring of the area
- * is also above the pages, and on the inner side of the edge, because the viewer cuts its content.
+ * is also above the pages, and on the inner side of the edge, because the viewer cuts its content. A page can have each
+ * color, thus the ring has a second line in the color of the surface.
  */
 export const body = [
   "relative flex min-h-0 flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:content-['']",
   'has-[[data-part=pages]:focus-visible]:after:outline-solid has-[[data-part=pages]:focus-visible]:after:outline-(length:--mono-focus-ring-width)',
   'has-[[data-part=pages]:focus-visible]:after:outline-mono-ring has-[[data-part=pages]:focus-visible]:after:outline-offset-(--mono-document-viewer-focus-offset)',
+  'has-[[data-part=pages]:focus-visible]:after:shadow-[inset_0_0_0_calc(2*var(--mono-focus-ring-width))_var(--viewer-ring-ground,var(--mono-color-role-surface))]',
+  // The browser removes a shadow with forced colors. The two lines then have the colors of the system.
+  'forced-colors:[--viewer-ring-ground:Canvas] forced-colors:after:forced-color-adjust-none forced-colors:has-[[data-part=pages]:focus-visible]:after:outline-[CanvasText]',
 ].join(' ')
 /** The browser scrolls with one finger. A pinch and a double tap go to the zoom (document-viewer.zoom.ts). */
 export const area = [
@@ -100,6 +104,8 @@ export const message = [
 ].join(' ')
 export const sign = 'size-(--mono-document-viewer-message-sign)'
 
+/** document-viewer/forced-colors: the counter has the colors of a page, thus an edge and a full fill separate it from the page. */
+export const counterEdge = `${EDGE} forced-colors:bg-[Canvas]`
 /** The place of the counter in the full screen: the bottom center, above the pages. */
 export const counterPlace = [
   'pointer-events-none absolute inset-x-0 flex justify-center',

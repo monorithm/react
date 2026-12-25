@@ -17,13 +17,14 @@ const CONTROLS = 'a, button, input, select, textarea, label, summary, [role=butt
 
 /** A place in a page: the parts of its width and of its height, from its top left corner. */
 interface Place {
-  page: HTMLElement
+  /** The position of the page, from 0. The app can give new addresses, and the pages are then new elements. */
+  page: number
   x: number
   y: number
 }
 
-/** The pages in an area. */
-export const pagesOf = (area: HTMLElement | null): HTMLElement[] => [...(area?.querySelectorAll<HTMLElement>('[data-part="page"]') ?? [])]
+/** The pages in an area. A component in a rendered page can have a part with the same name. */
+export const pagesOf = (area: HTMLElement | null): HTMLElement[] => [...(area?.querySelectorAll<HTMLElement>(':scope > ol > li > [data-part="page"]') ?? [])]
 
 const limit = (zoom: number): number => Math.min(MAX_ZOOM, Math.max(1, zoom))
 const middleOf = (a: Touch, b: Touch): Point => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 })
@@ -63,8 +64,8 @@ export class PageZoom {
   private placeAt({ x, y }: Point): Place | null {
     let place: Place | null = null
     let nearest = Number.POSITIVE_INFINITY
-    for (const page of pagesOf(this.area())) {
-      const box = page.getBoundingClientRect()
+    for (const [page, el] of pagesOf(this.area()).entries()) {
+      const box = el.getBoundingClientRect()
       const gap = Math.max(box.top - y, y - box.bottom, 0)
       if (gap >= nearest) continue
       nearest = gap
@@ -85,8 +86,8 @@ export class PageZoom {
     if (!area) return
     this.shown = zoom
     area.style.setProperty('--viewer-zoom', String(zoom))
-    if (place) {
-      const box = place.page.getBoundingClientRect()
+    const box = place && pagesOf(area)[place.page]?.getBoundingClientRect()
+    if (place && box) {
       area.scrollLeft += box.left + box.width * place.x - point.x
       area.scrollTop += box.top + box.height * place.y - point.y
     }

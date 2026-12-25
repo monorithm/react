@@ -12,6 +12,8 @@ ${SHOW}
 const text = Array.from({ length: 40 }, (_, i) => 'word' + i).join(' ')
 const kinds = {
   images: Array.from({ length: 3 }, (_, i) => ({ src: '/' + (i + 1) + '.svg', width: 600, height: 900 })),
+  // The same images with new addresses.
+  fresh: Array.from({ length: 3 }, (_, i) => ({ src: '/' + (i + 1) + '.svg#new', width: 600, height: 900 })),
   slides: Array.from({ length: 6 }, () => ({ src: '/slide.svg', width: 1600, height: 900 })),
   rendered: [{ render: h('p', { id: 'text', style: { margin: 0, padding: 20 } }, text) }],
   long: [{ render: h('p', { style: { margin: 0, padding: 20 } }, Array(6).fill(text).join(' ')) }],
@@ -310,6 +312,13 @@ describe('DocumentViewer in Chrome', () => {
       const place = await placeAt(100, 52)
       return [(await box('[data-part="page"]'))[2], place[0], Math.abs(place[2] - y) < 0.02] as const
     }
+    const [, , narrow] = await box('[data-part="page"]')
+    await page.setViewportSize({ width: 760, height: 390 })
+    await expect.poll(keeps).toEqual([720, index, true])
+    // The app gives new addresses, thus the pages are new elements. The next turn keeps the place too.
+    await page.evaluate(() => (window as unknown as { mount: (kind: string, name: string) => void }).mount('fresh', 'yearly-statement-2026.pdf'))
+    await page.setViewportSize({ width: 390, height: 760 })
+    await expect.poll(keeps).toEqual([narrow, index, true])
     await page.setViewportSize({ width: 760, height: 390 })
     await expect.poll(keeps).toEqual([720, index, true])
     // The width changes while the area scrolls: the scroll event of the last 10 px comes after the new width.
@@ -338,10 +347,6 @@ describe('DocumentViewer in Chrome', () => {
         getSelection()?.getRangeAt(0).startContainer.parentElement?.dispatchEvent(event)
         return event.clipboardData?.getData('text/plain')
       })
-    // With a text size of 200 %, the name wraps in the header.
-    await textSize(page, 200)
-    expect([await misfits(page, '[data-part="header"]'), (await box('[data-part="name"]'))[3] > 100]).toEqual([[], true])
-    await textSize(page, 100)
     const [nameX, nameY, nameWidth, nameHeight] = await box('[data-part="name"]')
     await page.mouse.move(nameX + 1, nameY + nameHeight / 2)
     await page.mouse.down()
@@ -351,6 +356,16 @@ describe('DocumentViewer in Chrome', () => {
     expect(await copy()).toBe(full)
     await page.mouse.click(nameX + 20, nameY + nameHeight / 2, { clickCount: 3 })
     expect(await copy()).toBe(full)
+    // With a text size of 200 %, the name wraps in the header.
+    const inHeader = async () => {
+      const [[, top, , height], [, nameTop, , size]] = [await box('[data-part="header"]'), await box('[data-part="name"]')]
+      return [size > 48, nameTop >= top, nameTop + size <= top + height]
+    }
+    await textSize(page, 200)
+    expect([await misfits(page, '[data-part="header"]'), await inHeader(), (await box('[data-part="name"]'))[3] > 100]).toEqual([[], [true, true, true], true])
+    // The wide window has a header of a different height, and the name has fewer lines.
+    await page.setViewportSize({ width: 800, height: 760 })
+    await expect.poll(inHeader).toEqual([true, true, true])
     const closed = async () => {
       await expect.poll(() => page.locator('[data-mono="document-viewer"]').count()).toBe(0)
       return page.evaluate(() => document.activeElement?.id)
