@@ -19,8 +19,10 @@ export default {
         // The tag comes after this step. Thus a build with an error makes no tag and no version.
         prepareCmd: 'yarn version ${nextRelease.version} && yarn build && yarn test:server && yarn npm publish --dry-run',
         publishCmd: 'yarn npm publish',
+        // The package is public at this point. An error here tells that a user cannot install it.
+        successCmd: 'node .github/release/verify.js ${nextRelease.version}',
       },
     ],
-    ['@semantic-release/github', { successComment: false, failComment: false, releasedLabels: false }],
+    ['@semantic-release/github', { successCommentCondition: false, failCommentCondition: false, releasedLabels: false }],
   ],
 }
