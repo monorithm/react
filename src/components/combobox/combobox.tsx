@@ -9,6 +9,7 @@ import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron, IconClose, IconSearch } from '@monorithm/react/icons'
 import { withMessages } from '@monorithm/react/lib/with-messages'
+import { Tooltip } from '../tooltip/tooltip'
 import { type ComboboxKeyEvent, composes, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from './combobox.control'
 import { ComboboxFrame, type ComboboxFieldProps } from './combobox.field'
 import { ComboboxOptions } from './combobox.options'
@@ -241,28 +242,32 @@ export function Combobox(props: ComboboxProps) {
             />
           )}
           {!disabled && (screen ? selected !== null : text !== '') ? (
-            <button
-              type="button"
-              data-part="clear"
-              aria-label={messages.clear}
-              // combobox/keyboard: Tab goes from the input to the next field. Escape does the same as this button.
-              tabIndex={screen ? undefined : -1}
-              // The focus stays in the input: the list does not close and open again.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={clear}
-              className={comboboxButton}
-            >
-              <IconClose />
-            </button>
+            <Tooltip label={messages.clear}>
+              <button
+                type="button"
+                data-part="clear"
+                aria-label={messages.clear}
+                // combobox/keyboard: Tab goes from the input to the next field. Escape does the same as this button.
+                tabIndex={screen ? undefined : -1}
+                // The focus stays in the input: the list does not close and open again.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={clear}
+                className={comboboxButton}
+              >
+                <IconClose />
+              </button>
+            </Tooltip>
           ) : null}
           {screen ? (
             <span aria-hidden="true" data-part="open" className={comboboxChevron}>
               <IconChevron />
             </span>
           ) : (
-            <Base.Trigger data-part="open" disabled={disabled} aria-label={messages.open} aria-labelledby={undefined} className={comboboxButton}>
-              <IconChevron />
-            </Base.Trigger>
+            <Tooltip label={messages.open}>
+              <Base.Trigger data-part="open" disabled={disabled} aria-label={messages.open} aria-labelledby={undefined} className={comboboxButton}>
+                <IconChevron />
+              </Base.Trigger>
+            </Tooltip>
           )}
         </Base.InputGroup>
         <ComboboxPopup focus={focus} axes={axes} container={container} close={messages.close} labelledBy={screen ? labelId : undefined} inputRef={screen ? searchRef : undefined}>

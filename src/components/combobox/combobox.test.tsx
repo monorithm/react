@@ -36,10 +36,9 @@ const active = () => {
 const isOpen = () => input().getAttribute('aria-expanded') === 'true'
 const part = (name: string) => document.querySelector(`[data-part="${name}"]`)
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
-/** A phone. The result turns it: then the window has the width of a tablet. */
-function phone() {
+/** A phone in portrait, or in landscape. The result turns it: a phone in landscape has the width of a tablet. */
+function phone(narrow = true) {
   const listeners = new Set<() => void>()
-  let narrow = true
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: narrow && query === '(width < 768px)',
     addEventListener: (_type: string, run: () => void) => listeners.add(run),
@@ -47,7 +46,7 @@ function phone() {
   }))
   return () =>
     act(() => {
-      narrow = false
+      narrow = !narrow
       for (const run of listeners) run()
     })
 }
@@ -1142,6 +1141,29 @@ describe('Combobox', () => {
     expect([input().tagName, document.activeElement]).toEqual(['INPUT', input()])
     await user.type(input(), 'back{Enter}')
     await waitFor(() => expect(input().value).toBe('Backpacks'))
+  })
+
+  it('combobox/keyboard, combobox/field-focus: when the window gets narrow while the list is open, Tab goes to the next field', async () => {
+    const turn = phone(false)
+    const user = userEvent.setup()
+    const calls: string[] = []
+    render(
+      <>
+        <Topic container={undefined} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+        <input aria-label="After" />
+      </>,
+    )
+    await user.click(input())
+    await screen.findByRole('listbox')
+    turn()
+    await wait(50)
+    expect([document.activeElement, isOpen()]).toEqual([input(), true])
+    await user.tab()
+    await wait(50)
+    // The field has the container of the new width, but the focus and the next keys are not for it.
+    expect([part('trigger')?.tagName, document.activeElement?.getAttribute('aria-label'), calls]).toEqual(['BUTTON', 'After', ['focus', 'blur']])
+    await user.keyboard('ba')
+    expect([screen.getByLabelText<HTMLInputElement>('After').value, screen.queryByRole('dialog')]).toEqual(['ba', null])
   })
 
   it('combobox/screen: at a width of less than 768 px, a tap opens a full-screen search with the same options', async () => {

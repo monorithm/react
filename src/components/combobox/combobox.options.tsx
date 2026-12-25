@@ -23,6 +23,7 @@ import {
   comboboxMessageText,
   comboboxName,
   comboboxOption,
+  comboboxOptionContent,
   comboboxOptionHeight,
   comboboxOptionText,
   comboboxPath,
@@ -155,28 +156,30 @@ function Item({ option, query, mark, noCheck }: { option: ComboboxOption; query:
       className={cx(comboboxOption, comboboxOptionHeight[option.path ? 'path' : 'plain'])}
     >
       {mark}
-      <div className={comboboxOptionText}>
-        {/* The language is on the block: it selects the line height of the script (text/scripts). The bdi keeps the direction. */}
-        <div data-part="name" lang={option.lang} className={comboboxName}>
-          {option.lang === undefined ? name : query === '' ? <LocaleText>{option.label}</LocaleText> : <bdi>{name}</bdi>}
+      <div className={comboboxOptionContent}>
+        <div className={comboboxOptionText}>
+          {/* The language is on the block: it selects the line height of the script (text/scripts). The bdi keeps the direction. */}
+          <div data-part="name" lang={option.lang} className={comboboxName}>
+            {option.lang === undefined ? name : query === '' ? <LocaleText>{option.label}</LocaleText> : <bdi>{name}</bdi>}
+          </div>
+          {option.path ? (
+            <div data-part="path" className={comboboxPath}>
+              {option.path}
+            </div>
+          ) : null}
         </div>
-        {option.path ? (
-          <div data-part="path" className={comboboxPath}>
-            {option.path}
+        {option.detail ? (
+          <LocaleText data-part="detail" className={comboboxDetail}>
+            {option.detail}
+          </LocaleText>
+        ) : null}
+        {option.locked !== undefined ? (
+          <div data-part="lock" className={comboboxLock}>
+            <IconLock />
+            {option.locked}
           </div>
         ) : null}
       </div>
-      {option.detail ? (
-        <LocaleText data-part="detail" className={comboboxDetail}>
-          {option.detail}
-        </LocaleText>
-      ) : null}
-      {option.locked !== undefined ? (
-        <div data-part="lock" className={comboboxLock}>
-          <IconLock />
-          {option.locked}
-        </div>
-      ) : null}
       {noCheck ? null : (
         <Base.ItemIndicator data-part="check" className={comboboxCheck}>
           <IconCheck />
