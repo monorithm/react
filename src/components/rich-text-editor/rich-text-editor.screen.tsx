@@ -125,11 +125,13 @@ function Surface({ text, label, messages, axes, limit, locale, placeholder, requ
       // focus one frame later, and a second press before that frame goes to the page behind.
       onKeyDown={(event) => {
         if (event.key !== 'Tab') return
-        const ends = [tabStop(toolbar.current), start.current]
-        const [from, to] = event.shiftKey ? ends.reverse() : ends
-        if (event.target !== from) return
+        const [first, last] = [start.current, tabStop(toolbar.current)]
+        // A press on the title puts the focus on the editor itself: before its first stop.
+        const isAtEnd = event.shiftKey ? event.target === first || event.target === event.currentTarget : event.target === last
+        if (!isAtEnd) return
         event.preventDefault()
-        to?.focus()
+        const other = event.shiftKey ? last : first
+        other?.focus()
       }}
       finalFocus={finalFocus}
       // rich-text-editor/screen-focus: the tap puts the focus in the text. The dialog sets it one frame later: too late for

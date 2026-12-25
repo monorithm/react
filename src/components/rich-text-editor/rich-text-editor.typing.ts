@@ -2,7 +2,7 @@
 import { $isCodeNode, type CodeNode } from '@lexical/code'
 import { $isListItemNode, $isListNode, type ListItemNode } from '@lexical/list'
 import { BOLD_ITALIC_STAR, BOLD_ITALIC_UNDERSCORE, BOLD_STAR, BOLD_UNDERSCORE, CODE, INLINE_CODE, ITALIC_STAR, ITALIC_UNDERSCORE, ORDERED_LIST, QUOTE, registerMarkdownShortcuts, STRIKETHROUGH, UNORDERED_LIST } from '@lexical/markdown'
-import { $addUpdateTag, $createParagraphNode, $getNodeByKey, $getSelection, $isLineBreakNode, $isRangeSelection, $isTextNode, COMMAND_PRIORITY_HIGH, HISTORIC_TAG, HISTORY_PUSH_TAG, INSERT_PARAGRAPH_COMMAND, KEY_TAB_COMMAND, type LexicalEditor, mergeRegister } from 'lexical'
+import { $addUpdateTag, $createParagraphNode, $getNodeByKey, $getPreviousSelection, $getSelection, $isLineBreakNode, $isRangeSelection, $isTextNode, COMMAND_PRIORITY_CRITICAL, COMMAND_PRIORITY_HIGH, HISTORIC_TAG, HISTORY_PUSH_TAG, INSERT_PARAGRAPH_COMMAND, KEY_TAB_COMMAND, SELECTION_CHANGE_COMMAND, mergeRegister, type EditorState, type LexicalEditor } from 'lexical'
 import { $selectedItems } from './rich-text-editor.formats'
 
 /** A typed number of three digits or more, for example a year, starts no list. */
@@ -64,17 +64,22 @@ function $enterInCode(): boolean {
   return true
 }
 
+/** The caret, with its own format and the format of the letters before it. */
+const caretOf = (state: EditorState) =>
+  state.read(() => {
+    const selection = $getSelection()
+    if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
+    const { anchor, format } = selection
+    const letters = anchor.getNode()
+    return { key: anchor.key, offset: anchor.offset, format, letters: $isTextNode(letters) ? letters.getFormat() : format }
+  })
+
 /** The marks of a list at the start of an item move the item to the second level. A touch device has no Tab key. */
 function registerItemMarks(editor: LexicalEditor): () => void {
   return editor.registerUpdateListener(({ editorState, prevEditorState, dirtyLeaves, tags }) => {
     if (dirtyLeaves.size === 0 || tags.has(HISTORIC_TAG) || editor.isComposing()) return
-    const point = (state: typeof editorState) =>
-      state.read(() => {
-        const selection = $getSelection()
-        return $isRangeSelection(selection) && selection.isCollapsed() ? { key: selection.anchor.key, offset: selection.anchor.offset } : null
-      })
-    const now = point(editorState)
-    const then = point(prevEditorState)
+    const now = caretOf(editorState)
+    const then = caretOf(prevEditorState)
     // The space was typed at this time: the caret moved by one character.
     if (!now || !then || now.key !== then.key || now.offset !== then.offset + 1 || !dirtyLeaves.has(now.key)) return
     const mark = editorState.read(() => {
@@ -97,9 +102,42 @@ function registerItemMarks(editor: LexicalEditor): () => void {
   })
 }
 
+/**
+ * rich-text-editor/typing: the text after a typed mark does not have its format. On a slow device, the event for the new caret
+ * comes late. More than 200 ms after the change, Lexical gives the caret the format of the letters before it. But this caret did
+ * not move, thus it keeps its own format.
+ */
+function registerCaretFormat(editor: LexicalEditor): () => void {
+  /** The caret with its own format: from a typed mark, a press on a format, or a step of undo. */
+  let own: ReturnType<typeof caretOf> = null
+  const isAtOwn = ({ key, offset }: { key: string; offset: number }) => key === own?.key && offset === own.offset
+  return mergeRegister(
+    editor.registerUpdateListener(({ editorState, prevEditorState, dirtyLeaves, tags }) => {
+      const [before, now] = [caretOf(prevEditorState), caretOf(editorState)]
+      const isNewFormat = before?.key === now?.key && before?.offset === now?.offset && before?.format !== now?.format
+      if (dirtyLeaves.size > 0 || isNewFormat || tags.has(HISTORIC_TAG)) own = now && now.format !== now.letters ? now : null
+    }),
+    editor.registerCommand(
+      SELECTION_CHANGE_COMMAND,
+      () => {
+        const [before, now] = [$getPreviousSelection(), $getSelection()]
+        // Lexical also sends this command after a press on a format.
+        if (window.event?.type !== 'selectionchange' || !$isRangeSelection(before) || !$isRangeSelection(now)) return false
+        if (now.format !== before.format && [before.anchor, before.focus, now.anchor, now.focus].every(isAtOwn)) {
+          now.format = before.format
+          now.dirty = true
+        }
+        return false
+      },
+      COMMAND_PRIORITY_CRITICAL,
+    ),
+  )
+}
+
 export function registerTyping(editor: LexicalEditor): () => void {
   return mergeRegister(
     registerMarkdownShortcuts(editor, TYPED),
+    registerCaretFormat(editor),
     registerItemMarks(editor),
     editor.registerCommand(KEY_TAB_COMMAND, $moveItems, COMMAND_PRIORITY_HIGH),
     editor.registerCommand(INSERT_PARAGRAPH_COMMAND, $enterInCode, COMMAND_PRIORITY_HIGH),
