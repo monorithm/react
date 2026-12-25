@@ -28,7 +28,8 @@ export interface TabBarProps extends Omit<HTMLAttributes<HTMLElement>, 'children
   onSelect?: (value: string, event: MouseEvent<HTMLAnchorElement>) => void
   /**
    * Called at a press on the current destination. The destination does not change: show its first level again, at the
-   * top of its content (tab-bar/reselect). This press emits no moment.
+   * top of its content (tab-bar/reselect). This press emits no moment. With this prop, the press does not open the link.
+   * Without it, the press opens the link, for example to go back from a detail screen.
    */
   onReselect?: (value: string, event: MouseEvent<HTMLAnchorElement>) => void
   /** The value of the one destination with more weight, for example "create" (tab-bar/primary-destination). */
@@ -40,8 +41,9 @@ export interface TabBarProps extends Omit<HTMLAttributes<HTMLElement>, 'children
   /** The locale of the digits of a count, for example "ar-EG". The default is "en-US", the same as the text of countLabel. */
   locale?: Intl.LocalesArgument
   /**
-   * The link of the router, for each destination. An element, for example `<NextLink href="" />`, or a function, for
-   * example `(props, d) => <Link {...props} to={paths[d.value]} />`. The default is an `<a>` with the href of the destination.
+   * The link of the router, for each destination: a function, for example `(props, d) => <NextLink {...props} href={d.href ?? ''} />`.
+   * It can also be an element. The props of that element then replace the props of each destination, also the href. The
+   * default is an `<a>` with the href of the destination.
    */
   render?: TabBarRender
   className?: string
@@ -79,7 +81,7 @@ export function TabBar({ label, destinations, current, onSelect, onReselect, pri
               emit('select')
               onSelect?.(value, event)
             }}
-            onReselect={(value, event) => onReselect?.(value, event)}
+            onReselect={onReselect}
           />
         ))}
       </ul>
