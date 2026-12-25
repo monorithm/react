@@ -9,12 +9,14 @@ import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconCalendar, IconChevron } from '@monorithm/react/icons'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { BottomSheet, type BottomSheetSnap } from '../bottom-sheet'
 import { Button } from '../button'
 import { Chip } from '../chip'
 import { dataOf, FieldList, showItem, useFieldFocus, useOpenList, useSame } from '../combobox/combobox.control'
 import { type ComboboxFieldProps, ComboboxFrame } from '../combobox/combobox.field'
 import { axesOf, NO_AXES, useComboboxContainer } from '../combobox/combobox.popup'
+import { LocaleText } from '../combobox/combobox.text'
 import { Calendar, type CalendarMessages, calendarMessages, focusDay, viewOf } from '../date-picker/date-picker.calendar'
 import { clampDay, currentDay, daysIn } from '../date-picker/date-picker.iso'
 import type { DatePickerWeekday } from '../date-picker/date-picker.locale'
@@ -103,7 +105,10 @@ export interface DateRangePickerProps extends Omit<ComboboxFieldProps, 'name'> {
   max?: string
   /** The presets. The default is Today to Last month. An empty list shows only the calendar (date-range-picker/presets). */
   presets?: readonly DateRangePickerPreset[]
-  /** The locale of the names, the digits, and the formats. The default is the locale of the runtime. */
+  /**
+   * The locale of the names, the digits, and the formats. The default is the locale of the runtime. Always give it when a
+   * server renders the page: the locale of the server can be different.
+   */
   locale?: Intl.LocalesArgument
   /** The calendar of Intl, for example "persian". The default is the Gregorian calendar. */
   calendar?: string
@@ -121,7 +126,7 @@ export interface DateRangePickerProps extends Omit<ComboboxFieldProps, 'name'> {
 export function DateRangePicker(props: DateRangePickerProps) {
   const { min, max, disabled, required, form, startName, endName } = props
   const formats = useDateFormats(props.locale, props.calendar, props.firstDay)
-  const messages = { ...defaults, ...props.messages }
+  const messages = withMessages(defaults, props.messages)
   const emit = useMoment('date-range-picker')
   const labelId = useId()
   const ownId = useId()
@@ -163,23 +168,28 @@ export function DateRangePicker(props: DateRangePickerProps) {
     const least = min ? formats.startOfMonth(min) : from
     setView(from < least ? least : from)
   }
-  const [open, change] = useOpenList(disabled, (next) => {
-    if (next) {
-      const now = props.today ?? currentDay()
-      setAxes(axesOf(trigger.current))
-      setToday(now)
-      setDraft(value ?? NO_DAYS)
-      setChosen(null)
-      setSnap('full')
-      show(value?.end ?? clampDay(now, limits))
-    }
-    // date-range-picker/moment: the bottom sheet emits its own moments open and close.
-    if (!sheet) emit(next ? 'open' : 'close')
+  const [open, change] = useOpenList({
+    disabled,
+    focus,
+    onChange: (next) => {
+      if (next) {
+        const now = props.today ?? currentDay()
+        setAxes(axesOf(trigger.current))
+        setToday(now)
+        setDraft(value ?? NO_DAYS)
+        setChosen(null)
+        setSnap('full')
+        show(value?.end ?? clampDay(now, limits))
+      }
+      // date-range-picker/moment: the bottom sheet emits its own moments open and close.
+      if (!sheet) emit(next ? 'open' : 'close')
+    },
   })
 
   const presets = (props.presets ?? defaultPresets(messages, formats)).map((preset) => ({
     ...preset,
-    days: open ? limitRange(readRange(preset.range(today)), limits) : null,
+    // The current day stays after the picker closes: thus the presets do not change while it fades out.
+    days: today ? limitRange(readRange(preset.range(today)), limits) : null,
   }))
   const range = rangeOf(draft)
   // date-range-picker/presets: two presets can have the same days. Then the preset of the last press is on.
@@ -225,11 +235,19 @@ export function DateRangePicker(props: DateRangePickerProps) {
     change(false)
   }
 
+  // A press on the label is a press on the trigger. The press alone closes the picker, as each press outside it. Then the
+  // click opens it again, and the days in the calendar are lost.
+  const onOpenChange = (next: boolean, { reason, event }: Base.Root.ChangeEventDetails) => {
+    const label = (event.target as Element | null)?.closest('[data-part="label"]')
+    if (!next && reason === 'outside-press' && label?.id === labelId) return
+    change(next)
+  }
+
   /** The dates in the format of the locale, with the direction and the language of the locale. The class sets the line height. */
   const dates = ({ start, end }: DateRangePickerValue, className: string) => (
-    <bdi lang={formats.lang} dir={formats.dir} className={className}>
+    <LocaleText lang={formats.lang} dir={formats.dir} className={className}>
       {formats.range(start, end)}
-    </bdi>
+    </LocaleText>
   )
   const days = range ? daysIn(range.start, range.end) : 0
   const summary = (
@@ -325,8 +343,8 @@ export function DateRangePicker(props: DateRangePickerProps) {
           </div>
         </BottomSheet>
       ) : (
-        <Base.Root open={open} onOpenChange={change} triggerId={id}>
-          <Base.Trigger id={id} disabled={focus.off} render={control} />
+        <Base.Root open={open} onOpenChange={onOpenChange} triggerId={id}>
+          <Base.Trigger id={id} render={control} />
           <CalendarPopup axes={axes} focus={focus} anchor={trigger} labelledBy={labelId}>
             <div ref={panel} data-mono="date-range-picker" className={rangePanel}>
               {choices.length ? (
