@@ -78,6 +78,8 @@ export function Timeline({ time, loaded, length, label, valueText, onSeek, onScr
       <input
         ref={slider}
         type="range"
+        // Safari goes past a native control that does not have this value.
+        tabIndex={0}
         min={0}
         max={length}
         step="any"

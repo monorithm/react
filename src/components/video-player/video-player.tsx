@@ -7,6 +7,8 @@ import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconCaptions, IconFullscreen, IconMute, IconPause, IconPip, IconPlay, IconPlayFilled, IconReplay, IconVolume } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
+import { IconChange } from '@monorithm/react/lib/icon-change'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { formatTime } from '../audio-player/audio-player.time'
 import { Button } from '../button/button'
 import { MediaButton } from '../image-frame/image-frame.on-media'
@@ -19,7 +21,7 @@ import { useScreen } from './video-player.screen'
 import { useVideo } from './video-player.state'
 import { ENGLISH, type VideoPlayerMessages } from './video-player.messages'
 import { Timeline } from './video-player.timeline'
-import { bar, captionPanel, captionPlace, center, centerButton, container, controls, failure, picture, replay, sizes, timeLength, timeText, wideOnly } from './video-player.variants'
+import { bar, captionPanel, captionPlace, center, centerButton, centerIcon, container, controls, failure, picture, replay, sizes, startControls, timeLength, timeText, wideOnly } from './video-player.variants'
 
 export interface VideoPlayerCaptions {
   /** The address of the captions file (WebVTT). A file of a different origin needs crossOrigin. */
@@ -53,7 +55,7 @@ export interface VideoPlayerProps {
   onPlay?: () => void
   /** Called when the video stops before its end: the user paused it, a different item started, or the player got a new address. */
   onPause?: () => void
-  /** Called when the video played to its end. A move of the user to the end does not call it. */
+  /** Called when the item comes to its end while it plays, also when the user moves it there. A move of an item that does not play does not call it. */
   onEnded?: () => void
   /** Called when the video cannot play (video-player/failed). */
   onError?: () => void
@@ -88,7 +90,7 @@ export function VideoPlayer({
   ref,
   ...data
 }: VideoPlayerProps) {
-  const messages = { ...ENGLISH, ...own }
+  const messages = withMessages(ENGLISH, own)
   const emit = useMoment('video-player')
   const root = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
@@ -143,9 +145,10 @@ export function VideoPlayer({
     setCaptionsOn(!captionsOn)
     onCaptionsChange?.(!captionsOn)
   }
-  /** A press at the center. The button goes away, thus the player gets the focus and its keys operate (video-player/keys). */
+  /** The player gets the focus from a press on the picture or at the center, thus its keys operate (video-player/keys). */
+  const takeFocus = () => root.current?.focus({ preventScroll: true, focusVisible: false })
   const pressCenter = () => {
-    root.current?.focus({ preventScroll: true, focusVisible: false })
+    takeFocus()
     press(toggle)()
   }
 
@@ -211,6 +214,13 @@ export function VideoPlayer({
         crossOrigin={crossOrigin}
         preload="metadata"
         playsInline
+        // A video with no controls is a stop of the Tab key in Firefox.
+        tabIndex={-1}
+        // The focus of a press goes to the player: a focus on the video would keep the controls after a key.
+        onMouseDown={(event) => {
+          event.preventDefault()
+          takeFocus()
+        }}
         onClick={() => {
           if (!touch) return press(toggle)()
           if (active) sleep()
@@ -247,10 +257,18 @@ export function VideoPlayer({
                 quiet
                 data-part="play"
                 label={playLabel}
-                icon={ended ? <IconReplay /> : playing ? <IconPause /> : <IconPlay />}
+                icon={<IconChange icons={{ play: <IconPlay />, pause: <IconPause />, replay: <IconReplay /> }} shown={ended ? 'replay' : playing ? 'pause' : 'play'} />}
                 onClick={press(toggle)}
               />
-              <MediaButton look="flat" quiet data-part="sound" label={muted ? messages.unmute : messages.mute} icon={muted ? <IconMute /> : <IconVolume />} onClick={sound} />
+              <MediaButton
+                look="flat"
+                quiet
+                data-part="sound"
+                label={muted ? messages.unmute : messages.mute}
+                icon={<IconChange icons={{ on: <IconVolume />, off: <IconMute /> }} shown={muted ? 'off' : 'on'} />}
+                onClick={sound}
+                className={startControls}
+              />
               {/* The time keeps its sequence in each language: the current time, then the length. */}
               <span data-part="time" className={timeText}>
                 <span dir="ltr">
@@ -290,7 +308,7 @@ export function VideoPlayer({
               </button>
             ) : !playing || touch ? (
               <button type="button" tabIndex={-1} aria-hidden="true" data-part="play-large" onMouseDown={(event) => event.preventDefault()} onClick={pressCenter} className={centerButton}>
-                {playing ? <IconPause /> : <IconPlayFilled />}
+                <IconChange icons={{ play: <IconPlayFilled />, pause: <IconPause /> }} shown={playing ? 'pause' : 'play'} className={centerIcon} />
               </button>
             ) : null}
           </div>
