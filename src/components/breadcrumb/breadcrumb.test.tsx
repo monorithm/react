@@ -2,9 +2,11 @@
 import fs from 'node:fs'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { IconStore } from '@monorithm/react/icons'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -67,11 +69,38 @@ describe('Breadcrumb', () => {
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
-  it('breadcrumb/no-direct-feedback: a press starts no vibration', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('breadcrumb/focus: a level with an action and no URL is a button, and the keyboard presses it', async () => {
+    const onClick = vi.fn()
+    const { container } = render(<Breadcrumb items={[{ label: 'Sales', onClick }, { label: 'Overview' }]} />)
+    await userEvent.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sales' }))
+    await userEvent.keyboard('{Enter}')
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect((document.activeElement as HTMLButtonElement).type).toBe('button')
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('breadcrumb/no-direct-feedback: a press starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Breadcrumb items={items} />)
     await userEvent.click(screen.getByRole('link', { name: 'Orders' }))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
+  })
+
+  it('the id, the class, the description, and the other attributes are on the root', () => {
+    const ref = createRef<HTMLElement>()
+    render(<Breadcrumb items={items} ref={ref} id="one" className="order-1" aria-describedby="note" data-testid="root" />)
+    const root = screen.getByTestId('root')
+    expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'one', true, 'note', 'breadcrumb'])
+  })
+
+  it('breadcrumb/focus: the level with the focus becomes the page, and the page then has the focus', () => {
+    const { rerender } = render(<Breadcrumb items={items} />)
+    screen.getByRole('link', { name: 'Orders' }).focus()
+    rerender(<Breadcrumb items={items.slice(0, 2)} />)
+    expect(document.activeElement?.getAttribute('aria-current')).toBe('page')
+    expect(document.activeElement?.textContent).toBe('Orders')
+    // The page is not a stop of the Tab key.
+    expect((document.activeElement as HTMLElement).tabIndex).toBe(-1)
   })
 })
