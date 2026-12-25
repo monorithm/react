@@ -7,7 +7,8 @@ import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
-import { switchHelp, switchKnob, switchLabel, switchRow, switchTrack, switchVars } from './switch.variants'
+import { DESCRIPTION, LABEL, TEXT } from '@monorithm/react/lib/row'
+import { switchKnob, switchRow, switchTrack, switchVars } from './switch.variants'
 
 export interface SwitchProps {
   /** The name: the item that is on, not an action. "Alerts", not "Disable alerts" (switch/name). */
@@ -73,11 +74,11 @@ export function Switch({
   useErrorMoment(emit, Boolean(problem))
   return (
     <label ref={row} data-mono="switch" className={cx(switchRow, switchVars, className)}>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span id={labelId} className={switchLabel}>
+      <span className={TEXT}>
+        <span id={labelId} className={LABEL}>
           {label}
         </span>
-        <ChoiceMessage id={messageId} help={text} error={problem} helpClass={switchHelp} />
+        <ChoiceMessage id={messageId} help={text} error={problem} helpClass={DESCRIPTION} />
       </span>
       <Base.Root
         {...rest}
