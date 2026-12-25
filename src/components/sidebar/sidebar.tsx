@@ -3,8 +3,8 @@
 import { type ReactNode, type Ref, useId } from 'react'
 import type { TabBarDestination } from '../tab-bar'
 import { cx } from '@monorithm/react/lib/cx'
-import { countOf, DestinationCount, DestinationLink, hidesLabel, type NavigationNative, type NavigationProps, useNavigationRoot } from './sidebar.link'
-import { bar, destination, destinations, dot, groupLabel, icon, label as labelClass, labelCurrent, list, mirrored } from './sidebar.variants'
+import { countOf, DestinationCount, DestinationLink, hidesLabel, lookOf, type NavigationNative, type NavigationProps, useNavigationRoot } from './sidebar.link'
+import { bar, destination, destinations, dots, groupLabel, icon, label as labelClass, labelCurrent, list, mirrored } from './sidebar.variants'
 
 /** A destination: the same data as a destination of the Tab bar. */
 export type SidebarDestination = TabBarDestination
@@ -49,14 +49,14 @@ export function Sidebar({ label, groups, footer, className, ref, current, onSele
                 const count = countOf(d)
                 return (
                   <li key={d.value}>
-                    <DestinationLink {...navigation} source="sidebar" destination={d} className={cx(destination, destinations[d.disabled ? 'disabled' : isCurrent ? 'current' : 'default'])}>
+                    <DestinationLink {...navigation} source="sidebar" destination={d} className={cx(destination, destinations[lookOf(d, current)])}>
                       <span aria-hidden="true" data-part="icon" className={cx(icon, d.mirror && mirrored)}>
                         {d.icon}
                       </span>
                       <span aria-hidden={hidesLabel(d)} data-part="label" className={cx(labelClass, isCurrent && labelCurrent)}>
                         {d.label}
                       </span>
-                      {count !== undefined ? <DestinationCount value={count} max={maxCount} locale={locale} /> : d.dot ? <span aria-hidden="true" data-part="dot" className={dot} /> : null}
+                      {count !== undefined ? <DestinationCount current={isCurrent} value={count} max={maxCount} locale={locale} /> : d.dot ? <span aria-hidden="true" data-part="dot" className={dots[isCurrent ? 'current' : 'default']} /> : null}
                     </DestinationLink>
                   </li>
                 )
