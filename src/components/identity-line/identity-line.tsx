@@ -2,7 +2,7 @@
 // person or of an organization. The Avatar is decorative, because the name is next to it (identity-line/name-once).
 // Base UI (useRender) gives the render prop for the link of the router.
 import { useRender } from '@base-ui/react/use-render'
-import type { HTMLAttributes, MouseEvent, ReactElement, ReactNode, Ref } from 'react'
+import type { AnchorHTMLAttributes, MouseEvent, ReactElement, ReactNode, Ref } from 'react'
 import { Avatar, type AvatarSize, type AvatarKind } from '../avatar'
 import { cx } from '@monorithm/react/lib/cx'
 import { isEmpty } from '@monorithm/react/lib/is-empty'
@@ -10,8 +10,8 @@ import { FOCUS } from '@monorithm/react/lib/row'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { handle as handleClass, handleShrink, type IdentityLineVariant, line, lineGaps, lineLink, name as nameClass, nameLink, nameShrink, texts } from './identity-line.variants'
 
-/** The other attributes, for example data-testid, go to the root. */
-export interface IdentityLineProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'onClick'> {
+/** The other attributes go to the root, for example data-testid. A line with a URL can also have `target` and `rel`. */
+export interface IdentityLineProps extends Omit<AnchorHTMLAttributes<HTMLElement>, 'children' | 'type' | 'onClick'> {
   /** The name of the person or of the organization. It also gives the initials of the avatar. */
   name: string
   /** The handle, for example "@alexkim", or a second text, for example a role. */
