@@ -29,9 +29,9 @@ const nextTask = () => act(() => new Promise<void>((resolve) => setTimeout(resol
 describe('RadioGroup', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
-      'radio-group/role', 'radio-group/name', 'radio-group/use', 'radio-group/keyboard', 'radio-group/target',
+      'radio-group/role', 'radio-group/name', 'radio-group/label', 'radio-group/use', 'radio-group/keyboard', 'radio-group/target',
       'radio-group/focus', 'radio-group/selected-sign', 'radio-group/contrast', 'radio-group/density', 'radio-group/direction', 'radio-group/motion',
-      'radio-group/moment', 'radio-group/no-direct-feedback', 'radio-group/disabled', 'radio-group/form', 'radio-group/help', 'radio-group/optional', 'radio-group/error', 'radio-group/necessary', 'radio-group/focus-stays', 'radio-group/reset',
+      'radio-group/moment', 'radio-group/no-direct-feedback', 'radio-group/disabled', 'radio-group/forced-colors', 'radio-group/form', 'radio-group/help', 'radio-group/optional', 'radio-group/error', 'radio-group/necessary', 'radio-group/focus-stays', 'radio-group/reset',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
   })
