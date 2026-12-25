@@ -1,8 +1,9 @@
 // The Timeline of the language (contract: ir/contracts/timeline.json): the steps of a status with their dates. It is a
 // list, not a control. The tokens and the geometry of the contract give the look (timeline.variants.ts, components.css).
-import type { ReactNode, Ref } from 'react'
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { IconCheck } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
+import { isEmpty } from '@monorithm/react/lib/is-empty'
 import {
   check,
   connector,
@@ -32,14 +33,8 @@ export interface TimelineStep {
   id?: string
 }
 
-/** The texts of the states for assistive technology (timeline/state-text). */
-export interface TimelineStateLabels {
-  done: string
-  current: string
-  upcoming: string
-}
-
-export interface TimelineProps {
+/** The other attributes, for example data-testid, go to the root. */
+export interface TimelineProps extends Omit<HTMLAttributes<HTMLOListElement>, 'children'> {
   /** The name of the list, for example "Status of the order" (timeline/role). */
   label: string
   /** The steps, from the first to the last. */
@@ -49,22 +44,22 @@ export interface TimelineProps {
    * completed, give the number of the steps. Change it only when the system confirms the step (timeline/confirmed).
    */
   current: number
-  /** The texts of the states. The default is English. */
-  stateLabels?: TimelineStateLabels
-  id?: string
+  /** The states for assistive technology (timeline/state-text). The defaults are "Completed", "Current step", and "Not completed". */
+  doneLabel?: string
+  currentLabel?: string
+  upcomingLabel?: string
   className?: string
   ref?: Ref<HTMLOListElement>
 }
 
-const english: TimelineStateLabels = { done: 'Completed', current: 'Current step', upcoming: 'Not completed' }
-
 /** timeline/one-current: the index of the current step gives the state of each step. */
 const stateOf = (index: number, current: number): TimelineState => (index < current ? 'done' : index === current ? 'current' : 'upcoming')
 
-export function Timeline({ label, steps, current, stateLabels = english, id, className, ref }: TimelineProps) {
+export function Timeline({ label, steps, current, doneLabel = 'Completed', currentLabel = 'Current step', upcomingLabel = 'Not completed', className, ref, ...native }: TimelineProps) {
+  const stateLabels: Record<TimelineState, string> = { done: doneLabel, current: currentLabel, upcoming: upcomingLabel }
   return (
     // role="list": Safari removes the list role from a list with no bullets.
-    <ol ref={ref} id={id} role="list" aria-label={label} data-mono="timeline" className={cx(list, className)}>
+    <ol {...native} ref={ref} role="list" aria-label={label} data-mono="timeline" className={cx(list, className)}>
       {steps.map((step, index) => {
         const state = stateOf(index, current)
         return (
@@ -85,7 +80,7 @@ export function Timeline({ label, steps, current, stateLabels = english, id, cla
               <span data-part="date" className={dateClass}>
                 <bdi>
                   {step.dateTime ? <time dateTime={step.dateTime}>{step.date}</time> : step.date}
-                  {step.note === undefined || step.note === null ? null : (
+                  {isEmpty(step.note) ? null : (
                     <span data-part="note">
                       {' \u00b7 '}
                       {step.note}
