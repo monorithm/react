@@ -1,4 +1,4 @@
-// The texts of a file: its type, its size, and the two parts of its name. The file upload and the document viewer use
+// The texts of a file: its type, its size, and the parts of its name. The file upload and the document viewer use
 // them too.
 
 const EXTENSION = /^(.+)(\.[^.\s]{1,8})$/
@@ -15,16 +15,33 @@ export const isViewable = (type: string): boolean => type === 'PDF' || IMAGES.ha
 /** The number of characters of the name that stay before the extension: "2026" in "statement...2026.pdf". */
 const KEPT = 4
 
+/** The number of characters that the first part keeps before its three dots. */
+const SHOWN = 3
+
+/** A name with this number of characters or less is never cut: the characters use less space than the dots save. */
+const SHORT = 5
+
+export interface FileNameParts {
+  /** The layout cuts the end of this part first, and shows three dots there. */
+  start: string
+  /** The last characters before the extension. The layout cuts them only when the start is at its minimum. */
+  kept: string
+  /** The extension with its dot. The layout does not cut it. */
+  extension: string
+  /** False for a short name. The layout then shows all its characters. */
+  canCut: boolean
+}
+
 /**
- * document-row/name-cut: the two parts of a file name. The layout cuts the end of the first part. The second part has
- * the last characters and the extension, and the layout always shows it.
+ * document-row/name-cut: the parts of a file name. A name with no space for a start has no kept part: the layout then cuts
+ * the name before the extension. Thus the three dots are always at the place of the cut.
  */
-export function splitFileName(name: string): [start: string, end: string] {
+export function splitFileName(name: string): FileNameParts {
   const [, base = name, extension = ''] = EXTENSION.exec(name) ?? []
   // A character that a person sees can have more than one code unit, for example a letter with an accent or an emoji.
   const letters = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(base)].map((s) => s.segment)
-  const cut = Math.max(0, letters.length - KEPT)
-  return [letters.slice(0, cut).join(''), letters.slice(cut).join('') + extension]
+  const cut = letters.length > KEPT + SHOWN ? letters.length - KEPT : letters.length
+  return { start: letters.slice(0, cut).join(''), kept: letters.slice(cut).join(''), extension, canCut: letters.length > SHORT }
 }
 
 const UNITS = ['kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
@@ -60,12 +77,19 @@ export function formatFileSize(bytes: number, { locale, up }: SizeOptions = {}):
   )
 }
 
-/** The amount of an upload in the unit of the total: ["96", "240 KB"]. */
+/** The amount of an upload in the unit of the total: ["96", "240 KB"]. It rounds down, but the full amount is the total. */
 export function formatAmount(loaded: number, total: number, { locale }: SizeOptions = {}): [loaded: string, total: string] {
   const { divisor } = unitOf(total)
-  const done = Math.min(loaded, total) / divisor
-  return [new Intl.NumberFormat(locale, { ...digits(total / divisor), roundingMode: 'floor' }).format(done), formatFileSize(total, { locale })]
+  const options = digits(total / divisor)
+  const done = new Intl.NumberFormat(locale, loaded < total ? { ...options, roundingMode: 'floor' } : options)
+  return [done.format(Math.min(loaded, total) / divisor), formatFileSize(total, { locale })]
 }
+
+/**
+ * document-row/not-done: the part of the upload that the row shows, from 0 to 0.99. The server can have each byte, but the
+ * upload is complete only when the app gives the next state.
+ */
+export const uploadFraction = (loaded: number, total: number): number => (total > 0 ? Math.min(Math.max(loaded / total, 0), 0.99) : 0)
 
 /** The percentage of an upload. It rounds down: 99.6 % is "99%" (document-row/not-done). */
 export const formatPercent = (fraction: number, locale?: Intl.LocalesArgument): string =>
