@@ -72,6 +72,13 @@ export function DatePicker(props: DatePickerProps) {
   const focus = useFieldFocus({ ...props, control: input })
   const state = useDatePicker(props, focus.root)
   const { formats, messages, limits, selected, typed, wrong } = state
+  // date-picker/system-picker: when the device changes, a full date stays. The new input cannot show a different text: with
+  // that text, an empty field stops the form.
+  const [device, setDevice] = useState(native)
+  if (device !== native) {
+    setDevice(native)
+    if (typed && !isWhole(typed.iso)) state.settle()
+  }
   // date-picker/not-permitted: the error shows after the user moves away, and when the form sends. A date from the picker of
   // the system is complete: its error shows immediately.
   const textError = useTextError({ root: focus.root, input, wrong, form })
@@ -123,7 +130,7 @@ export function DatePicker(props: DatePickerProps) {
     placeholder: state.placeholder,
     lang: formats.lang,
     dir: formats.dir,
-    value: typed ? typed.text : shown,
+    value: typed ? (typed.text ?? '') : shown,
     onChange: (event) => {
       const text = event.currentTarget.value
       textError.clear()

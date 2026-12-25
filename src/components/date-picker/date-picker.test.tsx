@@ -496,7 +496,8 @@ describe('Date picker', () => {
     expect([write.mock.calls, control.dataset.empty]).toEqual([[], undefined])
     fireEvent.click(screen.getByText('Reset'))
     await waitFor(() => expect(control.dataset.empty).toBe(''))
-    expect(write.mock.calls).toEqual([['']])
+    // Safari removes the part only when the value changes, thus a full date comes first.
+    expect(write.mock.calls).toEqual([['2000-01-01'], ['']])
   })
 
   it('date-picker/not-permitted: each field of the form examines its text, and the first one gets the focus', async () => {
@@ -698,6 +699,16 @@ describe('Date picker', () => {
     for (const iso of ['1990-01-01', '2026-10-27', '2040-02-29']) expect(islamic.parse(islamic.date(iso))).toBe(iso)
     // The years of the Japanese calendar start again with each era. A date with no era is Gregorian.
     expect(dateFormats('ja-JP', 'japanese').parse('2026/10/27')).toBe('2026-10-27')
+  })
+
+  it.each(['zh-CN', 'zh-TW', 'zh-HK'])('date-picker/other-calendar, date-picker/format: the field reads the placeholder of the Chinese calendar (%s)', (locale) => {
+    for (const calendar of ['chinese', 'dangi']) {
+      const formats = dateFormats(locale, calendar)
+      const placeholder = formats.pattern({ day: 'DD', month: 'MM', year: 'YYYY' })
+      expect([/DD|MM|YYYY/.test(placeholder), formats.parse(placeholder)]).toEqual([false, '2026-11-20'])
+    }
+    // With a sign between the numbers, the placeholder shows the sequence.
+    expect(dateFormats('en-US', 'chinese').pattern({ day: 'DD', month: 'MM', year: 'YYYY' })).toBe('MM/DD/YYYY')
   })
 
   it('date-picker/other-calendar, date-picker/format: with no month numbers, the user types the month as a word, and the placeholder shows it', async () => {
@@ -1096,6 +1107,60 @@ describe('Date picker', () => {
     expect([screen.queryByRole('dialog'), moments]).toEqual([null, ['close']])
   })
 
+  it('date-picker/system-picker: when the device changes, a text that is not a full date goes away, thus an empty field stops no form', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (native: boolean) => (
+      <Form onSend={onSend}>
+        <Delivery native={native} />
+      </Form>
+    )
+    const { rerender } = render(field(false))
+    const control = screen.getByLabelText<HTMLInputElement>('Delivery date', { selector: 'input' })
+    await type(user, '27/1')
+    rerender(field(true))
+    expect([control.value, part('placeholder')?.textContent]).toEqual(['', 'DD/MM/YYYY'])
+    await user.click(screen.getByText('Send'))
+    expect(onSend).toHaveBeenCalledTimes(1)
+    // A part of a date in the picker of the system: only the browser knows it, thus the text input is empty.
+    fireEvent.keyDown(control, { key: '2' })
+    Object.defineProperty(control, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.keyUp(control, { key: '2' })
+    await user.click(screen.getByText('Send'))
+    expect(onSend).toHaveBeenCalledTimes(1)
+    rerender(field(false))
+    expect([control.value, part('error')]).toEqual(['', null])
+    await user.click(screen.getByText('Send'))
+    expect(onSend).toHaveBeenCalledTimes(2)
+  })
+
+  it('date-picker/not-permitted: Enter with a part of a date shows the error, also with an empty placeholder', () => {
+    render(
+      <Form>
+        <Delivery native placeholder="" />
+      </Form>,
+    )
+    const control = screen.getByLabelText<HTMLInputElement>('Delivery date')
+    fireEvent.keyDown(control, { key: '2' })
+    Object.defineProperty(control, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.keyUp(control, { key: '2' })
+    expect([part('error'), data()]).toEqual([null, ['delivery=']])
+    fireEvent.keyDown(control, { key: 'Enter' })
+    fireEvent.keyUp(control, { key: 'Enter' })
+    expect(part('error')?.textContent).toBe('Type the date as DD/MM/YYYY')
+  })
+
+  it('date-picker/system-picker: when the device changes with the calendar open, the input gets the focus, and the app no message', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    const field = (native: boolean) => <Delivery native={native} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+    const { rerender } = render(field(false))
+    await open(user)
+    rerender(field(true))
+    await wait(50)
+    expect([document.activeElement, calls]).toEqual([screen.getByLabelText('Delivery date'), ['focus']])
+  })
+
   it('date-picker/system-picker: the browser does not stop a form with a date of the app that is not permitted', async () => {
     const user = userEvent.setup()
     const onSend = vi.fn()
@@ -1364,6 +1429,61 @@ describe('Date picker', () => {
     await reset()
     await user.click(screen.getByText('Send'))
     expect([control().value, onSend.mock.calls.length]).toEqual(['', 1])
+  })
+
+  it('date-picker/reset: a press on the reset button after a wrong text emits no moment', async () => {
+    const user = userEvent.setup()
+    const moments: string[] = []
+    render(
+      <MomentProvider onMoment={({ moment }) => moments.push(moment)}>
+        <Form>
+          <Delivery />
+        </Form>
+      </MomentProvider>,
+    )
+    await type(user, '99')
+    // As in a browser, the page shows each task before the next one: the end of the press, and then the reset of the field.
+    const button = screen.getByText('Reset')
+    const tasks: (() => void)[] = []
+    const later = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void) => tasks.push(run)) as unknown as typeof setTimeout)
+    fireEvent.mouseDown(button)
+    act(() => input().blur())
+    fireEvent.mouseUp(button)
+    fireEvent.click(button)
+    for (let task = tasks.shift(); task; task = tasks.shift()) act(task)
+    later.mockRestore()
+    expect([input().value, moments]).toEqual(['', []])
+    await type(user, '99')
+    await user.tab()
+    await user.tab()
+    expect(moments).toEqual(['error'])
+  })
+
+  it('date-picker/field-focus: an app that gives the focus back at the blur gets one message for each change', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    const ref = createRef<HTMLElement>()
+    render(
+      <>
+        <Delivery
+          ref={ref}
+          onFocus={() => calls.push('focus')}
+          onBlur={() => {
+            calls.push('blur')
+            if (calls.length === 2) ref.current?.focus()
+          }}
+        />
+        <button type="button">Next</button>
+      </>,
+    )
+    const next = screen.getByRole('button', { name: 'Next' })
+    await open(user)
+    act(() => next.focus())
+    await wait(50)
+    expect([calls, document.activeElement]).toEqual([['focus', 'blur', 'focus'], ref.current])
+    act(() => next.focus())
+    await wait(50)
+    expect(calls).toEqual(['focus', 'blur', 'focus', 'blur'])
   })
 
   it('date-picker/autofill: the input has the autofill value of the app, and an autofill sets the date', () => {

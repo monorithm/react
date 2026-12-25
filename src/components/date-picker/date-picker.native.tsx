@@ -41,7 +41,13 @@ export function useSystemInput(
   useEffect(() => {
     // date-picker/reset: after a reset of the form, React has the same empty value, and it does not write it to the input.
     const input = control.current as HTMLInputElement | null
-    if (last.current && !part && input?.validity.badInput) input.value = ''
+    if (last.current && !part && input?.validity.badInput) {
+      // Safari removes a part of a date only when the value changes: the input first gets a full date. Safari then keeps its old
+      // result of the examination until the message of the app is written again.
+      input.value = '2000-01-01'
+      input.value = ''
+      input.setCustomValidity(input.validity.customError ? input.validationMessage : '')
+    }
     last.current = part
   }, [part])
   // The browser examines the inputs of the form when it sends. The Form of the language and an app can stop this.
@@ -81,6 +87,8 @@ export function useSystemInput(
     },
     onKeyDown: (event) => {
       typing.current = !event.altKey && /^(\p{Nd}|Arrow(Up|Down)|Backspace|Delete)$/u.test(event.key)
+      // date-picker/not-permitted: Enter sends no form from an input that is in no form, thus the field shows its error here.
+      if (event.key === 'Enter' && wrong) textError.examine()
     },
     onKeyUp: (event) => {
       // date-picker/not-permitted: the error goes away while the user corrects the date.
@@ -88,7 +96,7 @@ export function useSystemInput(
       typing.current = false
       const { badInput } = (event.currentTarget as HTMLInputElement).validity
       if (badInput === part) return
-      if (badInput) state.write(state.placeholder, null)
+      if (badInput) state.write(null, null)
       else state.settle()
     },
     onBlur: () => {
