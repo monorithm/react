@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -42,7 +43,7 @@ describe('Timeline', () => {
       'Delivered, Not completed',
     ])
     expect(items().map((el) => el.getAttribute('aria-current'))).toEqual([null, null, 'step', null])
-    rerender(<Timeline label="Status" steps={steps} current={0} stateLabels={{ done: 'Fait', current: 'En cours', upcoming: 'Pas fait' }} />)
+    rerender(<Timeline label="Status" steps={steps} current={0} doneLabel="Fait" currentLabel="En cours" upcomingLabel="Pas fait" />)
     expect(items()[0]?.textContent).toContain('Paid, En cours')
   })
 
@@ -64,6 +65,12 @@ describe('Timeline', () => {
     expect(container.querySelector('time')?.getAttribute('datetime')).toBe('2026-10-26T09:14')
   })
 
+  it('timeline/date: a note with no content shows no separator', () => {
+    const notes = [false, '', null, undefined, 0]
+    const { container } = render(<Timeline label="Status" steps={notes.map((note) => ({ label: 'Paid', date: '26 Oct', note }))} current={1} />)
+    expect([...container.querySelectorAll('[data-part="date"]')].map((el) => el.textContent)).toEqual(['26 Oct', '26 Oct', '26 Oct', '26 Oct', '26 Oct \u00b7 0'])
+  })
+
   it('timeline/confirmed: the timeline does not change its current step itself', () => {
     const { rerender } = render(<Timeline label="Status" steps={steps} current={2} />)
     rerender(<Timeline label="Status" steps={[...steps, { label: 'Closed', date: 'Expected 4 Nov' }]} current={2} />)
@@ -81,5 +88,12 @@ describe('Timeline', () => {
     expect(document.activeElement).toBe(document.body)
     await userEvent.click(items()[0] as HTMLElement)
     expect(events).toEqual([])
+  })
+
+  it('the id, the class, the description, and the other attributes are on the root', () => {
+    const ref = createRef<HTMLOListElement>()
+    render(<Timeline label="Status" steps={steps} current={1} ref={ref} id="one" className="order-1" aria-describedby="note" data-testid="root" />)
+    const root = screen.getByTestId('root')
+    expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'one', true, 'note', 'timeline'])
   })
 })
