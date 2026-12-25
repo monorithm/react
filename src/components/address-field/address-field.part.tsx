@@ -9,7 +9,7 @@ import { PhoneField, type PhoneFieldProps } from '../phone-field'
 import { Select } from '../select'
 import { TextField } from '../text-field'
 import type { AddressFieldMessages } from './address-field'
-import { type AddressFieldPart, listOf, partError, usualParts } from './address-field.format'
+import { type AddressFieldPart, autofillOf, listOf, partError, usualParts } from './address-field.format'
 import { type AddressState, PHONE } from './address-field.state'
 import { addressSuggestion, addressSuggestions } from './address-field.variants'
 
@@ -75,12 +75,16 @@ interface PartProps {
   address: AddressState
   messages: AddressFieldMessages
   locale?: Intl.LocalesArgument
+  /** The error of the app for this part. */
+  error?: string
+  /** The autofill group of the address. */
+  group?: string
   disabled?: boolean
   name?: string
   form?: string
 }
 
-export function AddressPartField({ part, address, messages, locale, disabled, name, form }: PartProps) {
+export function AddressPartField({ part, address, messages, locale, error, group, disabled, name, form }: PartProps) {
   const { country, values } = address.value
   const id = part.part
   const value = values[id] ?? ''
@@ -94,11 +98,11 @@ export function AddressPartField({ part, address, messages, locale, disabled, na
     label: part.label,
     help: part.help,
     placeholder: part.placeholder,
-    error: address.shown.includes(id) ? partError(part, value, values, messages) : undefined,
+    error: (address.shown.includes(id) ? partError(part, value, values, messages) : undefined) ?? error,
     optional: part.optional,
     optionalLabel: messages.optional,
     required: !part.optional,
-    autoComplete: part.autoComplete ?? usual?.autoComplete,
+    autoComplete: autofillOf(group, part.autoComplete ?? usual?.autoComplete),
     disabled,
     name,
     form,

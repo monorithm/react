@@ -9,6 +9,7 @@ import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Form as LanguageForm } from '../form'
 import { PhoneField } from '../phone-field'
 import { AddressField, type AddressFieldProps, type AddressFieldFormat, type AddressFieldPart, addressLines, type AddressFieldValue, type AddressFieldTexts } from '.'
@@ -49,6 +50,8 @@ const field = (name: string | RegExp) => screen.getByRole<HTMLInputElement>('tex
 const labels = () => [...document.querySelectorAll('[data-part="part"] label')].map((label) => label.textContent)
 const parts = () => [...document.querySelectorAll('[data-part="part"]')].map((part) => part.getAttribute('data-name'))
 const errors = () => [...document.querySelectorAll('[data-part="error"]')].map((error) => error.textContent)
+/** The description of a control for assistive technology. */
+const described = (control: Element) => control.getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ')
 const status = () => document.querySelector('[data-part="location-status"]')?.textContent
 async function choose(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, value: string) {
   await user.click(screen.getByRole('combobox', { name }))
@@ -670,6 +673,63 @@ describe('AddressField', () => {
     expect(field('Full name').getAttribute('aria-invalid')).toBeNull()
   })
 
+  it('address-field/error-timing, address-field/disabled: an error of the app shows at its part, and the error of the field itself comes first', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const texts = { country: 'No delivery to this country', city: 'No delivery to this city', phone: 'This number is blocked', location: 'The pin is not in the city' }
+    const start = ghana({ ...correct, region: 'South' }, { type: 'pin', latitude: 5.6, longitude: -0.2 })
+    const field = (props: Partial<AddressFieldProps>) => <Form onSend={onSend} defaultValue={start} location={{ label: 'Place', required: true }} {...props} />
+    const { rerender } = render(field({ errors: texts }))
+    const group = screen.getByRole('group', { name: 'Place' })
+    expect(errors()).toEqual([texts.country, texts.city, texts.phone, texts.location])
+    for (const [control, text] of [
+      [screen.getByRole('combobox', { name: /Country or region/ }), texts.country],
+      [screen.getByRole('textbox', { name: /City/ }), texts.city],
+      [screen.getByRole('textbox', { name: /Phone number/ }), texts.phone],
+      [group, texts.location],
+    ] as const) {
+      expect(control.getAttribute('aria-invalid')).toBe('true')
+      expect(described(control)).toContain(text)
+    }
+    // The error is of the app, thus it does not stop the form, and the address has no summary for it.
+    await send(user)
+    expect([onSend.mock.calls.length, document.querySelector('[data-part="summary"]')]).toEqual([1, null])
+    // The text is empty: this error comes first.
+    await user.clear(screen.getByRole('textbox', { name: /City/ }))
+    await user.click(screen.getByRole('textbox', { name: 'Address' }))
+    await waitFor(() => expect(errors()).toEqual([texts.country, 'Type the city or the town.', texts.phone, texts.location]))
+    rerender(field({ errors: texts, disabled: true }))
+    expect(errors()).toEqual([])
+    rerender(field({ errors: { city: undefined } }))
+    expect(errors()).toEqual(['Type the city or the town.'])
+  })
+
+  it('address-field/error-timing: an error of the app for the location goes away while the device finds the place', async () => {
+    const user = userEvent.setup()
+    const locate = () => new Promise<never>(() => undefined)
+    render(<Address defaultValue={full} errors={{ location: 'The pin is not in the city' }} location={{ label: 'Place', locate }} />)
+    expect(errors()).toEqual(['The pin is not in the city'])
+    await user.click(screen.getByRole('button', { name: 'Use the current location' }))
+    expect(errors()).toEqual([])
+  })
+
+  it('address-field/error-timing: an error of the server shows in the form of the language, at the part and in the summary', async () => {
+    const user = userEvent.setup()
+    const text = 'We do not deliver to this city.'
+    render(
+      <LanguageForm onSubmit={async () => ({ 'delivery.city': text })}>
+        {(found) => <Address defaultValue={full} errors={{ city: found['delivery.city'] }} />}
+      </LanguageForm>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(errors()).toEqual([text]))
+    expect([...document.querySelectorAll('[data-part="errors"] > li')].map((row) => row.textContent)).toEqual([expect.stringMatching(/^City.*We do not deliver to this city\.$/)])
+    expect([field('City').getAttribute('aria-invalid'), described(field('City'))]).toEqual(['true', text])
+    // A new city removes the error.
+    await user.type(field('City'), ' West')
+    await waitFor(() => expect(errors()).toEqual([]))
+  })
+
   it('address-field/summary: the number and the names of the fields, the focus on the first one, and no submit', async () => {
     const user = userEvent.setup()
     const sent = vi.fn()
@@ -878,6 +938,27 @@ describe('AddressField', () => {
     expect(document.querySelector('[data-name="region"] [autocomplete="address-level1"]')).not.toBeNull()
     expect(field('Address').getAttribute('autocomplete')).toBe('street-address')
     expect(field('Phone number').getAttribute('autocomplete')).toBe('tel-national')
+  })
+
+  it('address-field/autofill: two addresses in one form have different groups, and an address can have no autofill', () => {
+    const parts: AddressFieldPart[] = [
+      { part: 'name', label: 'Name' },
+      { part: 'city', label: 'City' },
+      { part: 'house', label: 'House', autoComplete: 'address-line1' },
+      { part: 'code', label: 'Door code' },
+      { part: 'phone', label: 'Phone' },
+      { part: 'instructions', label: 'Instructions' },
+    ]
+    const Two = (props: Partial<AddressFieldProps>) => <AddressField label="Address" formats={[{ country: 'DE', parts, lines: [] }]} locale="en-DE" {...props} />
+    const values = () => [...document.querySelectorAll('[autocomplete]')].map((control) => control.getAttribute('autocomplete'))
+    const usual = ['country', 'name', 'address-level2', 'address-line1', 'tel-national', 'tel-country-code']
+    const { rerender } = render(<Two />)
+    expect(values()).toEqual([...usual, 'off'])
+    rerender(<Two autoComplete="shipping" />)
+    expect(values()).toEqual([...usual.map((value) => `shipping ${value}`), 'off'])
+    rerender(<Two autoComplete="off" />)
+    expect(new Set(values())).toEqual(new Set(['off']))
+    expect(field('Door code').getAttribute('autocomplete')).toBe('off')
   })
 
   it('address-field/location, address-field/permission: an area needs no permission, and only the button asks for it', async () => {
@@ -1221,9 +1302,9 @@ describe('AddressField', () => {
 
   it('address-field/privacy, address-field/no-direct-feedback: a moment has no data of the address', async () => {
     const user = userEvent.setup()
-    const vibrate = vi.fn()
+    const feedback = watchFeedback()
     const log = vi.spyOn(console, 'log')
-    vi.stubGlobal('navigator', Object.create(navigator, { vibrate: { value: vibrate }, geolocation: { value: { getCurrentPosition: (ok: PositionCallback) => ok(position) } } }))
+    vi.stubGlobal('navigator', Object.create(navigator, { geolocation: { value: { getCurrentPosition: (ok: PositionCallback) => ok(position) } } }))
     const moments: MomentEvent[] = []
     render(
       <MomentProvider onMoment={(event: MomentEvent) => moments.push(event)}>
@@ -1236,7 +1317,7 @@ describe('AddressField', () => {
     expect(JSON.stringify(moments)).not.toMatch(/Berlin|52\.5/)
     expect(location.href).not.toMatch(/Berlin|52\.5/)
     expect(log).not.toHaveBeenCalled()
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('address-field/role: a text that the app does not have keeps its default in English', async () => {
