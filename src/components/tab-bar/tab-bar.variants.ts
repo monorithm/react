@@ -1,5 +1,6 @@
 // The look of the Tab bar (contract: ir/contracts/tab-bar.json): each size comes from --mono-tab-bar-* (components.css)
 // and from the tokens. The bar size, the icon size, and the label size are the same in each density (tab-bar/density).
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 
 /** The bar: the navigation landmark. Its fill continues behind the bottom safe area of the device. */
 export const bar = [
@@ -31,8 +32,13 @@ export const destination = [
   'text-mono-fg-2',
   // tab-bar/selected-sign: the strong text color on the current destination.
   'data-[current]:text-mono-fg-strong',
-  // tab-bar/hover: Tailwind puts hover: in @media (hover: hover). Thus only a device with hover shows it.
-  'not-data-[disabled]:hover:text-mono-fg-strong',
+  // tab-bar/hover: Tailwind puts hover: in @media (hover: hover). Thus only a device with hover shows it. The current
+  // destination has this color already.
+  'not-data-[disabled]:not-data-[current]:hover:text-mono-fg-strong',
+  // tab-bar/forced-colors: the browser gives one color to all the texts. The system colors then show the current
+  // destination and its ring.
+  'forced-colors:data-[current]:forced-color-adjust-none forced-colors:data-[current]:bg-[Highlight] forced-colors:data-[current]:text-[HighlightText]',
+  'forced-colors:data-[current]:focus-visible:outline-[CanvasText]',
   // tab-bar/press: at pointer down, the destination scales to 0.97 in 100 ms.
   '[--tab-bar-press:var(--mono-scale-press)] not-data-[disabled]:active:scale-[var(--tab-bar-press)]',
   // tab-bar/reduced-motion: no scale. The change of color stays.
@@ -65,6 +71,8 @@ export const mirrored = 'rtl:-scale-x-100'
 export const primaryMark = [
   'absolute top-1/2 left-1/2 -translate-1/2',
   'h-(--mono-tab-bar-primary-mark-height) w-(--mono-tab-bar-primary-mark-width) rounded-mono-md bg-mono-primary',
+  // tab-bar/forced-colors: an edge shows the mark.
+  EDGE,
 ].join(' ')
 
 /** The label: always on the screen, 11 px in each density (tab-bar/label, tab-bar/density). */
@@ -99,9 +107,18 @@ export const count = [
   'shadow-[0_0_0_var(--mono-tab-bar-count-ring)_var(--mono-color-role-bg)]',
 ].join(' ')
 
+/** tab-bar/forced-colors: next to the icon, an edge shows the count. On the fill of the current destination, the count has the color of the label. */
+export const countOn = {
+  default: EDGE,
+  current: 'forced-colors:bg-[HighlightText] forced-colors:text-[Highlight] forced-colors:shadow-none',
+} as const
+
 /** tab-bar/dot: a dot of 8 px in the accent color, with a ring of 2 px in the background color. */
 export const dot = [
   badgeAnchor,
   'size-(--mono-tab-bar-dot-size) rounded-mono-full bg-mono-accent',
   'shadow-[0_0_0_var(--mono-tab-bar-dot-ring)_var(--mono-color-role-bg)]',
 ].join(' ')
+
+/** tab-bar/forced-colors: the dot has the color of the icon that it is on. */
+export const dotOn = { default: 'forced-colors:bg-[LinkText]', current: 'forced-colors:bg-[HighlightText] forced-colors:shadow-none' } as const

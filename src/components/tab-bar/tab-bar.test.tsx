@@ -47,7 +47,7 @@ describe('Tab bar', () => {
     const tested = new Set([
       'tab-bar/role', 'tab-bar/name', 'tab-bar/current', 'tab-bar/count', 'tab-bar/sequence', 'tab-bar/label',
       'tab-bar/label-wrap', 'tab-bar/height', 'tab-bar/safe-area', 'tab-bar/bar', 'tab-bar/layout', 'tab-bar/icon',
-      'tab-bar/target', 'tab-bar/density', 'tab-bar/color', 'tab-bar/selected-sign', 'tab-bar/primary-destination',
+      'tab-bar/target', 'tab-bar/density', 'tab-bar/color', 'tab-bar/selected-sign', 'tab-bar/forced-colors', 'tab-bar/primary-destination',
       'tab-bar/count-badge', 'tab-bar/count-position', 'tab-bar/count-maximum', 'tab-bar/count-name', 'tab-bar/dot', 'tab-bar/keyboard',
       'tab-bar/focus', 'tab-bar/focus-stays', 'tab-bar/not-obscured', 'tab-bar/hover', 'tab-bar/press', 'tab-bar/reselect', 'tab-bar/direction',
       'tab-bar/direction-icons', 'tab-bar/direction-focus', 'tab-bar/text-size', 'tab-bar/motion', 'tab-bar/reduced-motion',
@@ -322,7 +322,7 @@ describe('Tab bar', () => {
   it('tab-bar/hover and tab-bar/press: the hover color is only for a device with hover (measured in Chrome)', () => {
     render(<Bar />)
     const link = screen.getByRole('link', { name: 'Home' })
-    expect(link.className).toContain('not-data-[disabled]:hover:text-mono-fg-strong')
+    expect(link.className).toContain('not-data-[disabled]:not-data-[current]:hover:text-mono-fg-strong')
     expect(link.className).toContain('not-data-[disabled]:active:scale-[var(--tab-bar-press)]')
   })
 

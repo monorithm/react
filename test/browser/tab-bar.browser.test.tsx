@@ -31,6 +31,8 @@ const five: TabBarDestinations = [
   d('inbox', 'Inbox', { dot: 'New items' }),
   d('payouts', 'Payouts', { disabled: true, disabledReason: 'Verify your account first' }),
 ]
+/** Two counts that are larger than the maximum: in the middle of the bar, and at its end. */
+const large: TabBarDestinations = [d('home', 'Home'), d('orders', 'Orders'), d('create', 'Create', { count: 1200 }), d('inbox', 'Inbox'), d('me', 'Me', { count: 1200 })]
 const html = (node: React.ReactNode) => renderToStaticMarkup(<>{node}</>)
 const bar = (destinations: TabBarDestinations = five) => html(<TabBar label="Main" destinations={destinations} current="home" primary="create" />)
 
@@ -44,6 +46,8 @@ beforeAll(async () => {
     cell('rtl', 'data-density="touch" dir="rtl"', bar([d('home', 'Home'), d('orders', 'Orders', { count: 12, mirror: true }), d('inbox', 'Inbox', { dot: 'New items' })])),
     cell('wrap', 'data-density="touch"', bar([d('home', 'Home'), d('alerts', 'Notifications of the account'), d('create', 'Create'), d('more', 'More')])),
     cell('reduced', 'data-density="touch" data-motion="reduced"', bar()),
+    cell('large', 'data-density="touch"', bar(large)),
+    cell('large-rtl', 'data-density="touch" dir="rtl"', bar(large)),
   ].join('')
   ;({ browser, page } = await openPage(body))
   cdp = await page.context().newCDPSession(page)
@@ -228,6 +232,15 @@ describe('Tab bar in Chrome', () => {
     // Tailwind puts its empty ring and inset shadows first. The ring of the count is the last shadow.
     expect(await style(page, part('touch', 2, 'count'), 'box-shadow')).toMatch(/, rgb\(24, 24, 24\) 0px 0px 0px 2px$/)
     expect(await style(page, part('light', 2, 'count'), 'box-shadow')).toMatch(/, rgb\(250, 250, 250\) 0px 0px 0px 2px$/)
+  })
+
+  it('tab-bar/count-maximum: a long count goes to the start side, and it stays in its destination', async () => {
+    for (const id of ['large', 'large-rtl']) {
+      for (const n of [3, 5]) {
+        const [own, count] = [await box(page, nth(id, n)), await box(page, part(id, n, 'count'))]
+        expect([id, n, count.x >= own.x, count.x + count.width <= own.x + own.width]).toEqual([id, n, true, true])
+      }
+    }
   })
 
   it('tab-bar/dot: a dot of 8 px in the accent color at the top of the icon, on the end side, with a ring', async () => {
