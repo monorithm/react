@@ -2,13 +2,18 @@
 // name, and the values for assistive technology. The tokens and the geometry of the contract give the look
 // (progress.variants.ts, components.css).
 import { Progress as Base } from '@base-ui/react/progress'
-import { type CSSProperties, type ReactNode, useState } from 'react'
+import { type CSSProperties, type ReactNode, type Ref, useState } from 'react'
 import { Announcer } from './progress.announcer'
 import { ProgressMotion } from './progress.motion'
+import { type ProgressNativeProps, withoutDisabled } from './progress.native'
 import { barFill, barFillIndeterminate, barLabel, barRoot, barTrack, barValue } from './progress.variants'
 import { cx } from '@monorithm/react/lib/cx'
 
-export interface ProgressBarProps {
+/**
+ * The id and the description (aria-describedby) go to the element that assistive technology reads as the progress bar. The
+ * other attributes, for example data-testid, go to the root.
+ */
+export interface ProgressBarProps extends ProgressNativeProps<HTMLDivElement> {
   /** The name: the task, for example "Uploading 3 photos" (progress/name). */
   label: ReactNode
   /**
@@ -28,6 +33,7 @@ export interface ProgressBarProps {
   locale?: Intl.LocalesArgument
   id?: string
   className?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 /** The direction of the last change: a larger value moves with the spring, a smaller value jumps (progress/bar-motion). */
@@ -36,7 +42,7 @@ interface Last {
   grows: boolean
 }
 
-export function ProgressBar({ label, value, min = 0, max = 100, valueText, resultLabel, locale, id, className }: ProgressBarProps) {
+export function ProgressBar({ label, value, min = 0, max = 100, valueText, resultLabel, locale, id, className, ref, 'aria-describedby': describedBy, ...native }: ProgressBarProps) {
   const determinate = value != null && Number.isFinite(value)
   const fraction = determinate && max > min ? Math.min(Math.max((value - min) / (max - min), 0), 1) : 0
   const [last, setLast] = useState<Last>({ fraction, grows: true })
@@ -45,10 +51,11 @@ export function ProgressBar({ label, value, min = 0, max = 100, valueText, resul
   const percent = new Intl.NumberFormat(locale, { style: 'percent', roundingMode: 'floor' }).format(fraction)
   const complete = determinate && fraction === 1
   return (
-    <div data-mono="progress" data-variant="bar" className={className}>
+    <div {...withoutDisabled(native)} ref={ref} data-mono="progress" data-variant="bar" className={className}>
       <ProgressMotion />
       <Base.Root
         id={id}
+        aria-describedby={describedBy}
         value={determinate ? value : null}
         min={min}
         max={max}
