@@ -41,7 +41,7 @@ const product = {
   ],
   destructive: { label: 'Delete product', icon: <Icon d="M4 4l8 8" /> },
 }
-const long = 'Move the product to a different shop, keep all of its orders, its reviews, and its photos, and then send a message to each buyer of the product with the address of the new shop and the new delivery times'
+const long = 'Move the product to a different shop, keep all of its orders, its reviews, and its photos, and then send a message to each buyer of the product with the address of the new shop and the new delivery times, and remove the product from the lists, the offers, and the messages of this shop'
 const menus = {
   pointer: <Menu {...product} />,
   touch: <Menu {...product} />,

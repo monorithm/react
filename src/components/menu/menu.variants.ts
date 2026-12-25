@@ -48,12 +48,18 @@ export function menuTrigger(iconOnly: boolean, variant: MenuTriggerVariant, size
 /** The icon of an icon-button trigger: the icon size of the density. Assistive technology does not read it. */
 export const menuTriggerIcon = 'inline-flex size-(--mono-size-icon) shrink-0 items-center justify-center [&>svg]:size-full'
 
-/** The positioner: above the page. */
-export const menuPositioner = 'z-(--mono-layer-popover) outline-none'
+/** The positioner. Its layer comes from axesOf: above the page, or above the sheet that holds the trigger (menu/layer). */
+export const menuPositioner = 'outline-none'
+
+/**
+ * The area below the menu when it opens from a dialog or a bottom sheet. It takes the press out of the menu: the press
+ * closes the menu, and it starts no action of the surface (menu/pointer). On the page, the base library has such an area.
+ */
+export const menuBackdrop = 'fixed inset-0 data-[closed]:pointer-events-none'
 
 /** The menu: the raised surface (menu/surface, menu/density). It has no scrim. */
 export const menuPopup = [
-  'flex flex-col p-(--mono-menu-menu-padding) rounded-mono-lg bg-mono-raised shadow-mono-overlay outline-none',
+  'relative flex flex-col p-(--mono-menu-menu-padding) rounded-mono-lg bg-mono-raised shadow-mono-overlay outline-none',
   'text-mono-body text-mono-fg',
   // menu/surface and menu/wrap: 236 px wide or more. A long label makes the menu wider, until the edge of the window.
   'w-max min-w-(--mono-menu-menu-min-width) max-w-(--available-width)',
@@ -125,7 +131,7 @@ export const menuShortcut = [
   'h-(--mono-menu-shortcut-height) min-w-(--mono-menu-shortcut-min-width) px-(--mono-menu-shortcut-padding)',
   'rounded-(--mono-menu-shortcut-radius) bg-mono-selected border-b-(length:--mono-menu-shortcut-line) border-mono-line-strong',
   // The language has no token for the mono font. The font-mono stack of Tailwind is the mono font.
-  'font-mono text-(length:--mono-menu-shortcut-text) leading-none text-mono-fg-2',
+  'font-mono text-(length:--mono-menu-shortcut-text) leading-none tracking-(--mono-letter-spacing-code) text-mono-fg-2',
 ].join(' ')
 
 /** The group: the items of the group, with the label at its top (menu/group). */

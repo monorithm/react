@@ -4,20 +4,28 @@
 // position. The tokens and the geometry of the contract give the look (menu.variants.ts, components.css).
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Menu as Base } from '@base-ui/react/menu'
-import { Fragment, type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, type MouseEvent, type ReactNode, type Ref, type RefObject, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
+import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { cx } from '@monorithm/react/lib/cx'
 import type { Moment } from '@monorithm/react/lib/moments'
+import type { ButtonNativeProps } from '../button/button'
 import type { Size } from '../button/button.variants'
 import { axesOf, NO_AXES } from './menu.axes'
 import { type MenuGroup, type MenuItem, MenuItemContent, MenuItemReason } from './menu.item'
-import { MenuSheet, useActionSheet } from './menu.sheet'
+import { MenuSheet } from './menu.sheet'
 import { menuTriggerProps } from './menu.trigger'
-import { menuGroup, menuGroupLabel, menuItem, menuPopup, menuPositioner, menuRoot, menuSeparator, type MenuTriggerVariant } from './menu.variants'
+import { menuBackdrop, menuGroup, menuGroupLabel, menuItem, menuPopup, menuPositioner, menuRoot, menuSeparator, type MenuTriggerVariant } from './menu.variants'
 
 /** The container of the items: the menu at the trigger, or the action sheet at the bottom edge (menu/surfaces). */
 export type MenuContainer = 'menu' | 'action-sheet'
 
-interface CommonProps {
+/**
+ * The trigger is the element of the menu: it gets the ref, the id, the classes, the data attributes, and each handler.
+ * Thus a menu can be the trigger of a tooltip.
+ */
+interface CommonProps extends ButtonNativeProps {
   /** The name of the trigger: "Product actions" (menu/name). The menu and the action sheet have this name too. */
   label: string
   /**
@@ -54,24 +62,49 @@ interface CommonProps {
   /** The classes of the trigger. */
   className?: string
   'aria-describedby'?: string
+  /** Called at a press on the trigger. To know if the menu is open, use onOpenChange. */
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void
+  /** The trigger. */
+  ref?: Ref<HTMLButtonElement>
 }
 
 /** The items: one group with no name, or groups. A separator divides two groups (menu/group, menu/separator). */
 export type MenuProps = CommonProps &
   ({ items: readonly MenuItem[]; groups?: undefined } | { groups: readonly MenuGroup[]; items?: undefined })
 
-export function Menu(props: MenuProps) {
-  const { label, size = 'md', disabled, onOpenChange } = props
+export function Menu({
+  label,
+  icon,
+  variant,
+  size = 'md',
+  items,
+  groups = [{ items: items ?? [] }],
+  destructive,
+  container: ownContainer,
+  disabled,
+  disabledReason,
+  defaultOpen,
+  onOpenChange,
+  closeLabel = 'Close',
+  id,
+  className,
+  'aria-describedby': describedBy,
+  ref,
+  ...native
+}: MenuProps) {
   const emit = useMoment('menu')
   const autoId = useId()
-  const triggerId = props.id ?? autoId
+  const triggerId = id ?? autoId
   const reasonId = useId()
-  const reason = disabled && props.disabledReason ? reasonId : undefined
-  const phone = useActionSheet()
-  const container = props.container ?? (phone ? 'action-sheet' : 'menu')
-  const groups: readonly MenuGroup[] = props.groups ?? [{ items: props.items }]
+  const reason = disabled && disabledReason ? reasonId : undefined
+  // menu/action-sheet: a width of less than 768 px. A tablet is wider: its menu opens at the trigger (menu/tablet).
+  const phone = useMediaQuery(media.belowTablet)
+  const container = ownContainer ?? (phone ? 'action-sheet' : 'menu')
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  // menu/container-change: each container has its own trigger element. The new one gets the focus of the old one.
+  const setTrigger = useControlRef(triggerRef, ref)
 
-  const [open, setOpenState] = useState(props.defaultOpen === true && !disabled)
+  const [open, setOpenState] = useState(defaultOpen === true && !disabled)
   const isOpen = useRef(open)
   const setOpen = useCallback(
     (next: boolean) => {
@@ -88,26 +121,16 @@ export function Menu(props: MenuProps) {
     [disabled, emit, onOpenChange],
   )
 
-  const trigger = menuTriggerProps({
-    id: triggerId,
-    label,
-    icon: props.icon,
-    variant: props.variant,
-    size,
-    disabled,
-    reasonId: reason,
-    describedBy: props['aria-describedby'],
-    className: props.className,
-  })
-  const shared = { label, trigger, groups, destructive: props.destructive, open, setOpen, emit }
+  const trigger = menuTriggerProps({ native, ref: setTrigger, id: triggerId, label, icon, variant, size, disabled, reasonId: reason, describedBy, className })
+  const shared = { trigger, triggerRef, groups, destructive, open, setOpen, emit }
 
   return (
     <span data-mono="menu" data-container={container} className={menuRoot}>
       {/* menu/surfaces: the two containers show the same items, in the same order, with the same actions. */}
-      {container === 'action-sheet' ? <MenuSheet {...shared} closeLabel={props.closeLabel ?? 'Close'} /> : <MenuPopover {...shared} />}
+      {container === 'action-sheet' ? <MenuSheet {...shared} label={label} closeLabel={closeLabel} /> : <MenuPopover {...shared} />}
       {reason ? (
         <span id={reasonId} hidden>
-          {props.disabledReason}
+          {disabledReason}
         </span>
       ) : null}
     </span>
@@ -116,6 +139,7 @@ export function Menu(props: MenuProps) {
 
 interface PopoverProps {
   trigger: ReturnType<typeof menuTriggerProps>
+  triggerRef: RefObject<HTMLButtonElement | null>
   groups: readonly MenuGroup[]
   destructive?: MenuItem
   open: boolean
@@ -123,24 +147,25 @@ interface PopoverProps {
   emit: (moment: Moment) => void
 }
 
-function MenuPopover({ trigger, groups, destructive, open, setOpen, emit }: PopoverProps) {
-  const triggerRef = useRef<HTMLButtonElement>(null)
+function MenuPopover({ trigger, triggerRef, groups, destructive, open, setOpen, emit }: PopoverProps) {
   const [axes, setAxes] = useState(NO_AXES)
   // The menu in the portal gets the axes of the trigger before the first frame.
   useLayoutEffect(() => {
     if (open) setAxes(axesOf(triggerRef.current))
-  }, [open])
+  }, [open, triggerRef])
   return (
     <Base.Root open={open} onOpenChange={(next) => setOpen(next)} triggerId={trigger.id}>
-      <Base.Trigger ref={triggerRef} {...trigger} />
+      <Base.Trigger {...trigger} />
       {/* menu/direction: in right-to-left, the start edge is the right edge of the trigger. */}
       <DirectionProvider direction={axes.dir}>
         <Base.Portal>
+          {axes.layer === NO_AXES.layer ? null : <Base.Backdrop data-part="backdrop" className={cx(menuBackdrop, axes.layer)} />}
           <Base.Positioner
             data-mono="menu"
             data-theme={axes.theme}
             data-density={axes.density}
             data-motion={axes.motion}
+            lang={axes.lang}
             dir={axes.dir}
             // menu/position: 4 px below the trigger, at its start edge. If the menu does not fit below, 4 px above it.
             side="bottom"
@@ -149,9 +174,9 @@ function MenuPopover({ trigger, groups, destructive, open, setOpen, emit }: Popo
             // menu/position-flip: if the menu does not fit at the start edge, it aligns with the end edge. Then it moves
             // inside the window.
             collisionAvoidance={{ side: 'flip', align: 'flip', fallbackAxisSide: 'none' }}
-            className={menuPositioner}
+            className={cx(menuPositioner, axes.layer)}
           >
-            <Base.Popup data-part="menu" className={menuPopup}>
+            <Base.Popup data-part="menu" data-trigger={trigger.id} className={menuPopup}>
               {groups.map((group, g) => (
                 <Fragment key={g}>
                   {g > 0 ? <Base.Separator data-part="separator" className={menuSeparator} /> : null}

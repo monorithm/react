@@ -5,15 +5,19 @@ import path from 'node:path'
 import { Dialog } from '@base-ui/react/dialog'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { media } from '@monorithm/react/hooks/use-media-query'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { BottomSheet } from '../bottom-sheet/bottom-sheet'
+import { Dialog as MonoDialog } from '../dialog/dialog'
+import { Tooltip } from '../tooltip/tooltip'
 import { Menu, type MenuProps } from './menu'
 import type { MenuGroup, MenuItem } from './menu.item'
-import { SHEET_MEDIA } from './menu.sheet'
 
 const contract = loadContract('menu')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[]; inputs?: string[] }) | undefined
@@ -70,7 +74,7 @@ async function openMenu(user: User, name = 'Product actions') {
 /** The width of the window for the media of the action sheet: a phone, or a larger screen. */
 function stubWidth(phone: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === SHEET_MEDIA ? phone : false,
+    matches: query === media.belowTablet ? phone : false,
     media: query,
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -102,7 +106,7 @@ describe('Menu', () => {
       'menu/action-sheet-rows', 'menu/action-sheet-role', 'menu/action-sheet-close', 'menu/action-sheet-motion',
       'menu/tablet', 'menu/direction', 'menu/direction-motion', 'menu/motion', 'menu/motion-reduced', 'menu/moment',
       'menu/moment-trigger', 'menu/no-direct-feedback', 'menu/surfaces', 'menu/tv', 'menu/tv-focus', 'menu/car',
-      'menu/watch', 'menu/xr',
+      'menu/watch', 'menu/xr', 'menu/layer', 'menu/container-change', 'menu/trigger-tooltip',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -713,14 +717,143 @@ describe('Menu', () => {
     expect(onMoment).toHaveBeenCalledTimes(1)
   })
 
-  it('menu/no-direct-feedback: the menu calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('menu/layer: the menu is above the page; from a bottom sheet or a dialog, it has the layer of that surface', async () => {
+    const layers = async () => {
+      const m = await openMenu(userEvent.setup())
+      return [...(m.closest('[data-mono="menu"]') as HTMLElement).classList].filter((c) => c.startsWith('z-'))
+    }
+    const page = render(<Product />)
+    expect(await layers()).toEqual(['z-(--mono-layer-popover)'])
+    page.unmount()
+    const sheet = render(
+      <BottomSheet title="Product" defaultOpen>
+        <Product />
+      </BottomSheet>,
+    )
+    expect(await layers()).toEqual(['z-(--mono-layer-dialog)'])
+    await userEvent.setup().keyboard('{Escape}')
+    await waitFor(() => expect(menu()).toBeNull())
+    // Escape closes the menu only.
+    expect(screen.getByRole('dialog', { name: 'Product' })).toBeTruthy()
+    sheet.unmount()
+    render(<MonoDialog defaultOpen title="Move the product?" description={<Product />} confirmLabel="Move product" cancelLabel="Keep" />)
+    expect(await layers()).toEqual(['z-(--mono-layer-dialog)'])
+  })
+
+  /** A window that can change its width. */
+  function changingWidth() {
+    let phone = false
+    const listeners = new Set<() => void>()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return phone && query === media.belowTablet
+      },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }))
+    return (next: boolean) =>
+      act(() => {
+        phone = next
+        for (const listener of [...listeners]) listener()
+      })
+  }
+
+  it('menu/container-change: the trigger keeps the focus, and an open menu stays open', async () => {
+    const setPhone = changingWidth()
+    const onOpenChange = vi.fn()
+    const ref = createRef<HTMLButtonElement>()
+    render(<Product ref={ref} onOpenChange={onOpenChange} />)
+    act(() => trigger().focus())
+    const first = trigger()
+    setPhone(true)
+    expect(trigger()).not.toBe(first)
+    expect(document.activeElement).toBe(trigger())
+    expect(ref.current).toBe(trigger())
+    setPhone(false)
+    expect(document.activeElement).toBe(trigger())
+    const user = userEvent.setup()
+    await openMenu(user)
+    setPhone(true)
+    const sheet = await screen.findByRole('dialog', { name: 'Product actions' })
+    expect(menu()).toBeNull()
+    await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true))
+    expect(onOpenChange.mock.calls).toEqual([[true]])
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(trigger()))
+  })
+
+  it.each(['menu', 'action-sheet'] as const)('menu/trigger-tooltip: a tooltip around the menu names the trigger, and the menu opens, with the container %s', async (container) => {
+    const onOpenChange = vi.fn()
+    render(
+      <Tooltip label="All the actions">
+        <Product container={container} onOpenChange={onOpenChange} />
+      </Tooltip>,
+    )
+    const user = userEvent.setup()
+    await user.tab()
+    expect(document.activeElement).toBe(trigger())
+    const tip = await screen.findByRole('tooltip')
+    expect(tip.textContent).toBe('All the actions')
+    expect(trigger().getAttribute('aria-describedby')).toContain(tip.id)
+    // An open action sheet hides the page from assistive technology, thus the test keeps the element.
+    const element = trigger()
+    await user.click(element)
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(true))
+    expect(element.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it.each(['menu', 'action-sheet'] as const)('menu/trigger: an open tooltip does not give the look of an open menu, with the container %s', async (container) => {
+    render(
+      <Tooltip label="All the actions">
+        <Product container={container} />
+      </Tooltip>,
+    )
+    const user = userEvent.setup()
+    const element = trigger()
+    await user.tab()
+    await screen.findByRole('tooltip')
+    expect(element.hasAttribute('data-popup-open')).toBe(false)
+    await user.click(element)
+    await waitFor(() => expect(element.hasAttribute('data-popup-open')).toBe(true))
+  })
+
+  it.each(['menu', 'action-sheet'] as const)('menu/trigger: the ref, the attributes, and the handlers go to the trigger, with the container %s', async (container) => {
+    const ref = createRef<HTMLButtonElement>()
+    const onClick = vi.fn()
+    const onKeyDown = vi.fn()
+    const props = { container, id: 'actions', className: 'mine', 'aria-describedby': 'more', 'data-testid': 'trigger', onClick, onKeyDown }
+    const view = render(<Product ref={ref} {...props} />)
+    expect(ref.current).toBe(trigger())
+    expect(screen.getByTestId('trigger')).toBe(trigger())
+    expect(trigger().id).toBe('actions')
+    expect(trigger().classList.contains('mine')).toBe(true)
+    expect(trigger().getAttribute('aria-describedby')).toBe('more')
+    const user = userEvent.setup()
+    await user.click(trigger())
+    expect(onClick).toHaveBeenCalledTimes(1)
+    // An open action sheet hides the page from assistive technology, thus the test uses the ref.
+    await waitFor(() => expect(ref.current?.getAttribute('aria-expanded')).toBe('true'))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(ref.current?.getAttribute('aria-expanded')).toBe('false'))
+    await waitFor(() => expect(trigger()).toBe(ref.current))
+    act(() => trigger().focus())
+    await user.keyboard('{Shift}')
+    expect(onKeyDown).toHaveBeenCalled()
+    // A disabled trigger does not act.
+    onClick.mockClear()
+    view.rerender(<Product ref={ref} {...props} disabled />)
+    await user.click(trigger())
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('menu/no-direct-feedback: the menu starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Product />)
     const user = userEvent.setup()
     await openMenu(user)
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('menu/tv, menu/tv-focus, menu/car, menu/watch, menu/xr: device classes that this package does not target (review)', () => {
