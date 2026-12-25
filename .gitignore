@@ -1,4 +1,5 @@
 .yarn/*
+.github/release/.yarn/
 !.yarn/patches
 !.yarn/plugins
 !.yarn/releases
@@ -18,3 +19,6 @@ node_modules
 
 # The build output
 dist/
+
+# The release writes the changelog into the package. The page Releases of the repository has it too
+/CHANGELOG.md
