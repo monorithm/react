@@ -2,9 +2,10 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppBar } from '@monorithm/react/components/app-bar'
-import { AppShell, type AppShellGroup, AppShellToggle } from '@monorithm/react/components/app-shell'
+import { AppShell, type AppShellGroup, AppShellPageHead, AppShellToggle } from '@monorithm/react/components/app-shell'
 import { AvatarButton } from '@monorithm/react/components/avatar'
 import { Breadcrumb } from '@monorithm/react/components/breadcrumb'
+import { Button } from '@monorithm/react/components/button'
 import { IconButton } from '@monorithm/react/components/icon-button'
 import { KeyValueList } from '@monorithm/react/components/key-value-list'
 import { IconBox, IconChart, IconHome, IconMessage, IconMore, IconSearch, IconSettings, IconTag, IconWallet } from '@monorithm/react/icons'
@@ -42,8 +43,15 @@ function Frame({ label, width, children }: { label: string; width: number; child
   useEffect(() => {
     const inner = frame?.contentDocument
     if (!inner) return
+    // The rule of the App shell is also in this head, and it stays there.
     const copy = () => {
-      inner.head.replaceChildren(...[...document.head.querySelectorAll('style, link[rel="stylesheet"]')].map((node) => node.cloneNode(true)))
+      inner.title = label
+      for (const old of inner.head.querySelectorAll('[data-copy]')) old.remove()
+      for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) {
+        const own = node.cloneNode(true) as HTMLElement
+        own.dataset.copy = ''
+        inner.head.append(own)
+      }
       for (const { name, value } of document.documentElement.attributes) if (name !== 'style') inner.documentElement.setAttribute(name, value)
     }
     copy()
@@ -52,9 +60,9 @@ function Frame({ label, width, children }: { label: string; width: number; child
     observer.observe(document.documentElement, { attributes: true })
     observer.observe(document.head, { childList: true })
     return () => observer.disconnect()
-  }, [frame])
+  }, [frame, label])
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="relative w-full overflow-x-auto" tabIndex={0} role="region" aria-label={label}>
       <iframe ref={setFrame} title={label} style={{ width, height: 560 }} className="rounded-mono-md border border-solid border-mono-line" />
       {body ? createPortal(children, body) : null}
     </div>
@@ -80,7 +88,7 @@ function Shell({ detail = false }: { detail?: boolean }) {
           end={
             <>
               {search}
-              <AvatarButton name="Ama Mensah" />
+              <AvatarButton name="Alex Kim" />
             </>
           }
         >
@@ -89,13 +97,16 @@ function Shell({ detail = false }: { detail?: boolean }) {
       }
       phoneHeader={
         detail ? (
-          <AppBar variant="detail" headingLevel={2} title="Order 1047" backLabel="Back to Orders" onBack={() => {}} end={<IconButton label="More actions" icon={<IconMore />} />} />
+          <AppBar variant="detail" title="Order 1047" backLabel="Back to Orders" onBack={() => {}} end={<IconButton label="More actions" icon={<IconMore />} />} />
         ) : (
-          <AppBar variant="primary" headingLevel={2} title={name} end={search} />
+          <AppBar variant="primary" title={name} end={search} />
         )
       }
     >
-      <KeyValueList items={Array.from({ length: 24 }, (_, i) => ({ label: `Order ${1048 - i}`, value: `${(i % 4) + 2} items` }))} />
+      <div className="flex flex-col gap-(--mono-space-4)">
+        <AppShellPageHead title={name} text="One line of text about this page." actions={<Button variant="outline">Export</Button>} />
+        <KeyValueList items={Array.from({ length: 24 }, (_, i) => ({ label: `Order ${1048 - i}`, value: `${(i % 4) + 2} items` }))} />
+      </div>
     </AppShell>
   )
 }
