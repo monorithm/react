@@ -10,6 +10,7 @@ import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { opensElsewhere } from '@monorithm/react/lib/opens-elsewhere'
 import { FOCUS } from '@monorithm/react/lib/row'
+import { countCurrent } from './sidebar.variants'
 
 /** The props that the Sidebar and the Navigation rail share. They are the same as the props of the Tab bar. */
 export interface NavigationProps {
@@ -47,9 +48,13 @@ export const countOf = (d: TabBarDestination) => (d.count !== undefined && d.cou
 /** The hidden text of the link is its name when new items wait. Then assistive technology does not read the label again. */
 export const hidesLabel = (d: TabBarDestination): true | undefined => countOf(d) !== undefined || Boolean(d.dot) || undefined
 
+/** The look of a destination: a disabled destination can also be the current page. */
+export const lookOf = (d: TabBarDestination, current: string): 'default' | 'current' | 'disabled' | 'disabledCurrent' =>
+  d.value === current ? (d.disabled ? 'disabledCurrent' : 'current') : d.disabled ? 'disabled' : 'default'
+
 /** The number of the new items. The name of the link tells it, thus the count itself is decorative. */
-export function DestinationCount({ max = 99, locale = 'en-US', ...badge }: BadgeCountProps) {
-  return <BadgeCount {...badge} decorative max={max} locale={locale} />
+export function DestinationCount({ max = 99, locale = 'en-US', current, className, ...badge }: BadgeCountProps & { current: boolean }) {
+  return <BadgeCount {...badge} decorative max={max} locale={locale} className={cx(className, current && countCurrent)} />
 }
 
 /** False for an element that the layout hides. An environment with no layout shows each element. */
