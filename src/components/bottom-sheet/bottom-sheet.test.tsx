@@ -18,6 +18,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { tokens } from '@monorithm/react/tokens/values'
 import { Button } from '../button/button'
+import { Dialog } from '../dialog/dialog'
 import { Menu } from '../menu/menu'
 import { Select } from '../select/select'
 import { BottomSheet, type BottomSheetModalProps, type BottomSheetSnap } from './bottom-sheet'
@@ -1498,6 +1499,172 @@ describe('BottomSheet', () => {
     expect(window.history.state).toEqual({ page: 'product' })
     act(() => window.history.back())
     await waitFor(() => expect(window.history.state).toEqual({ page: 'list' }))
+  })
+
+  /** Longer than the wait of a closed sheet for the new address of a link or a router. */
+  const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 700)))
+  const noEntry = () => waitFor(() => expect(JSON.stringify(window.history.state ?? {})).not.toContain('monoBottomSheet'))
+
+  it('bottom-sheet/web-back: a link in the sheet that closes it goes to its address, also with a router that needs time', async () => {
+    await noEntry()
+    const back = vi.spyOn(window.history, 'back')
+    function Links() {
+      const [open, setOpen] = useState(true)
+      return (
+        <BottomSheet title="Go to" open={open} onOpenChange={setOpen}>
+          <a href="#orders" onClick={() => setOpen(false)}>
+            Orders
+          </a>
+          <a
+            href="/products"
+            onClick={(event) => {
+              event.preventDefault()
+              setOpen(false)
+              setTimeout(() => window.history.pushState({ page: 'products' }, '', '?page=products'), 600)
+            }}
+          >
+            Products
+          </a>
+        </BottomSheet>
+      )
+    }
+    for (const [name, address] of [['Orders', '#orders'], ['Products', '?page=products']]) {
+      const { unmount } = render(<Links />)
+      await waitFor(() => expect(window.history.state?.monoBottomSheet).toBeTruthy())
+      fireEvent.click(screen.getByRole('link', { name }))
+      await settled()
+      expect([window.location.search + window.location.hash, back.mock.calls.length]).toEqual([address, 0])
+      unmount()
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
+  it('bottom-sheet/web-back: the address that the app writes while the sheet is open stays after the close, for example a filter', async () => {
+    await noEntry()
+    render(<Comments defaultOpen />)
+    await waitFor(() => expect(window.history.state?.monoBottomSheet).toBeTruthy())
+    window.history.replaceState(window.history.state, '', '?area=south')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }))
+    await settled()
+    expect([window.location.search, window.history.state]).toEqual(['?area=south', {}])
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('bottom-sheet/web-back: with three sheets, one Back closes only the last one', async () => {
+    await noEntry()
+    let show = (_count: number) => {}
+    function Sheets() {
+      const [count, setCount] = useState(0)
+      show = setCount
+      return ['One', 'Two', 'Three'].map((name, i) => <BottomSheet key={name} title={name} open={i < count} onOpenChange={() => setCount(i)} />)
+    }
+    render(<Sheets />)
+    for (const count of [1, 2, 3]) {
+      const before = window.history.state?.monoBottomSheet
+      act(() => show(count))
+      await waitFor(() => expect(window.history.state?.monoBottomSheet ?? before).not.toBe(before))
+    }
+    const open = () => screen.queryAllByRole('dialog', { hidden: true }).map((sheet) => within(sheet).getByRole('heading', { hidden: true }).textContent)
+    for (const left of [['One', 'Two'], ['One'], []]) {
+      act(() => window.history.back())
+      await waitFor(() => expect(open()).toEqual(left))
+    }
+  })
+
+  it('bottom-sheet/web-back: Back closes an overlay with no entry above the sheet, and the sheet stays open', async () => {
+    await noEntry()
+    render(
+      <BottomSheet defaultOpen title="Order">
+        <Dialog defaultOpen title="Delete the order?" description="You cannot get it back." confirmLabel="Delete" cancelLabel="Keep" />
+      </BottomSheet>,
+    )
+    await waitFor(() => expect(window.history.state?.monoBottomSheet).toBeTruthy())
+    act(() => window.history.back())
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    // The next Back closes the sheet.
+    await waitFor(() => expect(window.history.state?.monoBottomSheet).toBeTruthy())
+    expect(screen.getByRole('dialog', { name: 'Order' })).toBeTruthy()
+    act(() => window.history.back())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('bottom-sheet/scrim: a sheet that opens from a sheet has its own scrim, and a press on it closes only this sheet', async () => {
+    render(
+      <BottomSheet defaultOpen history={false} title="Order">
+        <BottomSheet defaultOpen history={false} title="Filters" />
+      </BottomSheet>,
+    )
+    const scrims = document.querySelectorAll('[data-part="scrim"]')
+    expect(scrims.length).toBe(2)
+    await userEvent.setup().click(scrims[1] as HTMLElement)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull())
+    expect(screen.getByRole('dialog', { name: 'Order' })).toBeTruthy()
+  })
+
+  it('bottom-sheet/lost-origin: when a sheet and the sheet around it close together, the focus goes to the trigger of the outer sheet', async () => {
+    function Two() {
+      const [outer, setOuter] = useState(false)
+      const [inner, setInner] = useState(false)
+      return (
+        <>
+          <BottomSheet history={false} title="Order" open={outer} onOpenChange={setOuter} trigger={<Button>Open order</Button>}>
+            <BottomSheet history={false} title="Filters" open={inner} onOpenChange={setInner} trigger={<Button>Open filters</Button>}>
+              <Button
+                onClick={() => {
+                  setInner(false)
+                  setOuter(false)
+                }}
+              >
+                Done
+              </Button>
+            </BottomSheet>
+          </BottomSheet>
+          <button type="button">The last button of the page</button>
+        </>
+      )
+    }
+    render(<Two />)
+    const user = userEvent.setup()
+    for (const name of ['Open order', 'Open filters', 'Done']) await user.click(await screen.findByRole('button', { name }))
+    await waitFor(() => expect([screen.queryByRole('dialog'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'Open order' })]))
+  })
+
+  it('bottom-sheet/overlay: a persistent sheet has the layer of a popover, thus a menu of the page opens above it', () => {
+    render(<BottomSheet variant="persistent" title="Deliveries" layout="bottom" />)
+    expect(screen.getByRole('region').className).toContain('z-(--mono-layer-popover)')
+    expect(screen.getByRole('region').className).not.toContain('z-(--mono-layer-dialog)')
+  })
+
+  it('bottom-sheet/focus-view: in Safari on a phone, a field is above the window for the first frame of its focus', () => {
+    fakeClock()
+    vi.stubGlobal('CSS', { supports: (name: string) => name === '-webkit-touch-callout' })
+    render(<Comments defaultOpen />)
+    const input = screen.getByRole('textbox', { name: 'Add a comment' })
+    act(() => input.focus())
+    // Safari does not move the window for a field that is above it. The sheet makes the space for the keyboard.
+    expect(input.style.translate).toBe('0px -200vh')
+    advance(20)
+    expect(input.style.translate).toBe('')
+  })
+
+  it('bottom-sheet/focus-view: in a different browser, a field stays at its place at the focus', () => {
+    fakeClock()
+    vi.stubGlobal('CSS', { supports: () => false })
+    render(<Comments defaultOpen />)
+    const input = screen.getByRole('textbox', { name: 'Add a comment' })
+    act(() => input.focus())
+    expect(input.style.translate).toBe('')
+  })
+
+  it('bottom-sheet/keyboard-order: Safari moves the visual viewport after the resize: the space for the keyboard becomes smaller', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 768, offsetTop: 0, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    heights(2000)
+    render(<Comments defaultOpen defaultSnap="full" />)
+    act(() => void Object.assign(viewport, { height: 468 }).dispatchEvent(new Event('resize')))
+    expect(dialog().style.getPropertyValue('--sheet-kb')).toBe('300px')
+    act(() => void Object.assign(viewport, { offsetTop: 104 }).dispatchEvent(new Event('scroll')))
+    expect(dialog().style.getPropertyValue('--sheet-kb')).toBe('196px')
   })
 
   it('bottom-sheet/side-sheet: the page has the width of an open side sheet, and the sheet has the layer of a popover', () => {

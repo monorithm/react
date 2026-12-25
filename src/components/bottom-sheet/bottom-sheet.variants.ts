@@ -31,7 +31,7 @@ const SURFACE = `flex flex-col bg-mono-raised text-mono-fg shadow-mono-overlay o
 export const sheetBottom = [
   SURFACE,
   // bottom-sheet/width: 640 px wide or less, at the center of the screen. On a phone, the full width.
-  'fixed z-(--mono-layer-dialog) inset-x-0 mx-auto w-full max-w-(--mono-size-sheet-max-width)',
+  'fixed inset-x-0 mx-auto w-full max-w-(--mono-size-sheet-max-width)',
   // bottom-sheet/surface: a radius of 16 px on the top corners.
   'rounded-t-mono-xl',
   // bottom-sheet/top-gap and bottom-sheet/web-height: Full is the screen area in view (dvh) less the top safe area and
@@ -53,10 +53,13 @@ export const sheetBottom = [
   "after:absolute after:inset-x-0 after:top-full after:h-dvh after:bg-mono-raised after:content-['']",
 ].join(' ')
 
-/** The lowest snap point of each variant, for the footer of the static page. The component writes the measured value. */
+/**
+ * The lowest snap point of each variant, for the footer of the static page. The component writes the measured value. A
+ * persistent sheet is not modal, thus it has the layer of a popover: a menu of the page opens above it.
+ */
 export const sheetLow = {
-  modal: '[--sheet-low:calc(100dvh_*_var(--mono-ratio-sheet-half))]',
-  persistent: '[--sheet-low:var(--mono-size-sheet-peek)]',
+  modal: 'z-(--mono-layer-dialog) [--sheet-low:calc(100dvh_*_var(--mono-ratio-sheet-half))]',
+  persistent: 'z-(--mono-layer-popover) [--sheet-low:var(--mono-size-sheet-peek)]',
 } as const
 
 /** The sheet in the side layout (bottom-sheet/side-sheet, bottom-sheet/desktop). */

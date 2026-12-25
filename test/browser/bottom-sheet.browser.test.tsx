@@ -631,8 +631,7 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
   })
 
   it('bottom-sheet/web-back: the page next to a side sheet keeps its scroll position when the sheet closes', async () => {
-    const page = await client.open({ width: 1024, height: 600 })
-    await page.evaluate(() => (document.body.style.minHeight = '3000px'))
+    const { page } = await sideApp()
     const at = () => page.evaluate(() => [scrollY, history.scrollRestoration, history.length])
     const [, , entries] = await at()
     const ways = [() => page.keyboard.press('Escape'), () => page.getByRole('button', { name: 'Close' }).click(), () => page.goBack()]
@@ -653,12 +652,34 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     await expect.poll(at).toEqual([900, 'auto', Number(entries) + 1])
   })
 
-  /** A page with a side sheet, and an app with more pages: each one is an entry of the history with its own scroll position. */
+  /**
+   * A page with a side sheet, and an app with more pages: each one is an entry of the history with its own scroll position. The
+   * page has an address: a page with no address cannot load again, and it has no history in WebKit.
+   */
   async function sideApp() {
-    const page = await client.open({ width: 1024, height: 600 })
-    await page.evaluate(() => (document.body.style.minHeight = '3000px'))
+    const first = await client.open()
+    const script = await first.evaluate(() => {
+      // The app is the largest script. It must not run in the head, where the body is not there.
+      const app = [...document.scripts].reduce((a, b) => (b.text.length > a.text.length ? b : a))
+      app.remove()
+      return app.text
+    })
+    const html = await first.content()
+    await first.close()
+    const page = await client.browser.newPage({ viewport: { width: 1024, height: 600 } })
+    await page.route('http://sheet.test/**', (route) => route.fulfill({ contentType: 'text/html', body: html }))
+    const start = async () => {
+      await page.addScriptTag({ content: script })
+      await page.evaluate(() => (document.body.style.minHeight = '3000px'))
+    }
+    await page.goto('http://sheet.test/')
+    await start()
     return {
       page,
+      reload: async () => {
+        await page.reload()
+        await start()
+      },
       at: () => page.evaluate(() => [scrollY, history.scrollRestoration, (history.state as { page?: string } | null)?.page ?? 'list']),
       openSide: async () => {
         await page.getByRole('button', { name: 'Side', exact: true }).click()
@@ -720,33 +741,17 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
   })
 
   it('bottom-sheet/web-back: after a reload with an open sheet, one Back goes to the page before, and the mode is auto', async () => {
-    const { page: first } = await sideApp()
-    // The page comes from an address, because a page with no address cannot load again. The script runs after the body.
-    const script = await first.evaluate(() => {
-      // The app is the largest script. It must not run in the head, where the body is not there.
-      const app = [...document.scripts].reduce((a, b) => (b.text.length > a.text.length ? b : a))
-      app.remove()
-      return app.text
-    })
-    const html = await first.content()
-    await first.close()
-    const page = await client.browser.newPage({ viewport: { width: 1024, height: 600 } })
-    await page.route('http://sheet.test/**', (route) => route.fulfill({ contentType: 'text/html', body: html }))
-    await page.goto('http://sheet.test/')
-    await page.addScriptTag({ content: script })
-    const at = () => page.evaluate(() => [scrollY, history.scrollRestoration, (history.state as { page?: string } | null)?.page ?? 'start'])
-    await page.evaluate(() => history.pushState({ page: 'list' }, ''))
-    await page.getByRole('button', { name: 'Side', exact: true }).click()
-    await page.getByRole('dialog').waitFor()
-    await page.reload()
-    await page.addScriptTag({ content: script })
+    const { page, at, openSide, reload } = await sideApp()
+    await page.evaluate(() => history.pushState({ page: 'first' }, ''))
+    await openSide()
+    await reload()
     // The page is at its own entry again, not at the entry of the sheet that is not open now.
-    await expect.poll(() => page.evaluate(() => JSON.stringify(history.state))).toBe('{"page":"list"}')
+    await expect.poll(() => page.evaluate(() => JSON.stringify(history.state))).toBe('{"page":"first"}')
     await page.evaluate(() => (scrollTo(0, 900), history.pushState({ page: 'next' }, ''), scrollTo(0, 0)))
     await page.goBack()
-    await expect.poll(at).toEqual([900, 'auto', 'list'])
+    await expect.poll(at).toEqual([900, 'auto', 'first'])
     await page.goBack()
-    await expect.poll(async () => (await at())[2]).toBe('start')
+    await expect.poll(async () => (await at())[2]).toBe('list')
   })
 
   it('bottom-sheet/carousel: a vertical pan of the content stays with the sheet; a horizontal pan and a zoom stay with the browser', async () => {

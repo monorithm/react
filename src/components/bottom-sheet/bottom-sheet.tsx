@@ -173,6 +173,23 @@ const opensKeyboard = (el: EventTarget | null): boolean =>
   (el instanceof HTMLElement && el.isContentEditable)
 
 /**
+ * bottom-sheet/focus-view: at the focus of a field, Safari on a phone moves the window up by the distance that the field
+ * needs at that moment. The sheet goes to Full at the same time. The two moves together put the field above the window, out
+ * of view. Safari does not move the window for a field that is above it. Thus the field is there for one frame, and the
+ * sheet alone makes the space for the keyboard.
+ */
+function holdWindow(field: HTMLElement) {
+  if (typeof CSS === 'undefined' || !CSS.supports?.('-webkit-touch-callout', 'none')) return
+  const { translate } = field.style
+  field.style.translate = '0 -200vh'
+  requestAnimationFrame(() => {
+    field.style.translate = translate
+    // With the keyboard open, the height of the content does not change. Thus the field comes into view here.
+    if (keyboardInset()) field.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+/**
  * bottom-sheet/overlay: React also sends the events of a list or a menu that opened from the sheet. These overlays are not
  * in the element of the sheet, and their events do not move it.
  */
@@ -261,12 +278,15 @@ function useSheet(o: SheetOptions) {
     read()
     window.addEventListener('resize', read)
     window.visualViewport?.addEventListener('resize', read)
+    // Safari on a phone can move the visual viewport after the resize. The space for the keyboard then changes.
+    window.visualViewport?.addEventListener('scroll', read)
     // The box of the content changes with the header and the footer, for example when an input in the footer grows.
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null
     for (const el of [innerRef.current, contentRef.current]) if (el) observer?.observe(el)
     return () => {
       window.removeEventListener('resize', read)
       window.visualViewport?.removeEventListener('resize', read)
+      window.visualViewport?.removeEventListener('scroll', read)
       observer?.disconnect()
     }
   }, [sheetEl, bottom])
@@ -390,6 +410,7 @@ function useSheet(o: SheetOptions) {
      */
     onFocus: (event: FocusEvent<HTMLElement>) => {
       if (!isIn(event) || !bottom || !point) return
+      if (opensKeyboard(event.target)) holdWindow(event.target)
       const need = opensKeyboard(event.target) ? Infinity : event.target.matches(':focus-visible') ? heightOf(event.target, contentRef.current) + kb : 0
       if (need <= point.x + 0.5) return
       const next = points.find((p) => p.x >= need) ?? points.at(-1)
@@ -420,8 +441,11 @@ function useSheet(o: SheetOptions) {
   }
 }
 
-/** The number of modal sheets on the page, for the token of the history entry. */
-let entries = 0
+/**
+ * The number of the last modal sheet, for the token of the history entry. The first number is different at each start of the
+ * module: after a hot reload, a sheet of the first start does not remove the entry of a new sheet.
+ */
+let entries = Math.floor(Math.random() * 1e9)
 
 function ModalSheet({
   variant: _variant,
@@ -516,7 +540,8 @@ function ModalSheet({
         lang={axes.lang}
         dir={axes.dir}
       >
-        {side ? null : <Dialog.Backdrop ref={sheet.scrimRef} data-part="scrim" className={sheetScrim} />}
+        {/* forceRender: a sheet that opens from a different overlay has its scrim too. A press on it closes only this sheet. */}
+        {side ? null : <Dialog.Backdrop forceRender ref={sheet.scrimRef} data-part="scrim" className={sheetScrim} />}
         <Dialog.Popup
           {...native}
           ref={sheet.setSheet}

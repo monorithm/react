@@ -1,14 +1,16 @@
 // bottom-sheet/web-back: on the web, an open modal sheet adds a history entry. The Back button of the browser, and the
 // back gesture of Android, go back one entry and close the sheet. When the sheet closes in a different way, the
-// sheet removes its entry with history.back().
+// sheet removes its entry with history.back(). A link or a router that closes the sheet goes to its new address after the
+// close, and a history.back() stops it. Thus the sheet waits, and it keeps the entry when the page goes to a new address.
 import { useEffect, useRef } from 'react'
+import { addOverlay, overlays } from '@monorithm/react/hooks/use-back'
 
 /** The key of the entry in the state of the history. */
 const KEY = 'monoBottomSheet'
 /** The longest wait for the popstate of a history.back(), in ms. */
 const SETTLE = 500
-/** The wait before a sheet that closed removes its entry, in ms. */
-const LEAVE = 50
+/** The wait before a sheet that closed removes its entry, in ms. A router can load its next page in this time. */
+const LEAVE = 500
 
 const entryOf = (state: unknown): unknown => (state && typeof state === 'object' ? (state as Record<string, unknown>)[KEY] : undefined)
 
@@ -29,6 +31,9 @@ const listeners = new Set<() => void>()
 const waiting: (() => void)[] = []
 let backInProgress = false
 let installed = false
+/** The moment of the last press on a link, or of the last visit to a different document. */
+let left = -Infinity
+const isLeaving = (): boolean => performance.now() - left < 2 * LEAVE
 /**
  * The key of the scroll mode of the app, in the state of the entry below a sheet, while that entry has the mode manual. Each
  * entry keeps its own mode, also after a reload and after a visit to a different page.
@@ -83,6 +88,13 @@ function goBack(): void {
 function install(): void {
   if (installed) return
   installed = true
+  const mark = () => {
+    left = performance.now()
+  }
+  window.addEventListener('click', ({ target }) => target instanceof Element && target.closest('a[href]') && mark(), true)
+  window.navigation?.addEventListener('navigate', (event) => {
+    if (!event.destination.sameDocument && event.navigationType !== 'traverse') mark()
+  })
   window.addEventListener('popstate', () => {
     const own = backInProgress
     const marked = stateOf()[MODE]
@@ -114,9 +126,15 @@ export function useBackEntry(active: boolean, token: string, onBack: () => void)
     if (!active || typeof window === 'undefined') return
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    const address = window.location.href
     const onPop = () => {
-      if (entryOf(window.history.state) === token) return
-      back.current()
+      // Back goes to the entry of the sheet below: only the sheets above it close.
+      const order: unknown[] = [...open]
+      if (order.indexOf(token) <= order.indexOf(entryOf(window.history.state))) return
+      // An overlay with no entry is above this sheet, for example a menu: Back closes only that overlay.
+      const last = overlays.at(-1)
+      if (last && !last.hasEntry) last.close()
+      else back.current()
       // bottom-sheet/close-refused: the app can keep the sheet open. Then the next Back needs a new entry.
       clearTimeout(timer)
       timer = setTimeout(begin)
@@ -137,17 +155,24 @@ export function useBackEntry(active: boolean, token: string, onBack: () => void)
       timer = setTimeout(settle, SETTLE)
     }
     open.add(token)
+    const remove = addOverlay({ close: () => back.current(), hasEntry: true })
     begin()
     return () => {
       stopped = true
       clearTimeout(timer)
       listeners.delete(onPop)
       open.delete(token)
-      // After the effect of a new run, the entry stays. Else the sheet closed in a different way: remove the entry. The short
-      // wait lets the app add its next page first: a push between the back and its popstate brings the user back to this page.
-      later(() => {
-        if (!open.has(token) && entryOf(window.history.state) === token) goBack()
-      }, LEAVE)
+      remove()
+      // After the effect of a new run, the entry stays. Else the sheet closed in a different way: remove the entry. The wait
+      // lets the app add its next page first: a push between the back and its popstate brings the user back to this page.
+      const isOwn = () => !open.has(token) && entryOf(window.history.state) === token
+      queueMicrotask(() => {
+        // The app wrote a new address while the sheet was open, for example a filter: the entry is a page of the app now.
+        if (isOwn() && window.location.href !== address) {
+          const { [KEY]: _own, ...state } = stateOf()
+          window.history.replaceState(state, '')
+        } else later(() => isOwn() && !isLeaving() && goBack(), LEAVE)
+      })
     }
   }, [active, token])
 }
