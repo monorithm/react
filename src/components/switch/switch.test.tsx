@@ -20,7 +20,7 @@ describe('Switch', () => {
     const tested = new Set(
       [
         'switch/role', 'switch/name', 'switch/immediate', 'switch/keyboard', 'switch/target', 'switch/focus', 'switch/on-sign',
-        'switch/direction', 'switch/motion', 'switch/moment', 'switch/no-direct-feedback', 'switch/disabled', 'switch/density', 'switch/error', 'switch/form', 'switch/reset',
+        'switch/direction', 'switch/motion', 'switch/moment', 'switch/no-direct-feedback', 'switch/disabled', 'switch/forced-colors', 'switch/density', 'switch/error', 'switch/form', 'switch/reset',
       ],
     )
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
