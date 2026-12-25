@@ -68,6 +68,9 @@ export interface NotificationListMessages {
   /** The user read all notifications. The title is also the cause of the disabled action Mark all as read. */
   readTitle: string
   readText: string
+  /** `unreadCount` tells that there are unread notifications, but `groups` has none of them. */
+  partTitle: string
+  partText: string
   loading: string
   seeAll: string
   /** The name of the close button of the full screen. */
@@ -88,6 +91,8 @@ export const notificationListMessages: NotificationListMessages = {
   noneText: 'New notifications show here.',
   readTitle: 'You read all your notifications',
   readText: 'New notifications show here.',
+  partTitle: 'The unread notifications are not in this list',
+  partText: 'This list shows only a part of your notifications.',
   loading: 'Loading notifications',
   seeAll: 'See all',
   close: 'Close',

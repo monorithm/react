@@ -15,6 +15,7 @@ beforeAll(async () => {
     {
       bell: at(700, 20),
       light: at(760, 20, 'data-density="pointer" data-theme="light"'),
+      long: at(20, 20, 'data-density="touch"'),
       rtl: at(500, 20, 'data-density="pointer" dir="rtl"'),
       reduced: at(560, 20, 'data-density="pointer" data-motion="reduced"'),
       list: at(20, 80, 'data-density="pointer" data-theme="light"', 'width:400px'),
@@ -41,8 +42,8 @@ function Bell({ groups: first = many, ...props }) {
 }
 const list = (props) => <NotificationList groups={groups} onItemOpen={() => {}} onMarkAllRead={() => {}} {...props} />
 const cells = {
-  bell: <Bell />, light: <Bell groups={groups} />, rtl: <Bell groups={groups} />, reduced: <Bell />,
-  list: list(), touch: list(), rtlList: list(), page: list({ groups: many, className: 'h-full' }),
+  bell: <Bell />, long: <Bell messages={{ markAllRead: 'Marquer toutes les notifications comme lues' }} />, light: <Bell groups={groups} />, rtl: <Bell groups={groups} />, reduced: <Bell />,
+  list: list(), touch: list(), rtlList: list({ unreadCount: 12, messages: { unreadFilter: (count) => '\\u062c\\u062f\\u064a\\u062f ' + count } }), page: list({ groups: many, className: 'h-full' }),
 }
 `,
   )
@@ -89,8 +90,14 @@ describe.concurrent('NotificationList and NotificationBell in Chrome', () => {
     expect(await page.locator('#bell [data-count]').evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"9+"')
     expect(count.height).toBe(18)
     // The count starts 2 px after the center of the bell, and its bottom edge is at the center.
-    expect(count.x - (button.x + button.width / 2)).toBeCloseTo(2, 0)
+    const [small, light] = [await box(page, '#light [data-variant="count"]'), await box(page, '#light button')]
+    expect(small.x - (light.x + light.width / 2)).toBeCloseTo(2, 0)
     expect(count.y + count.height).toBeCloseTo(button.y + button.height / 2, 0)
+    // A wide count goes 6 px or less out of the bell. Thus it stays in the padding of a header.
+    expect(count.width).toBeGreaterThan(20)
+    const out = count.x + count.width - (button.x + button.width)
+    expect(out).toBeGreaterThan(4)
+    expect(out).toBeLessThanOrEqual(6)
     expect(await style(page, '#bell [data-variant="count"]', 'box-shadow')).toContain('0px 0px 0px 2px')
     const mirrored = await box(page, '#rtl [data-variant="count"]')
     const other = await box(page, '#rtl button')
@@ -139,6 +146,14 @@ describe.concurrent('NotificationList and NotificationBell in Chrome', () => {
     // A read notification keeps the space of the dot.
     expect(await style(page, '#list [data-id="b"] [data-part="dot"]', 'visibility')).toBe('hidden')
     expect((await box(page, '#list [data-id="b"] [data-part="texts"]')).width).toBe((await box(page, '#list [data-id="a"] [data-part="texts"]')).width)
+    // The system removes the colors of the language, thus the dot has a color of the system.
+    await page.emulateMedia({ forcedColors: 'active' })
+    const link = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.backgroundColor = 'LinkText'
+      return getComputedStyle(probe).backgroundColor
+    })
+    expect(await style(page, '#list [data-id="a"] [data-part="dot"]', 'background-color')).toBe(link)
   })
 
   it('notification-list/item-name: the name that Chrome gives has the texts that show, in the same sequence', async () => {
@@ -155,15 +170,11 @@ describe.concurrent('NotificationList and NotificationBell in Chrome', () => {
     expect(names).toEqual(['Unread, The report is ready , The file has 12 pages. 10:24', '3 new , 4 new , 5 new'])
   })
 
-  it('notification-list/density: the text sizes for pointer and for touch', async () => {
+  it('notification-list/density and notification-list/wrap: the text sizes for pointer and for touch, and a long word goes to more lines inside the list', async () => {
     const page = await client.open()
     const sizes = (id: string) => Promise.all(['item-title', 'text', 'time'].map((part) => style(page, `#${id} [data-id="a"] [data-part="${part}"]`, 'font-size')))
     expect(await sizes('list')).toEqual(['14px', '13px', '12px'])
     expect(await sizes('touch')).toEqual(['16px', '14px', '13px'])
-  })
-
-  it('notification-list/wrap: a long word goes to more lines inside the list', async () => {
-    const page = await client.open()
     const text = await box(page, '#list [data-id="b"] [data-part="text"]')
     expect(text.height).toBeGreaterThan(3 * 16 - 1)
     expect(await page.evaluate(() => [...document.querySelectorAll('#list *, #touch *, #rtlList *')].filter((e) => !e.closest('.sr-only') && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.outerHTML.slice(0, 80)))).toEqual([])
@@ -238,6 +249,15 @@ describe.concurrent('NotificationList and NotificationBell in Chrome', () => {
     await page.waitForSelector(SCREEN, { state: 'detached' })
     expect(await page.evaluate(() => location.hash)).toBe('#storage')
     expect(await focused(page)).toBe('Notifications, 1 unread')
+    // A long text goes to more lines, and the content stays in the safe area of a phone that turned.
+    const device = await page.context().newCDPSession(page)
+    await device.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 20, right: 30 } })
+    await resize(page, 320)
+    await page.tap('#long button')
+    await page.waitForSelector(SCREEN)
+    const [cross, first] = [await box(page, `${SCREEN} [aria-label="Close"]`), await box(page, `${SCREEN} [data-part="item"] [data-part="icon"]`)]
+    expect([cross.x + cross.width, first.x]).toEqual([320 - 30 - 12, 20 + 16])
+    expect((await box(page, `${SCREEN} [data-part="header"] [data-part="label"]`)).x).toBeGreaterThan(20)
   })
 
   it('notification-list/resize: the filter stays when the window changes, and the next open has the new container', async () => {
@@ -276,6 +296,17 @@ describe.concurrent('NotificationList and NotificationBell in Chrome', () => {
       }),
     )
     expect(places).toEqual([true, true, true])
+    // The filter shows 9+ as the bell does: the plus sign is at the right of the digit.
+    const signs = await page.evaluate(() => {
+      const text = document.querySelectorAll('#rtlList [role="radio"]')[1]?.querySelector('[data-part="label"] > span')?.firstChild as Text
+      return ['9', '+'].map((sign) => {
+        const range = document.createRange()
+        range.setStart(text, text.data.indexOf(sign))
+        range.setEnd(text, text.data.indexOf(sign) + 1)
+        return range.getBoundingClientRect().left
+      })
+    })
+    expect(signs[1]).toBeGreaterThan(signs[0] ?? Number.NaN)
     await resize(page, 600)
     await page.evaluate(() => document.querySelector<HTMLElement>('#rtl button')?.click())
     await page.waitForSelector(SCREEN)

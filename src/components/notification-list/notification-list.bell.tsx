@@ -14,7 +14,7 @@ import { COUNT_MAX, NotificationContent } from './notification-list.content'
 import { useNotificationData } from './notification-list.data'
 import { NotificationScreen, NotificationScreenTitle, useFullScreen } from './notification-list.screen'
 import type { NotificationListContentProps, NotificationListSeeAll } from './notification-list.types'
-import { bellCount, bellNumber, popoverRoot, title } from './notification-list.variants'
+import { bellCount, bellCountPlace, bellNumber, popoverRoot, title } from './notification-list.variants'
 
 /**
  * The other attributes and handlers go to the button, for example the id, aria-describedby, and data-testid. Thus the
@@ -80,7 +80,7 @@ export function NotificationBell({
   return (
     <>
       {/* Before the button: thus the button is the last element for a layout that gives a space to each other element. */}
-      <NotificationAnnouncer groups={data.groups} text={text.arrived} silent={open && screen} />
+      <NotificationAnnouncer groups={data.groups} text={text.arrived} />
       {/* The button is always the trigger of the popover. Thus it keeps the focus when the container changes. */}
       <Popover
         trigger={
@@ -137,7 +137,7 @@ export function NotificationBell({
           title={<NotificationScreenTitle>{text.title}</NotificationScreenTitle>}
           close={<IconButton label={text.close} icon={<IconClose />} onClick={() => setOpen(false)} />}
         />
-        {/* A screen reader can ignore a live region that is out of a modal dialog. While the dialog is open, only this one speaks. */}
+        {/* A screen reader can ignore a region that is out of a modal dialog. While the dialog is open, only this one speaks. */}
         <NotificationAnnouncer groups={data.groups} text={text.arrived} />
       </NotificationScreen>
     </>
@@ -150,7 +150,7 @@ export function NotificationBell({
  */
 function BellCount({ text }: { text: string }) {
   return (
-    <span data-mono="notification-list" className="contents">
+    <span data-mono="notification-list" className={bellCountPlace}>
       <span data-mono="badge" data-variant="count" className={cx(badgeCount, badgeCountVariants.accent, bellCount)}>
         {/* badge/direction: the number and its plus sign go from left to right in each layout. */}
         <span dir="ltr" data-count={text} className={bellNumber} />

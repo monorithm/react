@@ -1,5 +1,6 @@
 // The groups of the Notification list: one notification for each id, the number of the unread ones, and the filter.
 import { useMemo } from 'react'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import {
   type NotificationListContentProps,
   type NotificationListFilter,
@@ -31,7 +32,7 @@ export interface NotificationListData {
 export function useNotificationData({ groups, unreadCount, messages }: Pick<NotificationListContentProps, 'groups' | 'unreadCount' | 'messages'>): NotificationListData {
   const unique = useMemo(() => groups && uniqueGroups(groups), [groups])
   const unread = unreadCount ?? (unique ?? []).reduce((sum, group) => sum + group.items.filter((item) => item.unread).length, 0)
-  return { groups: unique, unread, messages: { ...notificationListMessages, ...messages } }
+  return { groups: unique, unread, messages: withMessages(notificationListMessages, messages) }
 }
 
 /**

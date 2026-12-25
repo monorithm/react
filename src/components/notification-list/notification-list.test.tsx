@@ -1,9 +1,9 @@
 // The tests of the Notification list and its bell. Each name starts with the id of a clause of the contract. The browser
 // test (test/browser/notification-list.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import fs from 'node:fs'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { type ComponentProps, createRef, StrictMode } from 'react'
+import { type ComponentProps, createRef, StrictMode, useState } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -184,6 +184,31 @@ describe('NotificationList and NotificationBell', () => {
     }
   })
 
+  it('notification-list/focus: the focus stays in the page that a notification opens', async () => {
+    const Page = () => {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <Bell onItemOpen={() => setOpen(true)} />
+          {open ? (
+            <h1 tabIndex={-1} ref={(heading) => heading?.focus()}>
+              The report
+            </h1>
+          ) : null}
+        </>
+      )
+    }
+    for (const width of ['small', 'large'] as const) {
+      setWindow(width)
+      const { unmount } = render(<Page />)
+      await userEvent.click(bell())
+      await userEvent.click(row(/report/))
+      await waitFor(() => expect(dialog()).toBeNull())
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'The report' }))
+      unmount()
+    }
+  })
+
   it('notification-list/keyboard: Tab goes through the controls, Enter opens a notification, and Escape closes the list', async () => {
     const user = userEvent.setup()
     const onItemOpen = vi.fn()
@@ -197,6 +222,8 @@ describe('NotificationList and NotificationBell', () => {
     }
     expect(names[0]).toBe('Mark all as read')
     expect(names[1]).toContain('All')
+    // With its default setting, Safari goes past a button with no tabindex.
+    expect([...(dialog()?.querySelectorAll('button') ?? [])].filter((button) => !button.hasAttribute('tabindex'))).toEqual([])
     expect(names.slice(2)).toEqual(['Unread, The report is ready, The file has 12 pages, 10:24', 'Unread, A person shared a list with you, 09:50', 'You signed in on a new device, 12 Nov', 'See all'])
     row(/report/).focus()
     await user.keyboard('{Enter}')
@@ -339,6 +366,18 @@ describe('NotificationList and NotificationBell', () => {
     expect(row(/Is it you/).textContent).toBe('Is it you?You signed in on a new device.12 Nov')
   })
 
+  it('notification-list/item-name: a quotation mark, a bracket, or a percent sign at the end of a text gives no pause, thus a comma follows', () => {
+    const ends = [
+      ['Sam shared \u201cPlan\u201d', ', '],
+      ['The storage is full to 90%', ', '],
+      ['New file: report (final)', ', '],
+      ['Sam asked "Is it ready?"', ''],
+      ['Loading\u2026', ''],
+    ] as const
+    render(<List groups={today(...ends.map(([title]) => item({ title, time: 'Now', unread: false })))} />)
+    expect([...document.querySelectorAll('[data-part="item"]')].map((element) => element.textContent)).toEqual(ends.map(([title, pause]) => `${title}${pause}Now`))
+  })
+
   it('notification-list/unread: the name starts with Unread, and a read notification has no visible dot', () => {
     render(<List groups={today(report, device)} />)
     expect(screen.getByRole('button', { name: /^Unread, ?The report is ready/ })).toBe(row(/report/))
@@ -354,17 +393,33 @@ describe('NotificationList and NotificationBell', () => {
     const onOpenChange = vi.fn()
     render(<Bell onItemOpen={onItemOpen} onOpenChange={onOpenChange} />)
     await user.click(bell())
-    // A new tab: the user stays on this page, thus the list stays open.
-    await user.keyboard('{Control>}')
+    // A new tab, or a download with the Alt key: the user stays on this page, thus the list stays open.
+    for (const key of ['Control', 'Alt']) {
+      await user.keyboard(`{${key}>}`)
+      await user.click(row(/shared/))
+      await user.keyboard(`{/${key}}`)
+      expect(dialog()).toBeTruthy()
+    }
+    expect(onItemOpen.mock.calls.map(([opened]) => opened.id)).toEqual(['shared', 'shared'])
     await user.click(row(/shared/))
-    await user.keyboard('{/Control}')
-    expect(onItemOpen.mock.calls.map(([opened]) => opened.id)).toEqual(['shared'])
-    expect(dialog()).toBeTruthy()
-    await user.click(row(/shared/))
-    expect(onItemOpen).toHaveBeenCalledTimes(2)
+    expect(onItemOpen).toHaveBeenCalledTimes(3)
     await waitFor(() => expect(dialog()).toBeNull())
     expect(onOpenChange.mock.calls).toEqual([[true], [false]])
     await waitFor(() => expect(document.activeElement).toBe(bell()))
+  })
+
+  it('notification-list/open-item: the middle button opens a link in a new tab, and the list tells the app and stays open', async () => {
+    const onItemOpen = vi.fn()
+    render(<Bell onItemOpen={onItemOpen} />)
+    await userEvent.click(bell())
+    const middle = (button: number) => new MouseEvent('auxclick', { button, bubbles: true, cancelable: true })
+    // The right button opens the menu of the browser, and a button has no page.
+    fireEvent(row(/shared/), middle(2))
+    fireEvent(row(/report/), middle(1))
+    expect(onItemOpen).not.toHaveBeenCalled()
+    fireEvent(row(/shared/), middle(1))
+    expect(onItemOpen.mock.calls.map(([opened]) => opened.id)).toEqual(['shared'])
+    expect(dialog()).toBeTruthy()
   })
 
   it('notification-list/open-item: a notification and See all take the link of a router', async () => {
@@ -488,6 +543,19 @@ describe('NotificationList and NotificationBell', () => {
     expect(spoken()).toEqual(['New notification: Late'])
   })
 
+  it('notification-list/arrival-older: a machine value with only a day, or with no date, does not make an older notification new', () => {
+    for (const dateTime of ['2026-11-15', '10:24']) {
+      const first = item({ dateTime })
+      const { rerender, unmount } = render(<List groups={today(first)} />)
+      rerender(<List groups={today(first, item({ dateTime }), item({ dateTime }))} />)
+      expect(spoken()).toEqual([])
+      // At the start of the list, it is new.
+      rerender(<List groups={today(item({ title: 'New', dateTime }), first)} />)
+      expect(spoken()).toEqual(['New notification: New'])
+      unmount()
+    }
+  })
+
   it('notification-list/empty: no notification, and no unread notification', async () => {
     render(<List groups={[]} />)
     expect(screen.getByRole('heading', { name: 'No notifications', level: 3 })).toBeTruthy()
@@ -495,6 +563,13 @@ describe('NotificationList and NotificationBell', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Unread' }))
     expect(screen.getByRole('heading', { name: 'You read all your notifications', level: 3 })).toBeTruthy()
     expect(screen.getByText('New notifications show here.')).toBeTruthy()
+  })
+
+  it('notification-list/empty: when the app has only read notifications of a longer list, the filter does not tell that the user read all', async () => {
+    render(<List groups={today(device)} unreadCount={12} />)
+    await userEvent.click(screen.getByRole('radio', { name: 'Unread 9+' }))
+    expect(screen.getByRole('heading', { name: 'The unread notifications are not in this list', level: 3 })).toBeTruthy()
+    expect(screen.queryByText('You read all your notifications')).toBeNull()
   })
 
   it('notification-list/loading: shapes and a name, and the first list after it tells nothing', () => {
@@ -548,6 +623,16 @@ describe('NotificationList and NotificationBell', () => {
     await user.click(bell())
     act(() => watchers[1]?.onclose?.())
     await waitFor(() => expect(dialog()).toBeNull())
+    // The app can keep the list open. Each Back arrives.
+    cleanup()
+    watchers.length = 0
+    const onOpenChange = vi.fn()
+    render(<Bell open onOpenChange={onOpenChange} />)
+    for (const count of [1, 2]) {
+      await waitFor(() => expect(watchers).toHaveLength(count))
+      act(() => watchers[count - 1]?.onclose?.())
+      expect(onOpenChange).toHaveBeenCalledTimes(count)
+    }
   })
 
   it('notification-list/phone: an arrival while the full screen is open is told in the dialog', async () => {
@@ -558,6 +643,21 @@ describe('NotificationList and NotificationBell', () => {
     rerender(<Bell groups={today(second, first)} />)
     expect(spoken()).toEqual(['New notification: New file'])
     expect(within(screen.getByRole('dialog')).getByText('New notification: New file')).toBeTruthy()
+  })
+
+  it('notification-list/arrival: while the full screen is open, the regions of the page leave the arrival to its region', async () => {
+    setWindow('small')
+    const App = ({ groups }: { groups: NotificationListGroup[] }) => (
+      <>
+        <List groups={groups} />
+        <Bell groups={groups} />
+      </>
+    )
+    const { rerender } = render(<App groups={sample} />)
+    await userEvent.click(bell())
+    rerender(<App groups={[...today(item({ title: 'New file' })), ...sample]} />)
+    const regions = [...document.querySelectorAll('[data-part="announcer"]')].filter((region) => region.textContent)
+    expect(regions.map((region) => [region.textContent, dialog()?.contains(region)])).toEqual([['New notification: New file', true]])
   })
 
   it('notification-list/phone: a list that is open at the hydration gets the full screen', async () => {
@@ -621,6 +721,14 @@ describe('NotificationList and NotificationBell', () => {
     expect([...row(/report/).querySelectorAll('bdi')].map((text) => text.textContent)).toEqual(['The report is ready', 'The file has 12 pages', '10:24'])
   })
 
+  it('notification-list/direction: the number of the filter keeps its direction in a right-to-left script', () => {
+    // The two signs of Unicode are only in a text of such a script. Thus the name of the filter in English stays "Unread 9+".
+    const { rerender } = render(<List unreadCount={12} messages={{ unreadFilter: (count) => `\u062c\u062f\u064a\u062f ${count}` }} />)
+    expect(screen.getAllByRole('radio')[1]?.textContent).toContain('\u062c\u062f\u064a\u062f \u20669+\u2069')
+    rerender(<List unreadCount={12} />)
+    expect(screen.getByRole('radio', { name: 'Unread 9+' })).toBeTruthy()
+  })
+
   it('notification-list/moment: open, press, and close, one time each, in the popover and in the full screen', async () => {
     const user = userEvent.setup()
     for (const source of ['popover', 'notification-list']) {
@@ -676,10 +784,12 @@ describe('NotificationList and NotificationBell', () => {
   })
 
   it('the texts come from the props', async () => {
-    render(<Bell messages={{ title: 'Messages', all: 'Each one', unread: 'New', seeAll: 'Open the page' }} seeAll={{ href: '#all' }} />)
+    // A translation that is missing keeps the default text.
+    render(<Bell messages={{ title: 'Messages', all: 'Each one', unread: 'New', unreadFilter: undefined, seeAll: 'Open the page' }} seeAll={{ href: '#all' }} />)
     await userEvent.click(screen.getByRole('button', { name: 'Messages, 2 unread' }))
     expect(screen.getByRole('dialog', { name: 'Messages' })).toBeTruthy()
     expect(screen.getByRole('radio', { name: 'Each one' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: 'Unread 2' })).toBeTruthy()
     expect(row(/report/).textContent).toMatch(/^New, The report/)
     expect(screen.getByRole('link', { name: 'Open the page' })).toBeTruthy()
   })
