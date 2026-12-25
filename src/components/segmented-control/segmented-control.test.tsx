@@ -54,10 +54,10 @@ describe('SegmentedControl', () => {
       'segmented-control/role', 'segmented-control/name', 'segmented-control/use', 'segmented-control/count',
       'segmented-control/keyboard', 'segmented-control/target', 'segmented-control/focus', 'segmented-control/selected-sign',
       'segmented-control/pill', 'segmented-control/radius', 'segmented-control/density', 'segmented-control/segment',
-      'segmented-control/icon', 'segmented-control/full-width', 'segmented-control/hover', 'segmented-control/direction',
+      'segmented-control/icon', 'segmented-control/full-width', 'segmented-control/wrap', 'segmented-control/hover', 'segmented-control/direction',
       'segmented-control/direction-keys', 'segmented-control/motion', 'segmented-control/motion-keyboard',
       'segmented-control/reduced-motion', 'segmented-control/content', 'segmented-control/moment',
-      'segmented-control/no-direct-feedback', 'segmented-control/disabled', 'segmented-control/disabled-cause',
+      'segmented-control/no-direct-feedback', 'segmented-control/disabled', 'segmented-control/forced-colors', 'segmented-control/disabled-cause',
       'segmented-control/tv', 'segmented-control/watch', 'segmented-control/xr', 'segmented-control/form', 'segmented-control/reset', 'segmented-control/focus-stays',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
@@ -238,9 +238,14 @@ describe('SegmentedControl', () => {
   })
 
   it('segmented-control/full-width: a block control has the full width (measured in Chrome)', () => {
-    render(<Period block />)
-    expect(screen.getByRole('radiogroup').className).toContain('grid w-full')
-    expect(screen.getByRole('radiogroup').className).toContain('auto-cols-fr')
+    const look = () => screen.getByRole('radiogroup').className.split(' ')
+    const { rerender } = render(<Period block />)
+    expect(look()).toEqual(expect.arrayContaining(['grid', 'w-full', 'auto-cols-[minmax(0,1fr)]']))
+    rerender(<Period />)
+    expect(look()).toEqual(expect.arrayContaining(['inline-grid', 'max-mono-tablet:grid', 'max-mono-tablet:w-full']))
+    rerender(<Period block={false} />)
+    expect(look()).toContain('inline-grid')
+    expect(look()).not.toContain('max-mono-tablet:grid')
   })
 
   it('segmented-control/hover: the hover class is only for a device with hover (measured in Chrome)', () => {

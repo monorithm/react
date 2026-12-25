@@ -9,7 +9,7 @@ import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { focusOption, useFocusRef } from '@monorithm/react/hooks/use-focus-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { Segment, type SegmentedControlSegments } from './segmented-control.segment'
-import { pill, type Size, track, trackHeights } from './segmented-control.variants'
+import { pill, type Size, track, trackHeights, trackWidth } from './segmented-control.variants'
 
 export interface SegmentedControlProps {
   /** The name of the group, for example "Period" or "View" (segmented-control/name). */
@@ -26,7 +26,10 @@ export interface SegmentedControlProps {
   onValueChange?: (value: string) => void
   /** md: the default. lg: the large size, for a TV (segmented-control/tv). */
   size?: Size
-  /** The full width of the container, with segments of the same width. Set it on a phone (segmented-control/full-width). */
+  /**
+   * The full width of the container. With no value, the control has it in a window less than 768 px wide, and it is as wide as
+   * its labels in a wider window (segmented-control/full-width). Use false for a control next to other parts of a row.
+   */
   block?: boolean
   /** The form sends the value of the selected segment under this name (segmented-control/form). */
   name?: string
@@ -121,7 +124,7 @@ export function SegmentedControl({
           setCurrent(next as string)
         }}
         style={{ '--seg-count': segments.length, '--seg-index': index } as CSSProperties}
-        className={cx(track, trackHeights[size], block ? 'grid w-full' : 'inline-grid', className)}
+        className={cx(track, trackHeights[size], trackWidth(block), className)}
       >
         {index >= 0 ? <span aria-hidden="true" data-part="pill" className={pill} /> : null}
         {segments.map((segment, i) => (

@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SegmentedControl } from '@monorithm/react/components/segmented-control/segmented-control'
+import { misfits } from './fits'
 import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -41,6 +42,18 @@ const layout = (
   />
 )
 
+const long = (
+  <SegmentedControl
+    label="Orders"
+    block={false}
+    segments={[
+      { value: 'open', label: 'Waiting for the payment' },
+      { value: 'sent', label: 'Sent' },
+      { value: 'back', label: 'Zahlungsbenachrichtigungen' },
+    ]}
+  />
+)
+
 beforeAll(async () => {
   const body = [
     cell('focus', 'data-density="pointer"', html(period())),
@@ -49,6 +62,7 @@ beforeAll(async () => {
     ...(['pointer', 'touch'] as const).map((d) => cell(`tv-${d}`, `data-density="${d}"`, html(period({ size: 'lg' })))),
     cell('light', 'data-density="pointer" data-theme="light"', html(period())),
     cell('block', 'data-density="pointer"', html(period({ block: true }))),
+    ...(['pointer', 'touch'] as const).map((d) => cell(`long-${d}`, `data-density="${d}"`, html(long))),
     cell('rtl', 'data-density="pointer" dir="rtl"', html(period())),
     cell('layout-rtl', 'data-density="pointer" dir="rtl"', html(layout)),
     cell('off', 'data-density="pointer"', html(period({ disabled: true }))),
@@ -184,6 +198,28 @@ describe('Segmented control in Chrome', () => {
     const inline = await Promise.all([0, 1, 2, 3].map(async (i) => (await box(page, segAt('period-pointer', i))).width))
     expect(new Set(inline).size).toBe(1)
     expect((await box(page, group('period-pointer'))).width).toBeLessThan(320 - 2 * 8)
+  })
+
+  it('segmented-control/full-width: with no value of block, the control fills its container only in a window less than 768 px wide', async () => {
+    const phone = await browser.newPage({ viewport: { width: 767, height: 800 } })
+    await phone.setContent(await page.content())
+    expect((await box(phone, group('period-pointer'))).width).toBe(320 - 2 * 8)
+    expect((await box(page, group('period-pointer'))).width).toBeLessThan(320 - 2 * 8)
+    await phone.close()
+  })
+
+  it('segmented-control/wrap: a long label goes to more lines; the control stays in its container, and no text is cut', async () => {
+    for (const d of ['pointer', 'touch']) {
+      const track = await box(page, group(`long-${d}`))
+      expect(track.width).toBeLessThanOrEqual(320 - 2 * 8)
+      expect(track.height).toBeGreaterThan(d === 'pointer' ? 32 : 44)
+      expect(await misfits(page, `#long-${d}`)).toEqual([])
+      const segments = await Promise.all([0, 1, 2].map((i) => box(page, segAt(`long-${d}`, i))))
+      expect(new Set(segments.map((s) => Math.round(s.width))).size).toBe(1)
+      // The pill has the full height of its segment.
+      const [mark, first] = [await box(page, pill(`long-${d}`)), segments[0]!]
+      expect([mark.height, mark.y].map(Math.round)).toEqual([track.height - 4, first.y + (first.height - track.height) / 2 + 2].map(Math.round))
+    }
   })
 
   it('segmented-control/hover: at hover, the label of a segment that is not selected has the body text color', async () => {
