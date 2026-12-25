@@ -577,7 +577,7 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
           {icon}
         </span>
       ) : null}
-      {/* text-field/direction: <bdi> keeps the order of the characters of an add-on, for example "GH₵" in right-to-left.
+      {/* text-field/direction: <bdi> keeps the order of the characters of an add-on, for example the letters GH before the cedi sign in right-to-left.
           The add-on itself keeps the direction of the field, thus its line stays between it and the value. */}
       {prefix ? (
         <span id={prefixId} data-part="prefix" className={textFieldPrefix}>
