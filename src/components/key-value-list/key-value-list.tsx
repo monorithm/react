@@ -3,7 +3,7 @@
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { isEmpty } from '@monorithm/react/lib/is-empty'
-import { key as keyClass, keyShrink, list, row, value as valueClass, valueNumber, valueText, valueTones } from './key-value-list.variants'
+import { key as keyClass, keyShrink, LARGE_TEXT, list, row, value as valueClass, valueNumber, valueText, valueTones } from './key-value-list.variants'
 
 export interface KeyValueListItem {
   /** The name of the value, for example "Delivery". */
@@ -31,6 +31,9 @@ export interface KeyValueListProps extends Omit<HTMLAttributes<HTMLDListElement>
 export function KeyValueList({ items, emptyLabel = 'Not set', className, ref, ...native }: KeyValueListProps) {
   return (
     <dl {...native} ref={ref} data-mono="key-value-list" className={cx(list, className)}>
+      <style href="mono-key-value-list-large" precedence="mono">
+        {LARGE_TEXT}
+      </style>
       {items.map((item, index) => {
         // key-value-list/empty-value: the number 0 is a value.
         const empty = isEmpty(item.value)
