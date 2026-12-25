@@ -2,10 +2,11 @@
 // (test/browser/code-entry.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { CodeEntry } from './code-entry'
@@ -37,6 +38,9 @@ function App({ onMoment = () => {} }: { onMoment?: (e: MomentEvent) => void }) {
   )
 }
 
+/** One task later: the reset of the form is done. */
+const nextTask = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)))
+
 describe('CodeEntry', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
@@ -47,7 +51,7 @@ describe('CodeEntry', () => {
       'code-entry/focus', 'code-entry/error-sign', 'code-entry/error-text', 'code-entry/error-time', 'code-entry/error-name',
       'code-entry/error-read', 'code-entry/direction', 'code-entry/motion', 'code-entry/no-shake', 'code-entry/moment',
       'code-entry/no-direct-feedback', 'code-entry/disabled', 'code-entry/timer', 'code-entry/change-number',
-      'code-entry/second-device',
+      'code-entry/second-device', 'code-entry/disabled-focus', 'code-entry/help', 'code-entry/necessary', 'code-entry/form', 'code-entry/reset',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
   })
@@ -84,8 +88,8 @@ describe('CodeEntry', () => {
   })
 
   it('code-entry/name: the app gives the names of the boxes in the language of the locale', () => {
-    render(<CodeEntry label="Code à usage unique" boxLabel={(p, n) => `Chiffre ${p} sur ${n}`} />)
-    expect(screen.getByRole('group', { name: 'Code à usage unique' })).toBeTruthy()
+    render(<CodeEntry label={'Code \u00e0 usage unique'} boxLabel={(p, n) => `Chiffre ${p} sur ${n}`} />)
+    expect(screen.getByRole('group', { name: 'Code \u00e0 usage unique' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Chiffre 2 sur 6' })).toBe(boxes()[1])
   })
 
@@ -109,11 +113,11 @@ describe('CodeEntry', () => {
     const onValueChange = vi.fn()
     render(<CodeEntry label="One-time code" onComplete={onComplete} onValueChange={onValueChange} />)
     await user.click(box(1))
-    await user.keyboard('٤٨٢٩١٣')
+    await user.keyboard('\u0664\u0668\u0662\u0669\u0661\u0663')
     expect(digits()).toEqual(['4', '8', '2', '9', '1', '3'])
     expect(onValueChange).toHaveBeenLastCalledWith('482913')
     expect(onComplete).toHaveBeenCalledWith('482913')
-    expect(latinDigits('४८२ ९१३ ４８２')).toBe('482913482')
+    expect(latinDigits('\u096a\u096e\u0968 \u096f\u0967\u0969 \uff14\uff18\uff12')).toBe('482913482')
   })
 
   it('code-entry/digits: a box does not accept a letter or a sign; the focus stays', async () => {
@@ -121,7 +125,7 @@ describe('CodeEntry', () => {
     const onValueChange = vi.fn()
     render(<CodeEntry label="One-time code" onValueChange={onValueChange} />)
     await user.click(box(1))
-    await user.keyboard('a+-²')
+    await user.keyboard('a+-\u00b2')
     expect(digits()).toEqual(['', '', '', '', '', ''])
     expect(document.activeElement).toBe(box(1))
     expect(onValueChange).not.toHaveBeenCalled()
@@ -132,10 +136,10 @@ describe('CodeEntry', () => {
     const first = box(1)
     first.focus()
     fireEvent.compositionStart(first)
-    fireEvent.change(first, { target: { value: '４' } })
-    expect(first.value).toBe('４')
+    fireEvent.change(first, { target: { value: '\uff14' } })
+    expect(first.value).toBe('\uff14')
     expect(document.activeElement).toBe(first)
-    fireEvent.compositionEnd(first, { data: '４' })
+    fireEvent.compositionEnd(first, { data: '\uff14' })
     expect(digits()[0]).toBe('4')
     expect(document.activeElement).toBe(box(2))
   })
@@ -235,7 +239,7 @@ describe('CodeEntry', () => {
     const onValueChange = vi.fn()
     render(
       <div dir="rtl">
-        <CodeEntry label="رمز لمرة واحدة" defaultValue="482" onValueChange={onValueChange} />
+        <CodeEntry label={'\u0631\u0645\u0632 \u0644\u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629'} defaultValue="482" onValueChange={onValueChange} />
       </div>,
     )
     await user.click(box(2))
@@ -432,7 +436,7 @@ describe('CodeEntry', () => {
   it('code-entry/direction: the boxes go from left to right in each layout (measured in Chrome)', () => {
     render(
       <div dir="rtl">
-        <CodeEntry label="رمز لمرة واحدة" defaultValue="482913" timer="Send a new code in 0:42" />
+        <CodeEntry label={'\u0631\u0645\u0632 \u0644\u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629'} defaultValue="482913" timer="Send a new code in 0:42" />
       </div>,
     )
     const row = box(1).parentElement as HTMLElement
@@ -500,17 +504,16 @@ describe('CodeEntry', () => {
     expect(onMoment).not.toHaveBeenCalled()
   })
 
-  it('code-entry/no-direct-feedback: a refusal and an acceptance call no vibration API', async () => {
+  it('code-entry/no-direct-feedback: a refusal and an acceptance start no haptic and no sound', async () => {
     const user = userEvent.setup()
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const feedback = watchFeedback()
     render(<App />)
     await user.click(box(1))
     await user.paste('000000')
     await screen.findByText(REFUSED)
     await user.paste('482913')
     await waitFor(() => expect(screen.queryByText(REFUSED)).toBeNull())
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('code-entry/disabled: the boxes do not accept a digit, a paste, or an autofill; the description of the group tells why', async () => {
@@ -554,5 +557,154 @@ describe('CodeEntry', () => {
 
   it('code-entry/second-device: on a TV and in a car, a code for a second device is a rule for the screen (review)', () => {
     expect(level('code-entry/second-device')).toBe('SHOULD')
+  })
+
+  it('code-entry/disabled-focus: the box with the focus keeps it while the app examines the code', async () => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    const { rerender } = render(<CodeEntry label="One-time code" onValueChange={onValueChange} />)
+    await user.click(box(1))
+    await user.paste('000000')
+    onValueChange.mockClear()
+    rerender(<CodeEntry label="One-time code" onValueChange={onValueChange} disabled disabledReason="Checking the code" />)
+    expect(document.activeElement).toBe(box(6))
+    expect(boxes().map((b) => [b.disabled, b.getAttribute('aria-disabled')])).toEqual([...Array(5).fill([true, 'true']), [false, 'true']])
+    // The box does not change.
+    await user.keyboard('4{Backspace}')
+    await user.paste('482913')
+    expect(digits().join('')).toBe('000000')
+    expect(onValueChange).not.toHaveBeenCalled()
+    rerender(<CodeEntry label="One-time code" onValueChange={onValueChange} />)
+    expect(document.activeElement).toBe(box(6))
+    await user.keyboard('7')
+    expect(digits().join('')).toBe('000007')
+  })
+
+  it('code-entry/disabled-focus: Enter in the disabled box with the focus does not send the form', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault())
+    const at = (disabled: boolean) => (
+      <form onSubmit={onSubmit}>
+        <CodeEntry label="One-time code" name="code" disabled={disabled} />
+        <button type="submit">Send</button>
+      </form>
+    )
+    const { rerender } = render(at(false))
+    await user.click(box(1))
+    await user.paste('482913')
+    rerender(at(true))
+    expect(document.activeElement).toBe(box(6))
+    await user.keyboard('{Enter}')
+    expect(onSubmit).not.toHaveBeenCalled()
+    rerender(at(false))
+    await user.keyboard('{Enter}')
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it('code-entry/help: the help text is the description of the group; the error and the cause replace it', () => {
+    const { rerender } = render(<CodeEntry label="One-time code" help="Look in your messages" />)
+    expect(screen.getByRole('group', { description: 'Look in your messages' })).toBeTruthy()
+    rerender(<CodeEntry label="One-time code" help="Look in your messages" disabled disabledReason="Wait for the new code" />)
+    expect(screen.getByRole('group', { description: 'Wait for the new code' })).toBeTruthy()
+    expect(screen.queryByText('Look in your messages')).toBeNull()
+    rerender(<CodeEntry label="One-time code" help="Look in your messages" error={REFUSED} />)
+    expect(screen.queryByText('Look in your messages')).toBeNull()
+    expect(screen.getByText(REFUSED)).toBeTruthy()
+  })
+
+  it('code-entry/necessary: assistive technology tells it, and the browser does not stop the form', () => {
+    render(
+      <form data-testid="form">
+        <CodeEntry label="One-time code" name="code" required />
+      </form>,
+    )
+    expect(boxes().every((b) => b.getAttribute('aria-required') === 'true')).toBe(true)
+    expect((screen.getByTestId('form') as HTMLFormElement).checkValidity()).toBe(true)
+  })
+
+  it('code-entry/form: the form sends one value: the full code, or an empty text for a part of the code', async () => {
+    const user = userEvent.setup()
+    const Code = ({ disabled }: { disabled?: boolean }) => (
+      <>
+        <form id="other" data-testid="form" />
+        <CodeEntry label="One-time code" name="code" form="other" disabled={disabled} />
+      </>
+    )
+    const { rerender } = render(<Code />)
+    const sent = () => [...new FormData(screen.getByTestId('form') as HTMLFormElement).entries()]
+    await user.click(box(1))
+    await user.keyboard('48291')
+    expect(sent()).toEqual([['code', '']])
+    await user.keyboard('\u0663')
+    expect(sent()).toEqual([['code', '482913']])
+    rerender(<Code disabled />)
+    expect(sent()).toEqual([])
+  })
+
+  it('code-entry/reset: a reset brings the first digits back and removes the error, with no code for the app and no moment', async () => {
+    const user = userEvent.setup()
+    const onMoment = vi.fn()
+    const onComplete = vi.fn(() => false)
+    const onValueChange = vi.fn()
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <form data-testid="form">
+          <CodeEntry label="One-time code" name="code" defaultValue="482913" error={REFUSED} onComplete={onComplete} onValueChange={onValueChange} />
+        </form>
+      </MomentProvider>,
+    )
+    await user.click(box(1))
+    await user.paste('000000')
+    await waitFor(() => expect(screen.getByText(REFUSED)).toBeTruthy())
+    for (const spy of [onMoment, onComplete, onValueChange]) spy.mockClear()
+    const form = screen.getByTestId('form') as HTMLFormElement
+    form.reset()
+    await nextTask()
+    expect(digits().join('')).toBe('482913')
+    expect(new FormData(form).get('code')).toBe('482913')
+    expect(screen.queryByText(REFUSED)).toBeNull()
+    expect(onValueChange.mock.calls).toEqual([['482913']])
+    expect(onComplete).not.toHaveBeenCalled()
+    expect(onMoment).not.toHaveBeenCalled()
+  })
+
+  it('code-entry/reset: with no first digits, the boxes are empty after a reset', async () => {
+    const user = userEvent.setup()
+    render(
+      <form data-testid="form">
+        <CodeEntry label="One-time code" />
+      </form>,
+    )
+    await user.click(box(1))
+    await user.keyboard('482')
+    ;(screen.getByTestId('form') as HTMLFormElement).reset()
+    await nextTask()
+    expect(digits().join('')).toBe('')
+  })
+
+  it('code-entry/tab: the ref gives the box that takes the focus; onFocus and onBlur tell the focus of the group', async () => {
+    const user = userEvent.setup()
+    const ref = createRef<HTMLInputElement>()
+    const onFocus = vi.fn()
+    const onBlur = vi.fn()
+    render(<CodeEntry label="One-time code" defaultValue="48" ref={ref} onFocus={onFocus} onBlur={onBlur} />)
+    expect(ref.current).toBe(box(3))
+    act(() => ref.current?.focus())
+    await user.keyboard('2')
+    expect(ref.current).toBe(box(4))
+    expect([onFocus.mock.calls.length, onBlur.mock.calls.length]).toEqual([1, 0])
+    await user.tab()
+    expect(onBlur).toHaveBeenCalledTimes(1)
+  })
+
+  it('code-entry/role: the group takes an id, a description, a data attribute, and a class', () => {
+    render(
+      <>
+        <CodeEntry label="One-time code" id="code" className="extra" data-test="one" aria-describedby="more" help="Look in your messages" />
+        <p id="more">The code operates for 5 minutes</p>
+      </>,
+    )
+    const group = screen.getByRole('group', { description: 'The code operates for 5 minutes Look in your messages' })
+    expect([group.id, group.dataset.test, group.classList.contains('extra')]).toEqual(['code', 'one', true])
   })
 })

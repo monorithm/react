@@ -1,10 +1,10 @@
 // The digits of the Code entry (contract: ir/contracts/code-entry.json). A box accepts a Latin digit or a digit of the
-// locale, for example 4 or ٤. It does not accept a letter or a sign. The app gets the code in Latin digits (code-entry/digits).
+// locale, for example 4 or \u0664. It does not accept a letter or a sign. The app gets the code in Latin digits (code-entry/digits).
 
 /** A decimal digit of a script: the Unicode category Nd. */
 const DIGIT = /^\p{Nd}$/u
 
-/** The Latin digit of one character, for example "4" for "٤" or "４". A letter or a sign gives an empty string. */
+/** The Latin digit of one character, for example "4" for "\u0664" or "\uff14". A letter or a sign gives an empty string. */
 export function latinDigit(char: string): string {
   if (!DIGIT.test(char)) return ''
   const code = char.codePointAt(0) as number

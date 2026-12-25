@@ -4,7 +4,7 @@
 // - Its value has no empty box before a digit. Backspace in a box between two digits moves the digits that follow it
 //   (code-entry/backspace), and Backspace in a box with a digit moves the focus to the previous box.
 // - A paste starts at the box with the focus, not at the first box (code-entry/paste).
-// - Its numeric validation refuses the digits of the locale, for example ٤ (code-entry/digits).
+// - Its numeric validation refuses the digits of the locale, for example the Arabic digits (code-entry/digits).
 // - It gives the same code again at each paste of a full code (code-entry/send-once).
 // - In a right-to-left DirectionProvider, it changes the direction of the arrow keys (code-entry/arrows).
 import {
@@ -14,21 +14,24 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   useEffect,
   useId,
   useRef,
   useState,
 } from 'react'
-import { cx } from '@monorithm/react/lib/cx'
+import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
+import { useFocusRef } from '@monorithm/react/hooks/use-focus-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { latinDigits } from './code-entry.digits'
 import {
   codeEntryBox,
   codeEntryBoxes,
   codeEntryError,
+  codeEntryHelp,
   codeEntryLabel,
   codeEntryMessage,
-  codeEntryReason,
   codeEntryRoot,
   codeEntryTimer,
 } from './code-entry.variants'
@@ -42,8 +45,9 @@ export interface CodeEntryProps {
   boxLabel?: (position: number, length: number) => string
   /** The digits from the first box, in Latin digits. A space holds the place of an empty box before a digit. */
   value?: string
+  /** The digits at the start and after a reset of the form (code-entry/reset). */
   defaultValue?: string
-  /** Called at each change of a digit, with the new value. */
+  /** Called at each change of a digit, with the new value. A reset of the form also calls it. */
   onValueChange?: (value: string) => void
   /**
    * Called when the last empty box gets its digit, or at a paste or an autofill of the full code, with the code in Latin
@@ -57,14 +61,30 @@ export interface CodeEntryProps {
    * comes back when the text changes, or when onComplete gives false.
    */
   error?: string
+  /** One line of help text below the boxes, for example where the code went (code-entry/help). The error replaces it. */
+  help?: ReactNode
   /** The time until the user can get a new code, for example "Send a new code in 0:42" (code-entry/timer). */
   timer?: ReactNode
   /** The boxes do not accept a digit, a paste, or an autofill (code-entry/disabled). */
   disabled?: boolean
   /** The cause of the disabled state. It is the description of the group (code-entry/disabled). */
   disabledReason?: ReactNode
+  /** Only assistive technology tells it. The browser does not examine the code (code-entry/necessary). */
+  required?: boolean
+  /** The form sends the full code under this name, or an empty text for a code that is not complete (code-entry/form). */
+  name?: string
+  /** The id of the form, for a code entry that is outside its form. */
+  form?: string
+  /** Called when the focus goes into the group. A move between two boxes does not call it. */
+  onFocus?: (event: FocusEvent<HTMLElement>) => void
+  /** Called when the focus goes out of the group. */
+  onBlur?: (event: FocusEvent<HTMLElement>) => void
+  /** The id of the group. The group also gets aria-describedby and each data attribute. */
   id?: string
   className?: string
+  'aria-describedby'?: string
+  /** The box that takes the focus: the box with the focus, the first empty box, or the last box (code-entry/tab). */
+  ref?: Ref<HTMLInputElement>
 }
 
 const digitLabel = (position: number, length: number) => `Digit ${position} of ${length}`
@@ -86,24 +106,40 @@ export function CodeEntry({
   length = 6,
   boxLabel = digitLabel,
   value,
-  defaultValue = '',
+  defaultValue,
   onValueChange,
   onComplete,
   error,
+  help,
   timer,
   disabled,
   disabledReason,
-  id,
+  required,
+  name,
+  form,
+  onFocus,
+  onBlur,
   className,
+  ref,
+  'aria-describedby': description,
+  ...rest
 }: CodeEntryProps) {
   const emit = useMoment('code-entry')
   const labelId = useId()
   const errorId = useId()
-  const reasonId = useId()
+  const helpId = useId()
   const row = useRef<HTMLDivElement>(null)
   const inputs = useRef<(HTMLInputElement | null)[]>([])
-  const [inner, setInner] = useState(defaultValue)
-  const boxes = toBoxes(value ?? inner, length)
+  const [current, setCurrent] = useFieldValue(row, {
+    value,
+    defaultValue,
+    empty: '',
+    onChange: onValueChange,
+    form,
+    // code-entry/reset: the error goes away, also when the digits do not change.
+    onReset: () => setDismissed(true),
+  })
+  const boxes = toBoxes(current, length)
   // The box with the focus, or null when the focus is out of the group.
   const [focused, setFocused] = useState<number | null>(null)
   // The text of an input method editor until the composition ends.
@@ -118,7 +154,8 @@ export function CodeEntry({
     setDismissed(false)
   }
   const invalid = Boolean(error) && !dismissed
-  const reason = disabled && disabledReason && !invalid ? reasonId : undefined
+  // code-entry/help and code-entry/disabled: the cause replaces the help text, and the error replaces the two.
+  const text = invalid ? undefined : disabled && disabledReason ? disabledReason : help
 
   // code-entry/send-once: true from the time the app gets a code until its result comes.
   const waiting = useRef(false)
@@ -156,9 +193,8 @@ export function CodeEntry({
     const before = toValue(boxes)
     const after = toValue(next)
     if (after !== before) {
-      if (value === undefined) setInner(after)
       setDismissed(true)
-      onValueChange?.(after)
+      setCurrent(after)
     }
     focusBox(focusIndex)
     if (next.every(Boolean) && (after !== before || fullCode)) give(next.join(''))
@@ -204,7 +240,10 @@ export function CodeEntry({
   }
 
   const onKeyDown = (index: number) => (event: KeyboardEvent<HTMLInputElement>) => {
-    if (composing || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+    // code-entry/disabled-focus: the box with the focus is in the document as a box that the user can only read. In such a
+    // box, Enter sends the form. A disabled box does not do it.
+    if (disabled && event.key === 'Enter') event.preventDefault()
+    if (disabled || composing || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.key === 'Backspace') {
       // code-entry/backspace: remove the digit of the box. In an empty box, remove the digit of the previous box, and move
       // the focus to it.
@@ -225,22 +264,31 @@ export function CodeEntry({
     put(index, latinDigits(event.clipboardData.getData('text/plain')), false)
   }
 
-  const onBlur = (event: FocusEvent<HTMLInputElement>) => {
-    if (!row.current?.contains(event.relatedTarget as Node | null)) setFocused(null)
+  const onBoxFocus = (index: number) => (event: FocusEvent<HTMLInputElement>) => {
+    setFocused(index)
+    event.currentTarget.select()
+    if (!row.current?.contains(event.relatedTarget)) onFocus?.(event)
+  }
+
+  const onBoxBlur = (event: FocusEvent<HTMLInputElement>) => {
+    if (row.current?.contains(event.relatedTarget)) return
+    setFocused(null)
+    onBlur?.(event)
   }
 
   // code-entry/tab: one Tab stop. Out of the group, it is the first empty box, or the last box when all boxes have a
   // digit. In the group, it is the box with the focus: thus the next Tab moves the focus out of the group.
   const empty = boxes.indexOf('')
   const tabStop = focused ?? (empty === -1 ? length - 1 : empty)
+  useFocusRef(ref, () => inputs.current[tabStop] ?? null)
 
   return (
     <div
-      id={id}
+      {...rest}
       data-mono="code-entry"
       role="group"
       aria-labelledby={labelId}
-      aria-describedby={reason}
+      aria-describedby={describedBy(description, Boolean(text) && helpId)}
       data-invalid={invalid || undefined}
       data-disabled={disabled || undefined}
       className={cx(codeEntryRoot, className)}
@@ -267,33 +315,38 @@ export function CodeEntry({
             // code-entry/error-name: the invalid state, and the error text as the description.
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? errorId : undefined}
+            // code-entry/necessary: the attribute required starts the check of the browser.
+            aria-required={required || undefined}
+            // The box has no name: the hidden input sends the code. The form is for the Enter key.
+            form={form}
             value={composing?.index === index ? composing.text : digit}
             tabIndex={tabStop === index ? 0 : -1}
-            disabled={disabled}
+            // code-entry/disabled-focus: a disabled input loses the focus. Thus the box with the focus is only read-only.
+            disabled={disabled && focused !== index}
+            readOnly={disabled}
+            aria-disabled={disabled || undefined}
             onChange={onChange(index)}
             onKeyDown={onKeyDown(index)}
             onPaste={onPaste(index)}
-            onFocus={(event) => {
-              setFocused(index)
-              event.currentTarget.select()
-            }}
-            onBlur={onBlur}
+            onFocus={onBoxFocus(index)}
+            onBlur={onBoxBlur}
             onCompositionStart={() => {
-              if (composes()) setComposing({ index, text: digit })
+              if (!disabled && composes()) setComposing({ index, text: digit })
             }}
             onCompositionEnd={onCompositionEnd(index)}
             className={codeEntryBox}
           />
         ))}
       </div>
+      {name ? <input type="hidden" name={name} form={form} value={boxes.every(Boolean) ? boxes.join('') : ''} disabled={disabled} /> : null}
       <div data-part="message" className={codeEntryMessage}>
         {/* code-entry/error-read: the line is a live region at all times. Thus a screen reader reads the new text. */}
         <p id={errorId} role="alert" data-part="error-text" data-shown={invalid || undefined} className={codeEntryError}>
           {invalid ? error : null}
         </p>
-        {reason ? (
-          <p id={reasonId} data-part="disabled-reason" className={codeEntryReason}>
-            {disabledReason}
+        {text ? (
+          <p id={helpId} data-part={text === help ? 'help' : 'disabled-reason'} className={codeEntryHelp}>
+            {text}
           </p>
         ) : null}
       </div>
