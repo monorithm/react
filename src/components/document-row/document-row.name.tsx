@@ -3,7 +3,7 @@
 import type { ClipboardEvent, ReactNode } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { splitFileName } from './document-row.format'
-import { nameExtension, nameKept, nameLine, nameStart, nameWhole, scaleBox, scaleContent, scaleQuery } from './document-row.variants'
+import { nameCut, nameExtension, nameKept, nameLine, nameStart, nameWhole, scaleBox, scaleContent, scaleQuery } from './document-row.variants'
 
 /**
  * document-row/name-cut: a copy of the name gives the full name. The parts of the name are boxes, and the browser puts a line
@@ -45,8 +45,8 @@ export function FileName({ name, className }: { name: string; className?: string
     // The title shows the full name when the pointer is on it. Assistive technology reads the text with no cut.
     <span data-part="name" dir="auto" title={name} onCopy={(event) => onCopy(event, name)} className={cx(nameLine, className)}>
       <span className="sr-only">{name}</span>
-      <span aria-hidden="true" className={canCut ? nameStart : nameWhole}>
-        {start}
+      <span aria-hidden="true" data-text={canCut ? start : undefined} className={canCut ? nameStart : nameWhole}>
+        {canCut ? <span className={nameCut}>{start}</span> : start}
       </span>
       {kept ? (
         <span aria-hidden="true" className={nameKept}>

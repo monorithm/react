@@ -21,6 +21,22 @@ const SHOWN = 3
 /** A name with this number of characters or less is never cut: the characters use less space than the dots save. */
 const SHORT = 5
 
+/** A letter of the Arabic script, which joins the letters of a word, or the line that makes a word longer. */
+const JOINS = /^(?:(?=\p{L})\p{Script=Arabic}|\u0640)/u
+/** The letters that do not join the letter after them, for example alef, dal, reh, and waw. */
+const NOT_NEXT = /^[\u0621-\u0625\u0627\u0629\u062F-\u0632\u0648\u0671-\u0677\u0688-\u0699\u06C0\u06C3-\u06CB\u06CD\u06CF\u06D2\u06D3\u06D5\u06EE\u06EF\u0759-\u075B\u076B\u076C\u0771\u0773\u0774\u0778\u0779]/
+/** The letters that do not join the letter before them. */
+const NOT_BEFORE = /^[\u0621\u0674]/
+/** The zero width joiner: a letter next to it has the form that it has in a word. */
+const JOINER = '\u200d'
+
+/** The zero width non-joiner after a letter: the writer does not join it to the next letter. */
+const NON_JOINER = '\u200c'
+
+/** The two letters join in a word. The browser does not join the letters of two elements. */
+const isJoined = (before = '', next = ''): boolean =>
+  JOINS.test(before) && !NOT_NEXT.test(before) && !before.includes(NON_JOINER) && JOINS.test(next) && !NOT_BEFORE.test(next)
+
 export interface FileNameParts {
   /** The layout cuts the end of this part first, and shows three dots there. */
   start: string
@@ -41,7 +57,8 @@ export function splitFileName(name: string): FileNameParts {
   // A character that a person sees can have more than one code unit, for example a letter with an accent or an emoji.
   const letters = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(base)].map((s) => s.segment)
   const cut = letters.length > KEPT + SHOWN ? letters.length - KEPT : letters.length
-  return { start: letters.slice(0, cut).join(''), kept: letters.slice(cut).join(''), extension, canCut: letters.length > SHORT }
+  const joiner = isJoined(letters[cut - 1], letters[cut]) ? JOINER : ''
+  return { start: letters.slice(0, cut).join('') + joiner, kept: joiner + letters.slice(cut).join(''), extension, canCut: letters.length > SHORT }
 }
 
 const UNITS = ['kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
@@ -54,7 +71,9 @@ export interface SizeOptions {
 
 /** The unit for an amount: 1 KB is 1,000 bytes, and 1 MB is 1,000,000 bytes. */
 function unitOf(bytes: number): { unit: (typeof UNITS)[number]; divisor: number } {
-  const power = Math.min(UNITS.length, Math.max(1, Math.floor(Math.log10(Math.max(bytes, 1)) / 3)))
+  let power = 1
+  // A value that rounds to 1,000 is 1 of the next unit.
+  while (power < UNITS.length && Math.round(bytes / 1000 ** power) >= 1000) power += 1
   return { unit: UNITS[power - 1] ?? 'kilobyte', divisor: 1000 ** power }
 }
 

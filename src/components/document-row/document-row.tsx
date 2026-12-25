@@ -28,7 +28,7 @@ type DocumentState =
 export type DocumentRowProps = DocumentState & {
   /** The file name with its extension (document-row/name-cut). */
   name: string
-  /** The type, for example "PDF". The default is the extension of the name. */
+  /** The type, for example "PDF" or a word in the language of the user. The default is the extension of the name. */
   type?: string
   /** The size in bytes. 1 KB is 1,000 bytes. */
   size?: number
@@ -92,8 +92,10 @@ export function DocumentRow({
   // The actions change with the state. When the action with the focus goes away, the focus goes to the first action of the
   // new state, or to the row.
   useKeptFocus(root, () => rowStop(root.current))
-  // document-row/announce: a row that starts with a file in progress is a live region. A row that is ready is not.
-  const [live] = useState(state !== 'ready')
+  // document-row/announce: a row is a live region from its first file in progress, also when the user replaces a file that is
+  // ready. A row that is always ready is not: a list can have many of them.
+  const [live, setLive] = useState(state !== 'ready')
+  if (!live && state !== 'ready') setLive(true)
   const facts = [type, size === undefined ? '' : formatFileSize(size, { locale }), details].filter(Boolean)
   const problem = state === 'refused' || state === 'failed'
   const total = size ?? 0
@@ -158,7 +160,7 @@ export function DocumentRow({
         )}
       </TextScale>
       <span data-part="actions" className={cx(look.actions, state === 'ready' && look.actionsReady)}>
-        {state === 'ready' && onView && isViewable(type.toUpperCase()) ? <IconButton label={messages.viewName(name)} icon={<IconView />} onClick={onView} /> : null}
+        {state === 'ready' && onView && (isViewable(type.toUpperCase()) || isViewable(fileType(name))) ? <IconButton label={messages.viewName(name)} icon={<IconView />} onClick={onView} /> : null}
         {state === 'ready' && onDownload ? <IconButton label={messages.downloadName(name)} icon={<IconDownload />} onClick={onDownload} /> : null}
         {state === 'uploading' && onCancel ? <IconButton label={messages.cancelName(name)} icon={<IconClose />} onClick={onCancel} /> : null}
         {state === 'failed' && onRetry ? <IconButton label={messages.retryName(name)} icon={<IconRetry />} onClick={onRetry} /> : null}

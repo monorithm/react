@@ -10,6 +10,8 @@ import { misfits } from './fits'
 import { axeFindings, textSize } from './media.live'
 
 const LONG = 'payout-statement-october-2026.pdf'
+/** Names of eight or nine letters: Latin, and two Arabic words. */
+const SHORT = ['filling1.pdf', 'illinois.pdf', '\u0627\u0644\u0645\u0628\u064a\u0639\u0627\u062a.pdf', '\u0627\u0644\u0645\u0633\u062a\u0646\u062f\u0627\u062a.pdf']
 let browser: Browser
 let page: Page
 
@@ -37,6 +39,7 @@ beforeAll(async () => {
       cell('up', 'data-density="pointer"', 560, uploading),
       cell('up-rtl', 'data-density="pointer" dir="rtl"', 560, uploading),
       cell('light', 'data-theme="light"', 560, ready),
+      ...SHORT.map((name, i) => cell(`short-${i}`, 'data-density="pointer"', 560, <DocumentRow name={name} />)),
       cell('small-long', 'data-density="touch"', 288, failed('payout-statement-october-2026.pdf')),
       cell('small-short', 'data-density="touch"', 288, failed('photo1234.pdf')),
       cell('small-rtl', 'data-density="touch" dir="rtl"', 288, failed('payout-statement-october-2026.pdf')),
@@ -75,6 +78,22 @@ describe('DocumentRow in Chrome', () => {
     expect((await parts('wide')).some((p) => p.cut)).toBe(false)
   })
 
+  it('document-row/name-cut: a short name has no gap, and its letters join', async () => {
+    const gaps = await page.locator('[id^=short-] [data-part="name"]').evaluateAll((names) =>
+      names.map((name) => {
+        // The same text in one element.
+        const whole = document.createElement('span')
+        whole.style.cssText = 'position:absolute;white-space:pre'
+        whole.textContent = name.getAttribute('title')
+        name.append(whole)
+        const gap = name.getBoundingClientRect().width - whole.getBoundingClientRect().width
+        whole.remove()
+        return Math.abs(gap) < 1.5
+      }),
+    )
+    expect(gaps).toEqual(SHORT.map(() => true))
+  })
+
   it('document-row/name-cut: at 320 px with the touch density, the dots and the extension of each name stay', async () => {
     // The smallest space: a failed upload has two actions of 44 px.
     for (const id of ['small-long', 'small-short', 'small-rtl']) {
@@ -100,7 +119,7 @@ describe('DocumentRow in Chrome', () => {
     expect((await box(page, '#wide [data-mono]')).height).toBe(68)
   })
 
-  it('document-row/target: the targets of View and Download have 12 px between them', async () => {
+  it('document-row/density: the targets of View and Download have 12 px between them', async () => {
     const [view, download] = [await box(page, '#touch button'), await box(page, '#touch button:last-of-type')]
     expect(download.x - view.x - view.width).toBe(12)
   })

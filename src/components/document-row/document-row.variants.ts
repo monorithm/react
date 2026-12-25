@@ -60,9 +60,14 @@ export const name = 'text-mono-body font-mono-strong text-mono-fg-strong'
  */
 export const nameLine = [
   'relative w-fit max-w-full min-w-0 overflow-hidden wrap-anywhere [display:var(--name-line,flex)] [white-space:var(--name-space,pre)]',
-  '@min-[9999px]:[--name-line:block] @min-[9999px]:[--name-space:pre-wrap] @min-[9999px]:[--name-part:inline]',
+  '@min-[9999px]:[--name-line:block] @min-[9999px]:[--name-space:pre-wrap] @min-[9999px]:[--name-part:inline] @min-[9999px]:[--name-copy:none]',
 ].join(' ')
-export const nameStart = 'min-w-[3ch] shrink-[9999] overflow-hidden text-ellipsis'
+/** The hidden copy of the text gives the minimum width: three digits, but not more than the text. Thus a short name has no gap. */
+export const nameStart = [
+  '[display:var(--name-part,grid)] shrink-[9999] grid-cols-[minmax(auto,max-content)]',
+  'before:invisible before:[display:var(--name-copy,block)] before:h-0 before:w-[3ch] before:max-w-max before:[grid-area:1/1] before:content-[attr(data-text)]',
+].join(' ')
+export const nameCut = 'min-w-0 overflow-hidden text-ellipsis [grid-area:1/1]'
 export const nameWhole = 'shrink-0'
 export const nameKept = '[display:var(--name-part,flex)] min-w-0 justify-end overflow-hidden'
 export const nameExtension = 'shrink-0'
