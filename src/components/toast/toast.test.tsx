@@ -2,10 +2,11 @@
 // (test/browser/toast.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { type ReactNode, StrictMode } from 'react'
+import { createRef, type ReactNode, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { ToastProvider, type ToastProviderProps } from './toast'
@@ -57,7 +58,7 @@ const buttons = (c: HTMLElement | undefined) => within(c as HTMLElement).queryAl
 
 const hidden: ToastOptions = { tone: 'success', title: 'Product hidden', text: 'Black shirt' }
 const notSaved: ToastOptions = { tone: 'danger', title: 'Changes not saved', text: 'The connection was lost' }
-const undo = (onPress = () => {}): ToastOptions => ({ ...hidden, action: { label: 'Undo', onPress } })
+const undo = (onClick = () => {}): ToastOptions => ({ ...hidden, action: { label: 'Undo', onClick } })
 const danger = (n: number): ToastOptions => ({ tone: 'danger', title: `Order ${n} not sent` })
 const timed = (n: number): ToastOptions => ({ tone: 'success', title: `Order ${n} sent` })
 
@@ -77,7 +78,7 @@ describe('Toast', () => {
       'toast/close-name', 'toast/no-focus-move', 'toast/keyboard', 'toast/focus', 'toast/focus-return', 'toast/target',
       'toast/hover', 'toast/press', 'toast/disabled', 'toast/direction', 'toast/motion', 'toast/motion-stack',
       'toast/reduced-motion', 'toast/moment', 'toast/moment-queue', 'toast/moment-loading', 'toast/no-open-close',
-      'toast/button-moment', 'toast/no-direct-feedback', 'toast/tv', 'toast/car', 'toast/watch', 'toast/xr',
+      'toast/button-moment', 'toast/no-direct-feedback', 'toast/tv', 'toast/car', 'toast/watch', 'toast/xr', 'toast/dismiss',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
   })
@@ -102,7 +103,7 @@ describe('Toast', () => {
     const { container } = setup()
     add({ tone: 'info', title: 'New order', text: 'Order 1042 from Ama' })
     add(undo())
-    add({ ...notSaved, action: { label: 'Retry', onPress: () => {} } })
+    add({ ...notSaved, action: { label: 'Retry', onClick: () => {} } })
     expect(containers()).toHaveLength(3)
     expect(await violations(container)).toEqual([])
   })
@@ -111,7 +112,7 @@ describe('Toast', () => {
     const { container } = setup()
     add({ tone: 'warning', title: 'Stock is low', text: 'Two black shirts are left' })
     add({ tone: 'loading', title: 'Uploading 3 photos' })
-    add({ tone: 'info', title: 'Draft saved', text: 'Add a photo to publish', action: { label: 'Publish', onPress: () => {}, disabled: true } })
+    add({ tone: 'info', title: 'Draft saved', text: 'Add a photo to publish', action: { label: 'Publish', onClick: () => {}, disabled: true } })
     expect(containers()).toHaveLength(3)
     expect(await violations(container)).toEqual([])
   })
@@ -163,8 +164,8 @@ describe('Toast', () => {
     expect(announcer().textContent).toBe('Product hidden. Black shirt. Undo is available.')
   })
 
-  it('toast/announce-action: describeAction gives the sentence in a different language', () => {
-    setup({ describeAction: (label) => `${label} est disponible` })
+  it('toast/announce-action: availableLabel gives the sentence in a different language', () => {
+    setup({ availableLabel: (label) => `${label} est disponible` })
     add(undo())
     expect(announcer().textContent).toBe('Product hidden. Black shirt. Undo est disponible.')
   })
@@ -345,7 +346,7 @@ describe('Toast', () => {
     vi.useFakeTimers()
     setup()
     add(hidden)
-    add({ tone: 'info', title: 'Draft saved', action: { label: 'Publish', onPress: () => {} } })
+    add({ tone: 'info', title: 'Draft saved', action: { label: 'Publish', onClick: () => {} } })
     wait(4999)
     expect(titles()).toEqual(['Product hidden', 'Draft saved'])
     wait(1)
@@ -435,11 +436,11 @@ describe('Toast', () => {
   })
 
   it('toast/action-press: a press on the action starts the action and closes the toast', async () => {
-    const onPress = vi.fn()
+    const onClick = vi.fn()
     setup()
-    add(undo(onPress))
+    add(undo(onClick))
     await userEvent.setup().click(screen.getByRole('button', { name: 'Undo' }))
-    expect(onPress).toHaveBeenCalledTimes(1)
+    expect(onClick).toHaveBeenCalledTimes(1)
     expect(titles()).toEqual([])
   })
 
@@ -474,7 +475,7 @@ describe('Toast', () => {
   })
 
   it('toast/close-name: the close button has a name that tells the action; the icon is not the name', () => {
-    setup({ closeLabel: 'Dismiss' })
+    setup({ dismissLabel: 'Dismiss' })
     add(notSaved)
     const closer = screen.getByRole('button', { name: 'Dismiss' })
     expect(closer.querySelector('svg')?.closest('[aria-hidden="true"]')).toBeTruthy()
@@ -490,11 +491,11 @@ describe('Toast', () => {
   })
 
   it('toast/keyboard: Tab moves the focus to the action and the close button; Enter and Space press them', async () => {
-    const onPress = vi.fn()
+    const onClick = vi.fn()
     setup()
     const trigger = screen.getByRole('button', { name: 'Hide product' })
     act(() => trigger.focus())
-    add(undo(onPress))
+    add(undo(onClick))
     add(notSaved)
     const user = userEvent.setup()
     await user.tab()
@@ -506,7 +507,7 @@ describe('Toast', () => {
     expect(titles()).toEqual(['Product hidden'])
     act(() => screen.getByRole('button', { name: 'Undo' }).focus())
     await user.keyboard('{Enter}')
-    expect(onPress).toHaveBeenCalledTimes(1)
+    expect(onClick).toHaveBeenCalledTimes(1)
     expect(titles()).toEqual([])
   })
 
@@ -545,11 +546,59 @@ describe('Toast', () => {
     expect(document.activeElement).toBe(screen.getByRole('main'))
   })
 
+  it('toast/focus-return: with no main element, the focus goes to the first control of the page, never to the body', async () => {
+    render(
+      <ToastProvider>
+        <button type="button" disabled>
+          Off
+        </button>
+        <button type="button">First</button>
+        <Capture />
+      </ToastProvider>,
+    )
+    add(notSaved)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }))
+  })
+
+  it('toast/dismiss: the close button and Escape tell the app one time; the timer, the action, and the app do not', async () => {
+    const onDismiss = vi.fn()
+    setup()
+    const user = userEvent.setup()
+    add({ ...notSaved, onDismiss })
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(titles()).toEqual([])
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    add({ ...notSaved, onDismiss })
+    act(() => screen.getByRole('button', { name: 'Close' }).focus())
+    await user.keyboard('{Escape}')
+    expect(titles()).toEqual([])
+    expect(onDismiss).toHaveBeenCalledTimes(2)
+    onDismiss.mockClear()
+    add({ ...undo(), onDismiss })
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    close(add({ ...notSaved, onDismiss }))
+    vi.useFakeTimers()
+    add({ ...hidden, onDismiss })
+    wait(6000)
+    expect(titles()).toEqual([])
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+
+  it('toast/role: the ref, the id, the classes, and the attributes go to the region', () => {
+    const ref = createRef<HTMLDivElement>()
+    const props = { ref, id: 'toasts', className: 'mine', 'aria-describedby': 'more', 'data-testid': 'region' }
+    setup(props)
+    expect(ref.current).toBe(region())
+    expect(screen.getByTestId('region')).toBe(region())
+    expect([region().id, region().getAttribute('aria-describedby'), region().classList.contains('mine')]).toEqual(['toasts', 'more', true])
+  })
+
   it('toast/focus-return: a toast from a button in a toast takes the cause of that toast', async () => {
     setup()
     const trigger = screen.getByRole('button', { name: 'Hide product' })
     act(() => trigger.focus())
-    add({ ...notSaved, action: { label: 'Retry', onPress: () => api.add({ tone: 'danger', title: 'Changes not saved again' }) } })
+    add({ ...notSaved, action: { label: 'Retry', onClick: () => api.add({ tone: 'danger', title: 'Changes not saved again' }) } })
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(titles()).toEqual(['Changes not saved again'])
@@ -564,14 +613,14 @@ describe('Toast', () => {
   })
 
   it('toast/disabled: a disabled action stays in the focus order, does not act, and the text tells why', async () => {
-    const onPress = vi.fn()
+    const onClick = vi.fn()
     setup()
-    add({ tone: 'info', title: 'Draft saved', text: 'Add a photo to publish', action: { label: 'Publish', onPress, disabled: true } })
+    add({ tone: 'info', title: 'Draft saved', text: 'Add a photo to publish', action: { label: 'Publish', onClick, disabled: true } })
     const action = screen.getByRole('button', { name: 'Publish' })
     expect(action.getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByRole('button', { description: 'Add a photo to publish' })).toBe(action)
     await userEvent.setup().click(action)
-    expect(onPress).not.toHaveBeenCalled()
+    expect(onClick).not.toHaveBeenCalled()
     expect(titles()).toEqual(['Draft saved'])
   })
 
@@ -654,14 +703,13 @@ describe('Toast', () => {
     ])
   })
 
-  it('toast/no-direct-feedback: a toast and its buttons call no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('toast/no-direct-feedback: a toast and its buttons start no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     setup()
     add(undo())
     add(notSaved)
     await userEvent.setup().click(screen.getByRole('button', { name: 'Undo' }))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('toast/tv, toast/car, toast/watch, toast/xr: rules for the platform of the class, not for the web (review)', () => {

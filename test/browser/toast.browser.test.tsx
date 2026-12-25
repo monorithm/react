@@ -18,7 +18,7 @@ import { box, openPage, style } from './harness'
 let browser: Browser
 let page: Page
 
-const press = { onPress: () => {} }
+const press = { onClick: () => {} }
 const info: ToastOptions = { tone: 'info', title: 'New order', text: 'Order 1042 from Ama' }
 const hidden: ToastOptions = { tone: 'success', title: 'Product hidden', text: 'Black shirt', action: { label: 'Undo', ...press } }
 const notSaved: ToastOptions = { tone: 'danger', title: 'Changes not saved', text: 'The connection was lost', action: { label: 'Retry', ...press } }

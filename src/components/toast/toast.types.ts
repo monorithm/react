@@ -1,5 +1,6 @@
 // The types of the Toast (contract: ir/contracts/toast.json): the tones, the options of one toast, and the functions of
 // useToast().
+import type { MouseEvent } from 'react'
 
 /** The tone of a toast: the variants of the contract. Each tone has its icon and its moment (toast/icon, toast/moment). */
 export type ToastTone = 'info' | 'success' | 'warning' | 'danger'
@@ -12,7 +13,7 @@ export interface ToastAction {
   /** The label: a verb, for example "Undo" or "Retry" (toast/action). */
   label: string
   /** Called at the press. Then the toast closes (toast/action-press). */
-  onPress: () => void
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void
   /** A disabled action has the disabled opacity. Tell the cause in the text of the toast (toast/disabled). */
   disabled?: boolean
 }
@@ -32,6 +33,11 @@ export interface ToastOptions {
   text?: string
   /** One action or no action. A toast with an action stays until the user does the action or closes it (toast/time). */
   action?: ToastAction
+  /**
+   * Called when the user closes the toast with its close button or with Escape (toast/dismiss). The end of the timer, the
+   * action, and close() do not call it.
+   */
+  onDismiss?: () => void
 }
 
 /** The functions of useToast(). */

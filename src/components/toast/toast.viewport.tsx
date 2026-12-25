@@ -2,40 +2,52 @@
 // timers while the pointer is on a toast and while the focus is in a toast (toast/pause). The announcer is a polite live
 // region that only assistive technology reads.
 import { Toast as Base, type ToastObject } from '@base-ui/react/toast'
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type Ref, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { ToastItem } from './toast.item'
 import type { ToastQueue } from './toast.queue'
 import type { ToastData } from './toast.types'
 import { toastRegion } from './toast.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { giveRef } from '@monorithm/react/lib/give-ref'
 
-interface ToastViewportProps {
+export interface ToastViewportProps {
   queue: ToastQueue
   label: string
-  closeLabel: string
-  describeAction: (label: string) => string
-  className?: string | undefined
+  dismissLabel: string
+  availableLabel: (action: string) => string
+  id?: string
+  className?: string
+  'aria-describedby'?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 /** The sentence ends with a mark. Thus the screen reader stops between the title, the text, and the action. */
-const sentence = (s: string): string => (/[.!?…。]$/.test(s) ? s : `${s}.`)
+const sentence = (s: string): string => (/[.!?\u2026\u3002]$/.test(s) ? s : `${s}.`)
 
 /**
  * toast/announce and toast/announce-action: the message of a toast is its title and its text. When the toast has an
  * action, the message also tells it, for example "Product hidden. Black shirt. Undo is available."
  */
-export function message(toast: ToastObject<ToastData>, describeAction: (label: string) => string): string {
+export function message(toast: ToastObject<ToastData>, availableLabel: (action: string) => string): string {
   const action = toast.data?.action
-  const parts = [toast.title, toast.description, action ? describeAction(action.label) : undefined]
+  const parts = [toast.title, toast.description, action ? availableLabel(action.label) : undefined]
   return parts
     .filter((p): p is string => typeof p === 'string' && p !== '')
     .map(sentence)
     .join(' ')
 }
 
-export function ToastViewport({ queue, label, closeLabel, describeAction, className }: ToastViewportProps) {
+export function ToastViewport({ queue, label, dismissLabel, availableLabel, className, ref: appRef, ...native }: ToastViewportProps) {
   const { toasts } = Base.useToastManager<ToastData>()
   const ref = useRef<HTMLDivElement>(null)
+  const setRegion = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return
+      ref.current = element
+      return giveRef(appRef, element)
+    },
+    [appRef],
+  )
   useKeyboardInset(ref)
   useNotObscured(ref)
   // The announcer is empty in the first render. Thus a toast of the first render also goes to the announcer as a new
@@ -48,7 +60,8 @@ export function ToastViewport({ queue, label, closeLabel, describeAction, classN
   return (
     <>
       <Base.Viewport
-        ref={ref}
+        {...native}
+        ref={setRegion}
         data-mono="toast"
         data-part="region"
         // toast/role: the area of the toasts is a region with a name. The announcer speaks the messages, thus the region
@@ -60,7 +73,7 @@ export function ToastViewport({ queue, label, closeLabel, describeAction, classN
         className={cx(toastRegion, className)}
       >
         {ordered.map((toast) => (
-          <ToastItem key={toast.id} toast={toast} queue={queue} closeLabel={closeLabel} />
+          <ToastItem key={toast.id} toast={toast} queue={queue} dismissLabel={dismissLabel} />
         ))}
       </Base.Viewport>
       {/*
@@ -72,7 +85,7 @@ export function ToastViewport({ queue, label, closeLabel, describeAction, classN
         {ready
           ? ordered
               .filter((t) => t.type !== 'danger' && t.transitionStatus !== 'ending')
-              .map((t) => <p key={t.id}>{message(t, describeAction)}</p>)
+              .map((t) => <p key={t.id}>{message(t, availableLabel)}</p>)
           : null}
       </div>
     </>
