@@ -1,16 +1,16 @@
-import { SegmentedControl, type Segments } from '@monorithm/react/components/segmented-control'
+import { SegmentedControl, type SegmentedControlSegments } from '@monorithm/react/components/segmented-control'
 import { IconGrid, IconListBullet, IconMap } from '@monorithm/react/icons'
 import { Section } from '../section'
 
 export const title = 'Segmented control'
 export const group = 'Inputs'
 
-const periods: Segments = [
+const periods: SegmentedControlSegments = [
   { value: '7d', label: '7d' },
   { value: '30d', label: '30d' },
   { value: 'year', label: 'Year' },
 ]
-const views: Segments = [
+const views: SegmentedControlSegments = [
   { value: 'grid', label: 'Grid', icon: <IconGrid />, iconOnly: true },
   { value: 'list', label: 'List', icon: <IconListBullet />, iconOnly: true },
   { value: 'map', label: 'Map', icon: <IconMap />, iconOnly: true, disabled: true, disabledReason: 'No item has a location' },

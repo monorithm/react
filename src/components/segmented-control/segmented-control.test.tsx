@@ -1,13 +1,16 @@
 // The tests of the Segmented control. Each name starts with the id of a clause of ir/contracts/segmented-control.json.
 // The browser test (test/browser/segmented-control.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
-import { SegmentedControl, type SegmentedControlProps, type Segments } from './segmented-control'
+import { SegmentedControl, type SegmentedControlProps } from './segmented-control'
+import type { SegmentedControlSegments } from './segmented-control.segment'
 
 const contract = loadContract('segmented-control')
 const level = (id: string) => contract.clauses.find((c: { id: string }) => c.id === id)?.level
@@ -19,7 +22,7 @@ const Square = () => (
   </svg>
 )
 
-const periods: Segments = [
+const periods: SegmentedControlSegments = [
   { value: '7d', label: '7d' },
   { value: '30d', label: '30d' },
   { value: '90d', label: '90d', disabled: true, disabledReason: 'Not possible in this view' },
@@ -42,6 +45,9 @@ const View = (props: Partial<SegmentedControlProps>) => (
 const radio = (name: string) => screen.getByRole('radio', { name })
 const checked = () => screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))
 
+/** One task later: the reset of the form is done. */
+const nextTask = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)))
+
 describe('SegmentedControl', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
@@ -52,7 +58,7 @@ describe('SegmentedControl', () => {
       'segmented-control/direction-keys', 'segmented-control/motion', 'segmented-control/motion-keyboard',
       'segmented-control/reduced-motion', 'segmented-control/content', 'segmented-control/moment',
       'segmented-control/no-direct-feedback', 'segmented-control/disabled', 'segmented-control/disabled-cause',
-      'segmented-control/tv', 'segmented-control/watch', 'segmented-control/xr',
+      'segmented-control/tv', 'segmented-control/watch', 'segmented-control/xr', 'segmented-control/form', 'segmented-control/reset', 'segmented-control/focus-stays',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
   })
@@ -93,10 +99,10 @@ describe('SegmentedControl', () => {
   it('segmented-control/count: the type takes two to five segments; one segment is selected, by default the first', () => {
     const s = { value: 'a', label: 'A' }
     // @ts-expect-error: one segment is not a segmented control.
-    const one: Segments = [s]
+    const one: SegmentedControlSegments = [s]
     // @ts-expect-error: six segments are too many.
-    const six: Segments = [s, s, s, s, s, s]
-    const five: Segments = [s, s, s, s, s]
+    const six: SegmentedControlSegments = [s, s, s, s, s, s]
+    const five: SegmentedControlSegments = [s, s, s, s, s]
     expect([one.length, five.length, six.length]).toEqual([1, 5, 6])
     render(<Period />)
     expect(checked()).toEqual(['true', 'false', 'false', 'false'])
@@ -115,7 +121,7 @@ describe('SegmentedControl', () => {
     expect(checked()).toEqual(['false', 'true'])
   })
 
-  it('segmented-control/count: the form sends the value of the one selected segment', async () => {
+  it('segmented-control/form: the form sends the value of the one selected segment', async () => {
     render(
       <form data-testid="form">
         <Period name="period" defaultValue="7d" />
@@ -301,12 +307,11 @@ describe('SegmentedControl', () => {
     expect(radio('7d').getAttribute('aria-checked')).toBe('true')
   })
 
-  it('segmented-control/no-direct-feedback: a change calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('segmented-control/no-direct-feedback: a change starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Period />)
     await userEvent.setup().click(radio('30d'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('segmented-control/disabled: the user cannot select a disabled segment, and its description tells why', async () => {
@@ -334,5 +339,88 @@ describe('SegmentedControl', () => {
     // of the control. In an XR headset, the system gives the hit region, the hover effect, and the pinch.
     expect(level('segmented-control/watch')).toBe('MUST')
     expect(level('segmented-control/xr')).toBe('MUST')
+  })
+
+  it('segmented-control/form: with the id of a form, the control outside that form sends its value there', async () => {
+    render(
+      <>
+        <form id="other" data-testid="form" />
+        <Period name="period" form="other" />
+      </>,
+    )
+    await userEvent.setup().click(radio('1y'))
+    expect(new FormData(screen.getByTestId('form') as HTMLFormElement).get('period')).toBe('1y')
+  })
+
+  it.each([
+    ['30d', '30d'],
+    [undefined, '7d'],
+  ])('segmented-control/reset: with the first value %s, a reset selects %s, and Tab goes to it', async (defaultValue, first) => {
+    const onMoment = vi.fn()
+    const onValueChange = vi.fn()
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <form data-testid="form">
+          <Period name="period" defaultValue={defaultValue} onValueChange={onValueChange} />
+        </form>
+      </MomentProvider>,
+    )
+    const user = userEvent.setup()
+    const form = screen.getByTestId('form') as HTMLFormElement
+    await user.click(radio('1y'))
+    await user.tab()
+    onMoment.mockClear()
+    onValueChange.mockClear()
+    form.reset()
+    await nextTask()
+    expect(radio(first).getAttribute('aria-checked')).toBe('true')
+    expect(new FormData(form).getAll('period')).toEqual([first])
+    expect(onValueChange.mock.calls).toEqual([[first]])
+    expect(onMoment).not.toHaveBeenCalled()
+    await user.tab()
+    expect(document.activeElement).toBe(radio(first))
+  })
+
+  it('segmented-control/focus-stays: when the segment with the focus goes away, the nearest available segment gets the focus', async () => {
+    const all: SegmentedControlSegments = [periods[0], periods[1], { value: '1y', label: '1y' }]
+    const { rerender } = render(<Period segments={all} defaultValue="1y" />)
+    await userEvent.setup().tab()
+    expect(document.activeElement).toBe(radio('1y'))
+    rerender(<Period segments={[periods[0], periods[1]]} defaultValue="1y" />)
+    await nextTask()
+    expect(document.activeElement).toBe(radio('30d'))
+  })
+
+  it('segmented-control/keyboard: Tab goes to the segment that the app selects; the ref follows it', async () => {
+    const ref = createRef<HTMLElement>()
+    const { rerender } = render(<Period value="7d" ref={ref} />)
+    expect(ref.current).toBe(radio('7d'))
+    rerender(<Period value="1y" ref={ref} />)
+    expect(ref.current).toBe(radio('1y'))
+    await userEvent.setup().tab()
+    expect(document.activeElement).toBe(radio('1y'))
+  })
+
+  it('segmented-control/keyboard: onFocus and onBlur tell the focus of the group, not the moves in it', async () => {
+    const onFocus = vi.fn()
+    const onBlur = vi.fn()
+    render(<Period onFocus={onFocus} onBlur={onBlur} />)
+    const user = userEvent.setup()
+    await user.tab()
+    await user.keyboard('{ArrowRight}')
+    expect([onFocus.mock.calls.length, onBlur.mock.calls.length]).toEqual([1, 0])
+    await user.tab()
+    expect(onBlur).toHaveBeenCalledTimes(1)
+  })
+
+  it('segmented-control/role: the group takes an id, a description, a data attribute, and a class', () => {
+    render(
+      <>
+        <Period id="period" className="extra" data-test="one" aria-describedby="more" />
+        <p id="more">The chart changes</p>
+      </>,
+    )
+    const group = screen.getByRole('radiogroup', { description: 'The chart changes' })
+    expect([group.id, group.dataset.test, group.classList.contains('extra')]).toEqual(['period', 'one', true])
   })
 })
