@@ -3,7 +3,7 @@
 // custom properties of that base: the fill, the border, and the label color. Thus two classes never set the same
 // property. Each size comes from the tokens of the density and from --mono-chip-* (components.css).
 import { buttonBase, buttonIcon } from '../button/button.variants'
-import { FOCUS } from '@monorithm/react/lib/row'
+import { FOCUS, OWN_HEIGHT } from '@monorithm/react/lib/row'
 
 /** The container: the target, the fill, and the border. It has the full radius. */
 export const chipBase = [
@@ -11,6 +11,7 @@ export const chipBase = [
   buttonBase,
   // chip/density: the height and the label size of the density. The component adds no other height or text size.
   // chip/long-label: the chip is not wider than its container, and a long label makes it higher.
+  OWN_HEIGHT,
   'inline-flex max-w-full min-h-(--mono-size-control-md) text-mono-small',
   // chip/shape: the full radius, a border of 1 px, and 12 px of padding at the start side and at the end side.
   'rounded-mono-full px-(--mono-chip-container-padding-inline) [--btn-border-width:var(--mono-chip-border)]',
@@ -38,8 +39,11 @@ export const chipStates = {
   on: 'font-mono-strong [--btn-fill:var(--mono-color-role-accent-soft)] [--btn-label:var(--mono-color-role-accent-text)]',
 } as const
 
-/** The label. chip/long-label: it goes to a second line. The base of the buttons keeps a label on one line. */
-export const chipLabel = 'min-w-0 whitespace-normal text-start wrap-anywhere'
+/**
+ * The label. chip/long-label: it goes to a second line. The base of the buttons keeps a label on one line. A long word breaks,
+ * but the smallest width of the chip is its longest word: next to a long text, a short label does not break into letters.
+ */
+export const chipLabel = 'min-w-0 whitespace-normal text-start wrap-break-word'
 
 /** The check and the chevron: the icon size of the density and the color of the label (chip/icon). */
 export const chipIcon = buttonIcon
@@ -58,6 +62,7 @@ export const chipSet = [
 
 /** chip/input-look: the selected fill and the small radius. A long label makes the chip higher. */
 export const chipInput = [
+  OWN_HEIGHT,
   'inline-flex max-w-full items-center gap-(--mono-chip-input-gap) min-h-(--mono-chip-input-height)',
   'ps-(--mono-chip-input-padding-start) pe-(--mono-chip-input-padding-end) rounded-mono-sm bg-mono-selected',
   'text-mono-small text-mono-fg-strong',
@@ -65,7 +70,7 @@ export const chipInput = [
   'data-[disabled]:opacity-(--mono-opacity-disabled)',
 ].join(' ')
 
-export const chipInputLabel = 'min-w-0 wrap-anywhere'
+export const chipInputLabel = 'min-w-0 wrap-break-word'
 
 /** The remove button: a square with the close icon (chip/input-remove). */
 export const chipRemove = [
@@ -77,8 +82,10 @@ export const chipRemove = [
   'data-[disabled]:cursor-not-allowed',
   'transition-[background-color,color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
-  // chip/input-target: the minimum target of the density, at the center of the button.
-  "after:absolute after:top-1/2 after:left-1/2 after:size-full after:-translate-1/2 after:content-['']",
+  // chip/input-target: the minimum target of the density. It ends at the edge of the chip and goes over the label, which has no
+  // action. Past the edge, it would make a page with no margin wider than the window.
+  "after:absolute after:top-1/2 after:h-full after:-translate-y-1/2 after:content-['']",
+  'after:-end-(--mono-chip-input-padding-end) after:w-[calc(100%+var(--mono-chip-input-padding-end))]',
   'after:min-h-(--mono-size-target-min) after:min-w-(--mono-size-target-min)',
   FOCUS,
 ].join(' ')
