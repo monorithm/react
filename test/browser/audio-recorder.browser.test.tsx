@@ -5,13 +5,14 @@
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { box, style } from './harness'
-import { axeFindings, type Live, live, type LiveOptions, longWord, ROOT } from './media.live'
+import { misfits } from './fits'
+import { axeFindings, type Live, live, type LiveOptions, longWord, ROOT, SHOW, textSize } from './media.live'
 
 const ENTRY = `
 import { createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
 import { AudioRecorder } from '${ROOT}/src/components/audio-recorder'
 import { takePlayback } from '${ROOT}/src/components/audio-player/audio-player.exclusive'
+${SHOW}
 window.log = []
 window.sent = []
 window.streams = []
@@ -24,16 +25,17 @@ navigator.mediaDevices.getUserMedia = async (options) => {
   streams.push(stream)
   return stream
 }
-const cell = (id, attrs, props, width = 344) =>
+const cell = (id, attrs, { field, high, ...props } = {}, width = 344) =>
   h('div', { id, key: id, style: { width, padding: 8 }, ...attrs }, h(AudioRecorder, {
     locale: 'en',
     onStart: () => log.push('start'),
     onCancel: () => log.push('cancel'),
     onError: (reason) => log.push(reason),
     onSend: (recording) => { log.push('send'); sent.push(recording) },
+    field: field ? h(high ? 'textarea' : 'input', { 'aria-label': 'Message', defaultValue: field, style: { display: 'block', width: '100%', height: high ?? 40, color: 'var(--mono-color-role-fg)', background: 'var(--mono-color-role-surface)' } }) : undefined,
     ...props,
   }))
-window.mount = (cells) => createRoot(document.getElementById('app')).render(cells.map((c) => cell(...c)))
+window.mount = (cells) => show(cells.map((c) => cell(...c)))
 /** The sound of the last file: its real length and its loudest value. */
 window.sound = async () => {
   const { blob, duration, type } = sent.at(-1)
@@ -165,6 +167,18 @@ describe('AudioRecorder in Chrome', () => {
     // The full width of the cell, less its padding.
     expect([next.height, next.width, next.x + next.width]).toEqual([68, 344 - 2 * 8, row.x + row.width])
     expect(await box(page, `#a ${MIC}`)).toEqual(mic)
+    // With a text size of 200 %, no text is cut, and the parts stay in the row.
+    await textSize(page, 200)
+    expect([await misfits(page, '#a'), await inside('a', '[data-part="slide"]'), await inside('a', '[role="timer"]'), await inside('a', MIC)]).toEqual([[], true, true, true])
+    await touch('touchEnd')
+    // A field that is higher than the microphone goes away, and the row keeps its height.
+    await open([['b', { 'data-density': 'touch' }, { field: 'Hello, my draft', high: 104.5 }]], PHONE)
+    const both = async () => ({ row: await box(page, `#b ${RECORDER}`), mic: await box(page, `#b ${MIC}`) })
+    const rest = await both()
+    expect(rest.row.height).toBe(120.5)
+    await touch('touchStart', ...(await center('b')))
+    await state('b', 'recording')
+    expect(await both()).toEqual(rest)
     await touch('touchEnd')
   })
 
@@ -173,6 +187,7 @@ describe('AudioRecorder in Chrome', () => {
       ['pointer', { 'data-density': 'pointer' }],
       ['touch', { 'data-density': 'touch' }],
       ['small', { 'data-density': 'touch' }, {}, 256],
+      ['field', { 'data-density': 'touch' }, { field: 'Hello, my draft', high: 100 }],
     ])
     for (const [id, height, target] of [['pointer', 44, 24], ['touch', 52, 44]] as const) {
       expect((await box(page, `#${id} ${RECORDER}`)).height).toBe(height)
@@ -189,6 +204,16 @@ describe('AudioRecorder in Chrome', () => {
       await page.locator(`#${id} button`, { hasText: 'Cancel' }).click()
       await state(id, 'idle')
     }
+    // Also with a field, which goes away during the recording.
+    const rest = await box(page, `#field ${RECORDER}`)
+    await page.click('#field button')
+    await state('field', 'recording')
+    expect([rest.height, await box(page, `#field ${RECORDER}`)]).toEqual([116, rest])
+    // After the recording, the field gives the height again.
+    await page.locator('#field button', { hasText: 'Cancel' }).click()
+    await state('field', 'idle')
+    await page.locator('#field textarea').evaluate((el) => (el.style.height = '60px'))
+    expect((await box(page, `#field ${RECORDER}`)).height).toBe(rest.height - 40)
     // The space for the time and the controls is too small: the controls go below the time, and each part stays complete.
     await page.click('#small button')
     await state('small', 'recording')
@@ -196,6 +221,9 @@ describe('AudioRecorder in Chrome', () => {
     expect(stop.y).toBeGreaterThanOrEqual(time.y + time.height)
     for (const sel of ['[role="timer"]', 'button >> nth=0', 'button >> nth=1']) expect(await inside('small', sel)).toBe(true)
     expect(await axeFindings(page)).toEqual([])
+    await textSize(page, 200)
+    for (const sel of ['[role="timer"]', 'button >> nth=0', 'button >> nth=1']) expect([sel, await inside('small', sel)]).toEqual([sel, true])
+    expect(await misfits(page, '#small')).toEqual([])
   })
 
   it('audio-recorder/keyboard: Enter starts the two controls in the hold form, a held key does not stop, and Escape cancels', async () => {
@@ -233,9 +261,41 @@ describe('AudioRecorder in Chrome', () => {
     expect(await style(page, `#a ${RECORDER}`, 'background-color')).toBe('rgba(242, 85, 90, 0.14)')
     expect([await inside('a', '[data-part="message"]'), await inside('a', MIC)]).toEqual([true, true])
     expect(await longWord(page, '#a [data-part="message"]')).toBe(0)
+    await textSize(page, 200)
+    expect([await misfits(page, '#a'), await inside('a', '[data-part="message"]'), await inside('a', MIC)]).toEqual([[], true, true])
+    await textSize(page, 100)
     await page.evaluate(() => Object.assign(window, { refuse: undefined }))
     await touch('touchStart', ...(await center('a')))
     await state('a', 'recording')
+    await touch('touchEnd')
+    // With a message field, the text is above the row, and the row does not change.
+    await open([['b', { 'data-density': 'touch' }, { field: 'Hello, my draft' }]], PHONE)
+    await page.evaluate(() => Object.assign(window, { refuse: 'NotAllowedError' }))
+    await page.locator('#b input').focus()
+    await page.keyboard.type('.')
+    /** The sizes of the field and of the microphone, and their distance to the bottom edge of the recorder. */
+    const row = async () => {
+      const [all, field, mic] = [await box(page, `#b ${RECORDER}`), await box(page, '#b input'), await box(page, `#b ${MIC}`)]
+      const bottom = all.y + all.height
+      return [field.width, field.height, bottom - field.y, mic.width, mic.x, bottom - mic.y, all.width]
+    }
+    const before = await row()
+    expect(before[0]).toBeGreaterThan(200)
+    await touch('touchStart', ...(await center('b')))
+    await state('b', 'error')
+    await touch('touchEnd')
+    expect(await row()).toEqual(before)
+    // The text moved the microphone away from the finger, and the field keeps the focus.
+    const focused = () => page.evaluate(() => document.activeElement?.tagName)
+    expect(await focused()).toBe('INPUT')
+    const [text, field] = [await box(page, '#b [data-part="message"]'), await box(page, '#b input')]
+    expect([text.y + text.height <= field.y, await inside('b', '[data-part="message"]')]).toEqual([true, true])
+    expect([await style(page, `#b ${RECORDER}`, 'background-color'), await style(page, '#b [data-part="message"]', 'background-color')]).toEqual(['rgba(0, 0, 0, 0)', 'rgba(242, 85, 90, 0.14)'])
+    // The focus goes from the field to the microphone. A finger shows no focus ring, also after the user typed a text.
+    await page.evaluate(() => Object.assign(window, { refuse: undefined }))
+    await touch('touchStart', ...(await center('b')))
+    await state('b', 'recording')
+    expect([await focused(), await page.locator(`#b ${MIC}`).evaluate((el) => el.matches(':focus-visible'))]).toEqual(['BUTTON', false])
     await touch('touchEnd')
   })
 
