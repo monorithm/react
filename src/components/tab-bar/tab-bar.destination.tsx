@@ -62,8 +62,9 @@ export type TabBarLinkState = {
 }
 
 /**
- * The link of the router. An element gets the props of the destination, for example `<NextLink href="" />`. A function
- * gets the props and the state, for example `(props, d) => <Link {...props} to={paths[d.value]} />`.
+ * The link of the router: a function that gets the props and the state of the destination, for example
+ * `(props, d) => <NextLink {...props} href={d.href ?? ''} />`. It can also be an element. The props of that element then
+ * replace the props of each destination, also the href.
  */
 export type TabBarRender = ReactElement | ((props: TabBarLinkProps, state: TabBarLinkState) => ReactElement)
 
@@ -76,7 +77,7 @@ export interface TabBarItemProps {
   locale: Intl.LocalesArgument
   render: TabBarRender | undefined
   onSelect: (value: string, event: MouseEvent<HTMLAnchorElement>) => void
-  onReselect: (value: string, event: MouseEvent<HTMLAnchorElement>) => void
+  onReselect: ((value: string, event: MouseEvent<HTMLAnchorElement>) => void) | undefined
 }
 
 /** A click that opens the link in a different window or tab. It does not change the current destination of this screen. */
@@ -121,8 +122,10 @@ export function TabBarItem({ destination: d, current, primary, countLabel, maxCo
           return
         }
         if (opensElsewhere(event)) return
-        // tab-bar/reselect: a press on the current destination does not change the destination.
+        // tab-bar/reselect: a press on the current destination does not change the destination. With no onReselect, the link
+        // opens the first level of the destination.
         if (current) {
+          if (!onReselect) return
           event.preventDefault()
           onReselect(d.value, event)
           return

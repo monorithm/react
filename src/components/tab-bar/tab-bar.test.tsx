@@ -1,6 +1,6 @@
 // The tests of the Tab bar. Each name starts with the id of a clause of ir/contracts/tab-bar.json. The browser test
 // (test/browser/tab-bar.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { render, screen, within } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { type AnchorHTMLAttributes, createRef, type MouseEvent, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -111,9 +111,9 @@ describe('Tab bar', () => {
     const user = userEvent.setup()
     await user.click(link)
     expect(navigate).toHaveBeenCalledWith('/orders')
-    // tab-bar/reselect: the press on the current destination does not open the router path again.
+    // tab-bar/reselect: with no onReselect, the press on the current destination opens its first level.
     await user.click(screen.getByRole('link', { name: 'Home' }))
-    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate.mock.calls).toEqual([['/orders'], ['/']])
     expect(await violations(container)).toEqual([])
   })
 
@@ -339,6 +339,15 @@ describe('Tab bar', () => {
     expect(onSelect).not.toHaveBeenCalled()
     expect(window.location.hash).toBe('')
     expect(clause('tab-bar/reselect')?.level).toBe('SHOULD')
+  })
+
+  it('tab-bar/reselect: with no onReselect, the press opens the link, for example to go back from a detail screen', async () => {
+    const onSelect = vi.fn()
+    const onMoment = vi.fn()
+    render(<MomentProvider onMoment={onMoment}><Bar onSelect={onSelect} /></MomentProvider>)
+    const click = createEvent.click(screen.getByRole('link', { name: 'Home' }))
+    fireEvent(screen.getByRole('link', { name: 'Home' }), click)
+    expect([click.defaultPrevented, onSelect.mock.calls.length, onMoment.mock.calls.length]).toEqual([false, 0, 0])
   })
 
   it('tab-bar/direction: the destinations keep the DOM sequence; the grid mirrors it in right-to-left (measured in Chrome)', () => {
