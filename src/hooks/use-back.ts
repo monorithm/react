@@ -7,12 +7,29 @@ interface Watcher {
   destroy: () => void
 }
 
+interface Overlay {
+  close: () => void
+  /** The overlay has its own entry in the history of the page (bottom-sheet.history.ts). */
+  hasEntry?: boolean
+}
+/**
+ * The open overlays, the last one on top. Back closes only the last one. The browser can give Back to a lower one: a CloseWatcher
+ * gets it before the history, and in a browser with no CloseWatcher only an overlay with an entry gets it.
+ */
+export const overlays: Overlay[] = []
+/** Adds an overlay on top of the others. The result removes it. */
+export function addOverlay(overlay: Overlay): () => void {
+  overlays.push(overlay)
+  return () => void overlays.splice(overlays.indexOf(overlay), 1)
+}
+
 /** Calls `close` for each Back while `open` is true. The CloseWatcher also gets Escape. */
 export function useBack(open: boolean, close: () => void): void {
   const latest = useRef(close)
   useLayoutEffect(() => {
     latest.current = close
   })
+  useEffect(() => (open ? addOverlay({ close: () => latest.current() }) : undefined), [open])
   useEffect(() => {
     const Closer = (globalThis as { CloseWatcher?: new () => Watcher }).CloseWatcher
     if (!open || !Closer) return
@@ -21,7 +38,7 @@ export function useBack(open: boolean, close: () => void): void {
     const watch = () => {
       watcher = new Closer()
       watcher.onclose = () => {
-        latest.current()
+        overlays.at(-1)?.close()
         // A watcher closes one time. The app can keep the overlay open, thus the next Back needs a new watcher.
         clearTimeout(next)
         next = setTimeout(watch)
