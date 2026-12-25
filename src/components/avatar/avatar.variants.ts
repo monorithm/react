@@ -1,6 +1,7 @@
 // The look of the Avatar, the Avatar group, and the Avatar button (contract: ir/contracts/avatar.json). Each size comes
 // from the tokens and from --mono-avatar-* (components.css). The components pick one class for each property in
 // TypeScript. Thus two classes never set the same property, and Tailwind sees each class as a literal.
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { buttonBase } from '../button/button.variants'
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg'
@@ -79,8 +80,11 @@ export const avatarLineHandle = 'text-mono-caption text-mono-fg-muted'
 export const avatarGroup = 'inline-flex items-center align-middle'
 /** avatar/group-overlap: each item after the first overlaps the item before it by 8 px, at its start side. */
 export const avatarGroupOverlap = '-ms-(--mono-avatar-group-overlap)'
-/** avatar/group-overlap: a ring of 2 px in the surface color, outside the shape, replaces the avatar ring. */
-export const avatarGroupRing = 'shadow-[0_0_0_var(--mono-avatar-group-ring)_var(--mono-color-role-surface)]'
+/**
+ * avatar/group-overlap: a ring of 2 px in the surface color, outside the shape, replaces the avatar ring. avatar/forced-colors:
+ * the browser removes the ring. An edge then shows each item.
+ */
+export const avatarGroupRing = `shadow-[0_0_0_var(--mono-avatar-group-ring)_var(--mono-color-role-surface)] ${EDGE}`
 
 /** The Avatar button. The base of the buttons gives the target, the press, the focus ring, and the disabled state. */
 export const avatarButton = [
