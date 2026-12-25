@@ -211,6 +211,21 @@ describe('The overlays in Chrome', () => {
     await page.close()
   })
 
+  it('select/layer and menu/layer: an open list stays above a side sheet that becomes a modal sheet in a narrow window', async () => {
+    for (const [name, role, item] of [['Sheet size', 'combobox', '[role="option"]'], ['Sheet actions', 'button', '[role="menuitem"]']] as const) {
+      const page = await client.open({ width: 1200, height: 800 })
+      await openSheet(page)
+      await page.getByRole(role, { name }).click()
+      await settled(page)
+      expect([name, await onTop(page, item)]).toEqual([name, true])
+      await page.setViewportSize({ width: 600, height: 800 })
+      await page.locator(`${SHEET}[data-layout="bottom"]`).waitFor()
+      await settled(page)
+      expect([name, 'narrow', await onTop(page, item)]).toEqual([name, 'narrow', true])
+      await page.close()
+    }
+  })
+
   it('bottom-sheet/layout-focus: a wider window changes the sheet to a side sheet; the focus of the handle goes to the title', async () => {
     const page = await client.open(PHONE)
     await openSheet(page)

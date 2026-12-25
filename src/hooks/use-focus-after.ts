@@ -64,12 +64,15 @@ interface Place {
 
 function placeOf(element: HTMLElement): Place {
   const page = element.ownerDocument
-  const area = element.closest('dialog, [role="dialog"], [role="alertdialog"]') ?? page
+  // The main content comes before the bars of the app: the nearest control after it can be a link of the tab bar.
+  const area = element.closest('dialog, [role="dialog"], [role="alertdialog"], main') ?? page
   const controls = [...area.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((control) => !element.contains(control) && !control.contains(element))
   const next = controls.filter((control) => element.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING)
   const previous = controls.slice(0, controls.length - next.length).reverse()
   const boxes: HTMLElement[] = []
   for (let box = element.parentElement; box && box !== page.body; box = box.parentElement) boxes.push(box)
+  // A child of the body has no box. The focus goes to the part of the page next to it.
+  if (!boxes.length) boxes.push(...([element.nextElementSibling, element.previousElementSibling].filter(Boolean) as HTMLElement[]))
   return { controls: [...next, ...previous], boxes }
 }
 
@@ -95,27 +98,47 @@ function focusNear({ controls, boxes }: Place, byKey: boolean): void {
 export function useFocusAfter(ref: RefObject<HTMLElement | null>, near?: (element: HTMLElement, byKey: boolean) => HTMLElement | null | undefined): void {
   useLayoutEffect(() => {
     const element = ref.current
+    // A control that got the focus from a key keeps :focus-visible, also when the user then presses it with a pointer.
+    let pressed = false
+    const end = new AbortController()
+    for (const type of ['pointerdown', 'keydown']) element?.addEventListener(type, () => (pressed = type === 'pointerdown'), { capture: true, signal: end.signal })
     return () => {
+      end.abort()
       const page = element?.ownerDocument
       const lost = page?.activeElement
       if (!page || !lost || !element.contains(lost)) return
-      const byKey = lost.matches(':focus-visible')
+      const byKey = !pressed && lost.matches(':focus-visible')
       const place = placeOf(element)
       stopRepeats(page)
       // Before the change of the document: a parent that keeps its own focus sees that the focus is not lost.
-      near?.(element, byKey)?.focus()
+      // After a press with a pointer, the page does not move. An area can start above the window.
+      near?.(element, byKey)?.focus({ preventScroll: !byKey })
       // After the change: the near element, and each control and box, can go away at the same time.
       queueMicrotask(() => {
         const { activeElement, body } = page
-        if (!element.isConnected && (!activeElement || activeElement === body)) focusNear(place, byKey)
+        if (element.isConnected || (activeElement && activeElement !== body)) return
+        // The app can show new content in the place of the element, for example a list. Its first control is the nearest one.
+        const box = place.boxes.find((one) => one.isConnected)
+        const added = [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((control) => !place.controls.includes(control))
+        focusNear({ ...place, controls: [...added, ...place.controls] }, byKey)
       })
     }
   }, [ref, near])
 }
 
+/** The control that names a closed area around the element: the header of a section, or the tab of a panel. */
+function ownerOf(element: HTMLElement): HTMLElement | null {
+  for (let area = element.closest('[aria-labelledby]'); area; area = area.parentElement?.closest('[aria-labelledby]') ?? null) {
+    const owner = element.ownerDocument.getElementById(area.getAttribute('aria-labelledby') ?? '')
+    if (owner && !area.contains(owner) && owner.matches(FOCUSABLE)) return owner
+  }
+  return null
+}
+
 /**
  * The property finalFocus of an overlay of Base UI. At the close, the focus goes to the trigger. When the page hid or removed the
- * trigger, it goes to a place near the trigger, as in useFocusAfter. A focus that the app or the user moved stays there.
+ * trigger, it goes to a place near the trigger, as in useFocusAfter. When a section with the trigger closed, it goes to the
+ * header of the section. A focus that the app or the user moved stays there.
  */
 export function useFocusReturn(open: boolean, trigger: RefObject<HTMLElement | null>): (closeType: string) => boolean {
   const last = useRef<{ trigger: HTMLElement; place: Place; byKey: boolean } | null>(null)
@@ -139,7 +162,11 @@ export function useFocusReturn(open: boolean, trigger: RefObject<HTMLElement | n
       if (page.activeElement && page.activeElement !== page.body && page.activeElement !== origin.trigger) return
       const isHidden = origin.trigger.closest('[hidden], [inert]') !== null || origin.trigger.checkVisibility?.({ visibilityProperty: true }) === false
       if (isConnected && !isHidden) origin.trigger.focus({ preventScroll: true, ...(byKey && { focusVisible: true }) })
-      if (isHidden || page.activeElement !== origin.trigger) focusNear(isConnected ? placeOf(origin.trigger) : origin.place, byKey)
+      // A focus handler of the trigger can move the focus on, for example to the text of an editor. It stays there.
+      if (!isHidden && page.activeElement && page.activeElement !== page.body) return
+      const owner = isHidden ? ownerOf(origin.trigger) : null
+      if (owner) owner.focus({ preventScroll: true, ...(byKey && { focusVisible: true }) })
+      else focusNear(isConnected ? placeOf(origin.trigger) : origin.place, byKey)
     })
     return false
   }, [])

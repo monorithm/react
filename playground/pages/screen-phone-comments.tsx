@@ -2,21 +2,20 @@
 // drag, the wheel, a key of the handle, or the focus of the comment input moves it to Full, and the list then scrolls. From
 // 768 px, the sheet is next to the feed, and the feed continues to operate. The screen has layout classes only: each look
 // comes from a component of the package.
-import { Activity, type FormEvent, useEffect, useRef, useState } from 'react'
+import { Activity, useEffect, useRef, useState } from 'react'
 import { AppShell } from '@monorithm/react/components/app-shell'
 import { Avatar } from '@monorithm/react/components/avatar'
 import { Badge } from '@monorithm/react/components/badge'
 import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
 import { Button } from '@monorithm/react/components/button'
+import { Composer } from '@monorithm/react/components/composer'
 import { EmptyState } from '@monorithm/react/components/empty-state'
 import { FeedAction, FeedVideo, VideoFeed } from '@monorithm/react/components/feed-video'
-import { IconButton } from '@monorithm/react/components/icon-button'
 import { IdentityLine } from '@monorithm/react/components/identity-line'
 import { List, ListRow } from '@monorithm/react/components/list-row'
 import { Heading, Text } from '@monorithm/react/components/text'
-import { TextField } from '@monorithm/react/components/text-field'
 import { ToastProvider, useToast } from '@monorithm/react/components/toast'
-import { IconBag, IconBox, IconComment, IconExplore, IconHome, IconMore, IconPlus, IconSave, IconSaveFilled, IconSend, IconShare, IconUser } from '@monorithm/react/icons'
+import { IconBag, IconBox, IconComment, IconExplore, IconHome, IconMore, IconPlus, IconSave, IconSaveFilled, IconShare, IconUser } from '@monorithm/react/icons'
 import { copyLink } from '../copy-link'
 import { picture } from '../media/samples'
 import { useClip } from '../media/video'
@@ -248,7 +247,7 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
   const [shown, setShown] = useState(PAGE)
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('')
-  const input = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLUListElement>(null)
   /** The place of the comment that gets the focus after the next render: the first one of a new page. */
   const next = useRef<number>(undefined)
@@ -274,12 +273,8 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
     setDraft(mention.current + text)
     input.current?.focus()
   }
-  const send = (event: FormEvent) => {
-    event.preventDefault()
-    const text = draft.trim()
-    if (!text) return
+  const send = (text: string) => {
     setAdded([comment(`new-${added.length + 1}`, ME, 'Now', 0, text), ...added])
-    setDraft('')
     setStatus(`Comment added. ${amount(count + 1, 'comment')}.`)
   }
   return (
@@ -295,10 +290,15 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
       }}
       trigger={<FeedAction label={`Comments, ${whole.format(count)}`} icon={<IconComment />} count={short.format(count)} />}
       footer={
-        <form className="flex items-end gap-2" onSubmit={send}>
-          <TextField ref={input} type="message" label="Add a comment" value={draft} onValueChange={setDraft} className="min-w-0 flex-1" />
-          <IconButton type="submit" variant="primary" label="Send the comment" icon={<IconSend />} disabled={!draft.trim()} disabledReason="Write a comment first" />
-        </form>
+        <Composer
+          ref={input}
+          label="Add a comment"
+          value={draft}
+          onValueChange={setDraft}
+          onSend={send}
+          // The status of the sheet tells more: also the number of comments.
+          messages={{ send: 'Send the comment', empty: 'Write a comment first', sent: '' }}
+        />
       }
     >
       <p role="status" className="sr-only">

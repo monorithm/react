@@ -68,8 +68,6 @@ document.body.dataset.ready = ''
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.setContent(html)
-    // MONO_TEST_FONT=Arial gives the text widths of the computers of GitHub, which have no font of macOS.
-    if (process.env.MONO_TEST_FONT) await page.addStyleTag({ content: `* { font-family: ${process.env.MONO_TEST_FONT} !important }` })
     if (only) await page.evaluate((ids) => void Object.assign(window, { only: ids }), only)
     await page.addScriptTag({ content: script })
     if (errors.length) throw new Error(errors.join('\n'))

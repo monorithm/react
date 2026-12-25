@@ -19,8 +19,13 @@ export function buildCss(input = 'test/browser/fixture.css'): string {
 export const cell = (id: string, attrs: string, inner: string): string =>
   `<div id="${id}" ${attrs} style="width:320px;padding:8px">${inner}</div>`
 
+/**
+ * The page of the tests. The variable MONO_TEST_FONT=Arial gives the text widths of the computers of GitHub: they have no
+ * font of macOS, and Arial has the widths of their font.
+ */
 export async function openPage(body: string, input?: string): Promise<{ browser: Browser; page: Page }> {
-  const css = buildCss(input)
+  const font = process.env.MONO_TEST_FONT
+  const css = buildCss(input) + (font ? `* { font-family: ${font} !important }` : '')
   const browser = await chromium.launch({ channel: 'chrome' })
   const page = await browser.newPage()
   await page.setContent(`<!doctype html><html data-theme="dark"><head><style>${css}</style></head><body>${body}</body></html>`)

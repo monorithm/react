@@ -1,4 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useRef } from 'react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { useHeldFocus } from './use-held-focus'
 
@@ -48,5 +51,21 @@ describe('useHeldFocus', () => {
     fireEvent.blur(screen.getByRole('textbox', { name: 'First' }))
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'First' }))
     expect(held()).toBe('true')
+  })
+
+  it('holds the focus that a control got in the HTML of the server, before the page runs', async () => {
+    const Early = ({ disabled = false }: { disabled?: boolean }) => {
+      const input = useRef<HTMLInputElement>(null)
+      const { held: now, follow } = useHeldFocus(disabled, input)
+      return <input ref={input} aria-label="Early" data-testid="area" data-held={now} onFocus={follow} onBlur={follow} />
+    }
+    const root = document.body.appendChild(document.createElement('div'))
+    root.innerHTML = renderToString(<Early />)
+    focus('Early')
+    const page = await act(async () => hydrateRoot(root, <Early />))
+    await act(async () => page.render(<Early disabled />))
+    expect(held()).toBe('true')
+    act(() => page.unmount())
+    root.remove()
   })
 })

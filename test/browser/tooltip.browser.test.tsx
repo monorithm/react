@@ -51,7 +51,7 @@ const TIP = '[role="tooltip"]'
 async function show(page: Page, id: string) {
   await page.hover(`#${id} button`)
   await page.waitForSelector(TIP)
-  await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, TIP)
+  await page.waitForFunction((s) => document.querySelector(s)?.matches(':not([data-starting-style])') && document.querySelector(s)?.getAnimations().length === 0, TIP)
 }
 
 // Each test has its own page. Thus the tests run at the same time.
@@ -105,7 +105,7 @@ describe.concurrent('Tooltip in Chrome', () => {
         await page.waitForTimeout(500)
         await page.hover('[data-mono="bottom-sheet"] [data-part="content"] button')
         await page.waitForSelector(TIP)
-        await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, TIP)
+        await page.waitForFunction((s) => document.querySelector(s)?.matches(':not([data-starting-style])') && document.querySelector(s)?.getAnimations().length === 0, TIP)
         const tip = await box(page, TIP)
         const top = await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-mono]')?.getAttribute('data-mono'), [tip.x + tip.width / 2, tip.y + tip.height / 2])
         // The focus is on the sheet. The tip does not come again while the pointer moves on its trigger.
@@ -172,8 +172,17 @@ describe.concurrent('Tooltip in Chrome', () => {
     const page = await client.open()
     await page.focus('#pointer button')
     await page.keyboard.press('Shift+Tab')
+    // The page measures the time: the clock of the test is late on a computer with much other work.
+    await page.evaluate(() => {
+      let start = 0
+      document.addEventListener('focusin', () => (start = performance.now()))
+      new MutationObserver(() => {
+        if (document.querySelector('[role="tooltip"]')) document.body.dataset.wait ??= String(performance.now() - start)
+      }).observe(document.body, { childList: true, subtree: true })
+    })
     await page.keyboard.press('Tab')
-    await page.waitForSelector(TIP, { timeout: 200 })
+    await page.waitForSelector(TIP)
+    expect(Number(await page.getAttribute('body', 'data-wait'))).toBeLessThan(250)
     expect(await style(page, '#pointer button', 'outline-width')).toBe('2px')
   })
 

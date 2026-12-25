@@ -17,6 +17,7 @@ import { Avatar } from './avatar'
 import { AvatarButton } from './avatar.button'
 import { AvatarGroup } from './avatar.group'
 import { initials } from './avatar.initials'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 
 const contract = loadContract('avatar')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[] }) | undefined
@@ -488,12 +489,11 @@ describe('Avatar', () => {
     expect(onMoment).toHaveBeenCalledTimes(3)
   })
 
-  it('avatar/no-direct-feedback: a press calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('avatar/no-direct-feedback: a press starts no vibration and no sound', async () => {
+    const feedback = watchFeedback()
     render(<AvatarButton name="Ama Mensah" />)
     await userEvent.setup().click(screen.getByRole('button'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('avatar/header: the place of the avatar button in the header is a rule for the screen (review)', () => {
