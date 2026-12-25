@@ -1,5 +1,6 @@
 // The look of the List row (contract: ir/contracts/list-row.json). The tokens and the geometry of the contract
 // (--mono-list-row-*, components.css) give each value.
+import { PAGE_SIDE } from '@monorithm/react/lib/page-side'
 
 /** plain: a row of a list. outline: one row that stands alone. */
 export type ListRowVariant = 'plain' | 'outline'
@@ -17,13 +18,17 @@ export const row = [
 
 export const rows: Record<ListRowVariant, string> = {
   plain: [
-    'min-h-(--mono-list-row-min-height) px-(--mono-list-row-padding-inline) py-(--mono-list-row-padding-block) [--row-fill:transparent]',
+    'px-(--mono-list-row-padding-inline) py-(--mono-list-row-padding-block) [--row-fill:transparent]',
+    '[--row-content:calc(var(--mono-list-row-min-height)-2*var(--mono-list-row-padding-block))]',
     // list-row/focus: the ring is on the inner side of the edge.
     'focus-visible:outline-offset-(--mono-list-row-focus-offset)',
   ].join(' '),
   outline: [
-    'min-h-(--mono-list-row-outline-min-height) px-(--mono-list-row-outline-padding-inline) py-(--mono-list-row-outline-padding-block)',
+    'px-(--mono-list-row-outline-padding-inline) py-(--mono-list-row-outline-padding-block)',
+    '[--row-content:calc(var(--mono-list-row-outline-min-height)-2*var(--mono-list-row-outline-padding-block))]',
     'rounded-mono-lg [--row-fill:var(--mono-color-role-surface)] shadow-[inset_0_0_0_var(--mono-list-row-outline-border)_var(--mono-color-role-line)]',
+    // With forced colors, the browser removes the shadow. A border then shows the shape.
+    'forced-colors:border-(length:--mono-list-row-outline-border)',
     'focus-visible:outline-offset-(--mono-focus-ring-offset)',
   ].join(' '),
 }
@@ -42,21 +47,27 @@ export const rowStates = {
 /** The start part. An icon has the size of the icons of a navigation. */
 export const start = 'flex shrink-0 items-center text-mono-fg-2 [&>svg]:size-(--mono-size-icon-nav)'
 
-/** list-row/long: the texts have one third of this space or more. If the end part leaves less, it goes below them. */
-export const content = 'flex min-w-0 flex-1 flex-wrap items-center gap-x-(--mono-list-row-gap) gap-y-(--mono-list-row-end-gap)'
-/** list-row/long: a long text goes to more lines. */
-export const texts = 'flex min-w-1/3 flex-1 flex-col items-start gap-(--mono-list-row-text-gap) wrap-anywhere'
-export const title = 'text-mono-body text-mono-fg'
-export const text = 'text-mono-caption text-[color:var(--row-muted,var(--mono-color-role-fg-muted))]'
+/**
+ * list-row/long: the texts have one third of this space or more, or the longest word when that is more. If the end part
+ * leaves less, it goes below them. list-row/layout: the minimum height of the row is here. On the row itself, a surface with
+ * too little space, for example a popover, could make the row lower than its texts.
+ */
+export const content = 'flex min-h-(--row-content) min-w-0 flex-1 flex-wrap items-center gap-x-(--mono-list-row-gap) gap-y-(--mono-list-row-end-gap)'
+/** list-row/long: a long text goes to more lines. Only a word that is longer than the full line is divided. */
+export const texts = 'flex min-w-1/3 grow basis-[min-content] flex-col items-start gap-(--mono-list-row-text-gap) wrap-break-word'
+export const title = `max-w-full text-mono-body text-mono-fg ${PAGE_SIDE}`
+export const text = `max-w-full text-mono-caption text-[color:var(--row-muted,var(--mono-color-role-fg-muted))] ${PAGE_SIDE}`
 /** list-row/code */
 export const textCode = 'font-mono-code'
 
 /** The end part: the badge is below the value (list-row/layout). */
-export const end = 'ms-auto flex max-w-full shrink-0 flex-col items-end gap-(--mono-list-row-end-gap)'
-export const value = 'text-mono-body font-mono-strong whitespace-nowrap text-mono-fg-strong tabular-nums'
+export const end = 'ms-auto flex max-w-full shrink-0 flex-col items-end gap-(--mono-list-row-end-gap) text-end'
+/** list-row/long: the end part does not shrink. Thus only a value that is longer than the full line goes to a second line. */
+export const value = `max-w-full text-mono-body font-mono-strong wrap-break-word text-mono-fg-strong tabular-nums ${PAGE_SIDE}`
 
-/** list-row/direction: the chevron mirrors. */
-export const chevron = 'size-(--mono-list-row-chevron-size) shrink-0 text-[color:var(--row-muted,var(--mono-color-role-fg-muted))] rtl:-scale-x-100'
+/** list-row/direction: the chevron mirrors. With forced colors, an icon with a color of its own does not get the color of the system. */
+export const chevron =
+  'size-(--mono-list-row-chevron-size) shrink-0 text-[color:var(--row-muted,var(--mono-color-role-fg-muted))] forced-colors:text-inherit rtl:-scale-x-100'
 
 /**
  * The list fills its container, also with a negative margin: a list of plain rows goes to the two edges of the screen.
