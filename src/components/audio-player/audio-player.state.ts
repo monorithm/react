@@ -66,6 +66,11 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
   const speed = SPEEDS[step] ?? 1
   /** True after a press on play, until the item stops. Try again then also starts the item. */
   const wanted = useRef(false)
+  /**
+   * True while the item plays. A browser also sends the event ended when the user moves an item that does not play to its
+   * end a second time: this is not an end of the item (audio-player/end).
+   */
+  const running = useRef(false)
   /** The time to go back to after a new load. */
   const resume = useRef(0)
 
@@ -80,8 +85,12 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
     setKnown(undefined)
   }
   useLayoutEffect(() => {
+    // A new address stops the item, and the browser sends no event pause.
+    if (running.current) onPause?.()
+    running.current = false
     wanted.current = false
     resume.current = 0
+    // Only a new address starts this effect. The function of that render is the correct one.
   }, [src])
 
   const learn = (el: HTMLAudioElement) => {
@@ -172,6 +181,7 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
     onPlay: (event) => {
       // audio-player/one-item
       takePlayback(event.currentTarget)
+      running.current = true
       setPlaying(true)
       onPlay?.()
     },
@@ -181,11 +191,15 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
       setPlaying(false)
       setWaiting(false)
       // At the end, the element sends pause and then ended.
-      if (!event.currentTarget.ended) onPause?.()
+      if (event.currentTarget.ended) return
+      running.current = false
+      onPause?.()
     },
     onTimeUpdate: (event) => setTime(event.currentTarget.currentTime),
     onEnded: (event) => {
+      if (!running.current) return
       // audio-player/end: the player goes back to the start.
+      running.current = false
       wanted.current = false
       event.currentTarget.currentTime = 0
       setPlaying(false)
@@ -193,6 +207,7 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
       onEnded?.()
     },
     onError: () => {
+      running.current = false
       setPlaying(false)
       setWaiting(false)
       setFailed(true)

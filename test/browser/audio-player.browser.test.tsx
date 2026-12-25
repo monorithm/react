@@ -4,7 +4,7 @@
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { box, style } from './harness'
-import { type Live, live, ROOT } from './media.live'
+import { axeFindings, type Live, live, longWord, ROOT } from './media.live'
 
 const ENTRY = `
 import { createElement as h } from 'react'
@@ -57,8 +57,12 @@ const giveSound = (seconds: number) => {
 type Cell = [id: string, attrs: Record<string, string>, props: Record<string, unknown>, width?: number]
 let env: Live
 let page: Page
-const mount = (cells: Cell[]) => page.evaluate((c) => (window as unknown as { mount: (c: unknown) => void }).mount(c), cells)
 const PLAYER = '[data-mono="audio-player"]'
+/** Renders the players, and waits for the last one: React renders after the call. */
+const mount = async (cells: Cell[]) => {
+  await page.evaluate((c) => (window as unknown as { mount: (c: unknown) => void }).mount(c), cells)
+  await page.waitForSelector(`#${cells.at(-1)?.[0]} ${PLAYER}`)
+}
 const state = (id: string, value: string) => page.waitForSelector(`#${id} ${PLAYER}[data-state="${value}"]`)
 const audio = (id: string) =>
   page.locator(`#${id} audio`).evaluate((el) => {
@@ -143,6 +147,12 @@ describe('AudioPlayer in Chrome', () => {
     expect((await audio('a')).time).toBeCloseTo(30, 0)
     await page.keyboard.press('ArrowRight')
     expect((await audio('a')).time).toBeCloseTo(35, 0)
+    // Chrome sends the event ended at the second move to the end of an item that does not play. The item stays at its end.
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press('End')
+      await page.waitForTimeout(250)
+    }
+    expect([(await audio('a')).time, await page.locator('#a input').inputValue(), await page.locator('#a [data-part="time"]').textContent()]).toEqual([40, '40', '0:40'])
   })
 
   it('audio-player/direction: in right-to-left, the control is at the right and the waveform starts at the left', async () => {
@@ -191,8 +201,10 @@ describe('AudioPlayer in Chrome', () => {
     let slow = true
     const sound = giveSound(10)
     page = await env.open({}, { '/a.wav': (route) => (slow ? void waiting.push(route) : sound(route)) })
-    await mount([['a', {}, { src: '/a.wav', duration: 10 }]])
+    await mount([['a', {}, { src: '/a.wav', duration: 10, peaks: undefined }]])
     await page.click('#a [data-part="play"]')
+    const line = () => style(page, '#a [data-part="line"]', 'background-color')
+    expect(await line()).toBe('rgb(72, 72, 72)')
     // The hover fill is a different color: move the mouse away.
     await page.mouse.move(5, 500)
     await state('a', 'loading')
@@ -201,10 +213,12 @@ describe('AudioPlayer in Chrome', () => {
     await page.waitForSelector('#a [data-part="spinner"]:not(.invisible)')
     expect(await style(page, '#a [data-part="play"] > svg', 'visibility')).toBe('hidden')
     await page.waitForFunction(() => getComputedStyle(document.querySelector('#a [data-part="play"]') as Element).backgroundColor === 'rgb(37, 37, 37)')
+    expect(await line()).toBe('rgb(37, 37, 37)')
     slow = false
     for (const route of waiting) await sound(route)
     await state('a', 'playing')
     await waitTime('a', 0.2)
+    expect(await line()).toBe('rgb(72, 72, 72)')
   })
 
   it('audio-player/failed: Try again loads the item, plays it, and keeps the focus', async () => {
@@ -215,6 +229,8 @@ describe('AudioPlayer in Chrome', () => {
     await state('a', 'failed')
     expect(await page.locator('#a [role="status"]').innerText()).toBe('Cannot play the audio. Try again.')
     expect(await style(page, `#a ${PLAYER}`, 'background-color')).toBe('rgba(242, 85, 90, 0.14)')
+    expect(await longWord(page, '#a [data-part="message"]')).toBe(0)
+    expect(await axeFindings(page)).toEqual([])
     bad = false
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')

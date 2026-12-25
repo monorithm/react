@@ -34,6 +34,8 @@ export function Waveform({ peaks, time, length, label, valueText, onSeek, onScru
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // The slider is not a field: Enter does not send the form around the player.
+    if (event.key === 'Enter') return event.preventDefault()
     const to = { ArrowLeft: time - SEEK_STEP, ArrowDown: time - SEEK_STEP, ArrowRight: time + SEEK_STEP, ArrowUp: time + SEEK_STEP, Home: 0, End: length }[event.key]
     if (to === undefined || event.altKey || event.ctrlKey || event.metaKey) return
     event.preventDefault()
@@ -77,7 +79,7 @@ export function Waveform({ peaks, time, length, label, valueText, onSeek, onScru
           ))}
         </span>
       ) : (
-        <span aria-hidden="true" data-part="line" className={waveLine}>
+        <span aria-hidden="true" data-part="line" data-start={fraction === 0 ? '' : undefined} className={waveLine}>
           <span data-part="line-played" style={{ '--audio-fraction': fraction } as CSSProperties} className={waveLinePlayed} />
         </span>
       )}

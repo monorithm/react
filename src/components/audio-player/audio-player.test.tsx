@@ -148,6 +148,12 @@ describe('AudioPlayer', () => {
     expect(audio.currentTime).toBe(42)
   })
 
+  it('audio-player/seek: Enter does not send the form around the player', () => {
+    render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} />)
+    // fireEvent gives false when the default action is stopped.
+    expect(fireEvent.keyDown(screen.getByRole('slider'), { key: 'Enter' })).toBe(false)
+  })
+
   it('audio-player/seek: assistive technology changes the value of the slider', () => {
     render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} />)
     fireEvent.change(screen.getByRole('slider'), { target: { value: '21' } })
@@ -214,6 +220,37 @@ describe('AudioPlayer', () => {
     expect(onPause).not.toHaveBeenCalled()
   })
 
+  it('audio-player/end: an item that does not play stays at its end, also when the browser sends the event ended', async () => {
+    const onEnded = vi.fn()
+    render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} onEnded={onEnded} />)
+    const audio = audioOf('Voice note')
+    vi.spyOn(audio, 'ended', 'get').mockImplementation(() => audio.currentTime === 42)
+    const goToEnd = async () => {
+      act(() => screen.getByRole('slider').focus())
+      await userEvent.keyboard('{End}{End}')
+      fireEvent.ended(audio)
+      return (screen.getByRole('slider') as HTMLInputElement).value
+    }
+    expect(await goToEnd()).toBe('42')
+    // The same after a pause.
+    await userEvent.keyboard('{Home}')
+    await userEvent.click(button('Play audio'))
+    await userEvent.click(button('Pause audio'))
+    expect(await goToEnd()).toBe('42')
+    expect(onEnded).not.toHaveBeenCalled()
+  })
+
+  it('a new address stops the item, and the app gets onPause one time', async () => {
+    const onPause = vi.fn()
+    const { rerender } = render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} onPause={onPause} />)
+    rerender(<AudioPlayer src="next.mp3" title="Voice note" duration={42} onPause={onPause} />)
+    expect(onPause).not.toHaveBeenCalled()
+    await userEvent.click(button('Play audio'))
+    rerender(<AudioPlayer src="last.mp3" title="Voice note" duration={42} onPause={onPause} />)
+    expect(onPause).toHaveBeenCalledTimes(1)
+    expect(button('Play audio')).toBeTruthy()
+  })
+
   it('audio-player/speed: 1, 1.5, 2, and then 1 again', async () => {
     render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} locale="en" />)
     const audio = audioOf('Voice note')
@@ -272,6 +309,13 @@ describe('AudioPlayer', () => {
     fireEvent.loadedMetadata(audio)
     expect(audio.currentTime).toBe(14)
     expect(document.activeElement).toBe(container.querySelector('[data-part="play"]'))
+  })
+
+  it('audio-player/failed: the focus on the waveform goes to the control, because the waveform goes away', () => {
+    render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} peaks={PEAKS} />)
+    screen.getByRole('slider').focus()
+    fireEvent.error(audioOf('Voice note'))
+    expect(document.activeElement).toBe(button('Try again'))
   })
 
   it('audio-player/failed: when the user did not press play, Try again does not start the item', async () => {

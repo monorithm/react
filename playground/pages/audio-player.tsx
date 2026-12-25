@@ -48,11 +48,13 @@ export default function AudioPlayerPage() {
             {...first}
             title={'\u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629'}
             locale="ar-EG"
-            playLabel={'\u062a\u0634\u063a\u064a\u0644'}
-            pauseLabel={'\u0625\u064a\u0642\u0627\u0641'}
-            seekLabel={'\u0627\u0644\u0648\u0642\u062a'}
-            seekValue={(time, length) => `${time} / ${length}`}
-            speedLabel={(speed) => `\u0627\u0644\u0633\u0631\u0639\u0629 ${speed}`}
+            messages={{
+              play: '\u062a\u0634\u063a\u064a\u0644',
+              pause: '\u0625\u064a\u0642\u0627\u0641',
+              seek: '\u0627\u0644\u0648\u0642\u062a',
+              seekValue: (time, length) => `${time} / ${length}`,
+              speed: (speed) => `\u0627\u0644\u0633\u0631\u0639\u0629 ${speed}`,
+            }}
           />
         </div>
       </Section>

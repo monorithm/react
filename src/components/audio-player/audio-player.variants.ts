@@ -11,6 +11,8 @@ export const container = [
   'bg-[color:var(--audio-fill,var(--mono-color-role-raised))]',
   'shadow-[inset_0_0_0_var(--mono-audio-player-container-ring)_var(--audio-ring,var(--mono-color-role-line-subtle))]',
   'data-[state=failed]:[--audio-fill:var(--mono-color-role-danger-soft)] data-[state=failed]:[--audio-ring:transparent]',
+  // audio-player/loading: the line of the waveform while the spinner shows.
+  'has-[[data-shown]]:[--audio-wait:var(--mono-color-role-selected)]',
 ].join(' ')
 
 /** audio-player/density: the target is the minimum target of the density or more, at the center of the control. */
@@ -80,8 +82,14 @@ export const waveBar = [
   'bg-[color:var(--bar-color,var(--mono-color-role-fg-faint))] data-[played]:[--bar-color:var(--mono-color-role-fg-strong)]',
 ].join(' ')
 
-/** The line of an item with no waveform data, and its played part. The line starts at the left in each language. */
-export const waveLine = 'block h-(--mono-audio-player-waveform-line-height) w-full overflow-hidden rounded-mono-full bg-mono-fg-faint'
+/**
+ * The line of an item with no waveform data, and its played part. The line starts at the left in each language.
+ * audio-player/loading: before the first play, the line is quiet while the spinner shows.
+ */
+export const waveLine = [
+  'block h-(--mono-audio-player-waveform-line-height) w-full overflow-hidden rounded-mono-full',
+  'bg-[color:var(--line-color,var(--mono-color-role-fg-faint))] data-[start]:[--line-color:var(--audio-wait,var(--mono-color-role-fg-faint))]',
+].join(' ')
 export const waveLinePlayed = 'block size-full origin-left scale-x-(--audio-fraction) bg-mono-fg-strong'
 
 /**
@@ -104,4 +112,4 @@ export const speedButton = [
 ].join(' ')
 
 /** The problem and the next step (audio-player/failed). */
-export const message = 'min-w-0 flex-1 text-mono-small text-mono-danger-text'
+export const message = 'min-w-0 flex-1 text-mono-small text-mono-danger-text wrap-anywhere'
