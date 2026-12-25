@@ -241,10 +241,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@monorithm/design@github:monorithm/design#tag=v0.8.0":
-  version: 0.8.0
-  resolution: "@monorithm/design@https://github.com/monorithm/design.git#commit=82db0db13f86fa92d0f54490d64dda384bc83222"
-  checksum: 10c0/1fb6af92664f7bc611cb0bba855bda17b8a00c3adac6020465ab6205aab53991dfcc88b5edcd8e9ce81c76339eb1d44131495ba487222e4745c5de32828aae23
+"@monorithm/design@github:monorithm/design#tag=v0.9.0":
+  version: 0.9.0
+  resolution: "@monorithm/design@https://github.com/monorithm/design.git#commit=6452bcacfbc795556e0c9e0fd974a2bdfaf82653"
+  checksum: 10c0/fe61cb5a66fff38d4885d49b7c74b251412c5400d2f12ee6d7c6944c6c642f2cd66dd640a3d973fa724b5278214773e98e200796e9e174198099e9c4a5ffd80e
   languageName: node
   linkType: hard
 
@@ -253,7 +253,7 @@ __metadata:
   resolution: "@monorithm/react@workspace:."
   dependencies:
     "@base-ui/react": "npm:1.9.0"
-    "@monorithm/design": "github:monorithm/design#tag=v0.8.0"
+    "@monorithm/design": "github:monorithm/design#tag=v0.9.0"
     "@tailwindcss/cli": "npm:4.3.5"
     "@tailwindcss/vite": "npm:4.3.5"
     "@testing-library/dom": "npm:10.4.2"
