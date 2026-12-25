@@ -77,6 +77,8 @@ export function AudioPlayer({
   const [{ playing, waiting, failed, time, length, speed }, { toggle, retry, seek, nextSpeed }, handlers] = useAudio(audio, { src, duration, onPlay, onPause, onEnded, onError })
   // During a drag on the waveform, the player shows the time below the pointer.
   const [scrub, setScrub] = useState<number | null>(null)
+  // The waveform goes away when the item fails, also during a drag.
+  if (failed && scrub !== null) setScrub(null)
   const shown = scrub ?? time
   const state = failed ? 'failed' : waiting ? 'loading' : playing ? 'playing' : 'paused'
   const text = (seconds: number) => formatTime(seconds, locale)

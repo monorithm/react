@@ -74,24 +74,36 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
   /** The time to go back to after a new load. */
   const resume = useRef(0)
 
-  // A new item starts at the beginning, in the state before the first play.
+  // A new item starts at the beginning, in the state before the first play. If there was no address, the user can wait for the
+  // item: the spinner then stays.
   const [item, setItem] = useState(src)
   if (item !== src) {
     setItem(src)
-    setPlaying(false)
-    setWaiting(false)
+    if (item) {
+      setPlaying(false)
+      setWaiting(false)
+    }
     setFailed(false)
     setTime(0)
     setKnown(undefined)
   }
+  const last = useRef(src)
   useLayoutEffect(() => {
-    // The user pressed play before the app gave the address: the browser starts the item now, with no new event play.
     const el = ref.current
+    const hadAddress = Boolean(last.current)
+    last.current = src
+    // With no address, the browser continues with the old item until the next load.
+    if (el && hadAddress && !src) el.load()
+    // The address can come in the same task as the press. The browser then stops the start.
+    if (el?.paused && !hadAddress && src && wanted.current) return start(el)
+    // The user pressed play before the app gave the address: the browser starts the item now, with no new event play.
     if (el && !el.paused) {
       setPlaying(true)
       setWaiting(el.readyState < HAVE_FUTURE_DATA)
       return
     }
+    setPlaying(false)
+    setWaiting(false)
     // A new address stops the item, and the browser sends no event pause.
     if (running.current) onPause?.()
     running.current = false
@@ -197,9 +209,11 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
     onPause: (event) => {
       setPlaying(false)
       setWaiting(false)
-      // At the end, the element sends pause and then ended.
-      if (event.currentTarget.ended) return
+      // At the end, the element sends pause and then ended. After a failure, it can also send pause: the item stopped before.
+      if (event.currentTarget.ended || !running.current) return
       running.current = false
+      // An address that comes later does not start it again.
+      wanted.current = false
       onPause?.()
     },
     onTimeUpdate: (event) => setTime(event.currentTarget.currentTime),

@@ -135,6 +135,8 @@ describe('AudioPlayer in Chrome', () => {
     const [last, small, time] = [await page.locator('#small [data-part="bar"]:visible').last().boundingBox(), await box(page, '#small [data-part="waveform"]'), await box(page, '#small [data-part="time"]')]
     expect([await visible('small'), (last?.x ?? 0) + (last?.width ?? 0) <= small.x + small.width, small.x + small.width <= time.x]).toEqual([9, true, true])
     expect(await misfits(page, '#small')).toEqual([])
+    // The button of the speed is higher too. At the normal size, it is 28 px high.
+    expect((await box(page, '#small [data-part="speed"]')).height).toBeGreaterThan(28)
   })
 
   it('audio-player/seek: a press and a drag on the waveform move to the time, and the arrow keys continue from there', async () => {
