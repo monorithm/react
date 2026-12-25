@@ -22,12 +22,17 @@ beforeAll(async () => {
       reduced: at(340, 300, 'data-density="pointer" data-motion="reduced"'),
       disabled: at(660, 300),
       error: at(980, 300),
+      saves: at(660, 500),
     },
     `
+import { useState } from 'react'
 import { MultiCombobox } from '@monorithm/react/components/multi-combobox'
 const options = ['North', 'East', 'South', 'West', 'A long name of a region of the country'].map((label) => ({ value: label, label }))
 const one = (props) => <><MultiCombobox label="Regions" options={options} defaultValue={['North', 'East']} {...props} /><button type="button" className="after">After</button></>
+// An app that disables the field while it saves.
+const Saves = () => { const [disabled, setDisabled] = useState(false); window.disable = setDisabled; return one({ disabled }) }
 const cells = {
+  saves: <Saves />,
   empty: one({ defaultValue: [] }), pointer: one({ defaultValue: ['North', 'A long name of a region of the country', 'East', 'West'] }), touch: one(), rtl: one(), light: one(), reduced: one(),
   disabled: one({ disabled: true }), error: one({ error: 'Select a region' }),
 }
@@ -67,6 +72,20 @@ describe.concurrent('MultiCombobox in Chrome', () => {
       expect((b?.x ?? 0) + (b?.width ?? 0)).toBeLessThanOrEqual(outer.x + outer.width)
     }
     expect(await style(page, part('pointer', 'chip'), 'background-color')).toBe('rgb(37, 37, 37)')
+  })
+
+  it('multi-combobox/chip: 4 px before the first chip, 8 px between two chips, and 4 px before the input, also in right-to-left', async () => {
+    const page = await client.open()
+    for (const id of ['touch', 'rtl']) {
+      const outer = await box(page, part(id, 'box'))
+      const [first, second] = await Promise.all((await page.locator(part(id, 'chip')).all()).map((chip) => chip.boundingBox()))
+      const input = await box(page, part(id, 'input'))
+      if (!first || !second) throw new Error('No chips')
+      const end = (b: { x: number; width: number }) => b.x + b.width
+      // The line of the box is 1 px.
+      const spaces = id === 'rtl' ? [end(outer) - 1 - end(first), first.x - end(second), second.x - end(input)] : [first.x - outer.x - 1, second.x - end(first), input.x - end(second)]
+      expect(spaces.map((space) => Math.round(space))).toEqual([4, 8, 4])
+    }
   })
 
   it('multi-combobox/remove: the target is 24 px for pointer and 44 px for touch, and it does not go over the next chip', async () => {
@@ -135,5 +154,17 @@ describe.concurrent('MultiCombobox in Chrome', () => {
     const page = await client.open()
     expect(await style(page, part('disabled', 'box'), 'opacity')).toBe('0.4')
     expect(await style(page, part('error', 'box'), 'border-top-color')).toBe('rgb(242, 85, 90)')
+  })
+
+  it('multi-combobox/disabled-focus: when the remove button with the focus goes away, the input gets the focus', async () => {
+    const page = await client.open()
+    const state = () => page.locator('#saves input').first().evaluate((input) => [document.activeElement === input, input.matches(':disabled')])
+    await page.locator(part('saves', 'remove')).last().focus()
+    await page.evaluate(() => (window as unknown as { disable: (disabled: boolean) => void }).disable(true))
+    await page.waitForSelector(`${part('saves', 'box')}[data-disabled]`)
+    await page.keyboard.press('Backspace')
+    expect([await state(), await page.locator(part('saves', 'chip')).count()]).toEqual([[true, false], 2])
+    await page.keyboard.press('Tab')
+    expect(await state()).toEqual([false, true])
   })
 })

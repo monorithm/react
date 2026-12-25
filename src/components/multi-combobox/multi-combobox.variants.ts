@@ -20,13 +20,12 @@ export const multiBox = [
 ].join(' ')
 
 /** The chips and the input, on one line or more. */
-export const multiChips = [
-  'flex min-w-0 flex-1 flex-wrap items-center gap-x-(--mono-multi-combobox-chip-gap)',
-  'has-data-[part=chip]:ps-(--mono-multi-combobox-chip-gap)',
-].join(' ')
+export const multiChips = 'flex min-w-0 flex-1 flex-wrap items-center gap-x-(--mono-multi-combobox-chip-gap)'
 
+// multi-combobox/chip: the gap and the margin of the next chip make 8 px between two chips. The first chip is 4 px from the
+// line of the box, and the input is 4 px from the last chip.
 const chip = [
-  'my-(--mc-space) inline-flex h-(--mono-multi-combobox-chip-height) max-w-full min-w-0 items-center rounded-mono-sm bg-mono-selected',
+  'my-(--mc-space) ms-(--mono-multi-combobox-chip-gap) inline-flex h-(--mono-multi-combobox-chip-height) max-w-full min-w-0 items-center rounded-mono-sm bg-mono-selected',
   'ps-(--mono-multi-combobox-chip-padding-start) text-mono-small text-mono-fg-strong whitespace-nowrap',
 ].join(' ')
 /** A chip: one selected value. The arrow keys can move the focus to it. */
