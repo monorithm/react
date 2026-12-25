@@ -7,6 +7,7 @@ import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
 import type { ButtonNativeProps } from '../button/button'
 import { buttonBase } from '../button/button.variants'
+import { useIconTip } from '../tooltip/tooltip.tip'
 
 /**
  * The focus ring on a picture: the color of the text on media, with the dark shade between the ring and the control. Thus
@@ -35,7 +36,7 @@ const looks = {
 }
 
 export interface MediaButtonProps extends ButtonNativeProps {
-  /** The accessible name: the action. */
+  /** The accessible name: the action. A tip shows it at hover and at keyboard focus (icon-button/tooltip). */
   label: string
   icon: ReactNode
   look?: keyof typeof looks
@@ -53,29 +54,33 @@ export interface MediaButtonProps extends ButtonNativeProps {
 
 export function MediaButton({ label, icon, look = 'round', disabled, quiet, onClick, className, ...native }: MediaButtonProps) {
   const emit = useMoment('icon-button')
+  const { native: attributes, tip } = useIconTip(label, native)
   return (
-    <Base
-      {...native}
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      focusableWhenDisabled
-      onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        if (!quiet) emit('press')
-        onClick?.(event)
-      }}
-      className={cx(
-        buttonBase,
-        'inline-flex h-[calc(var(--media-button-size)+var(--media-button-below,0px))] w-(--media-button-size) px-0 pt-0 pb-[var(--media-button-below,0px)] [--btn-border-width:0px] [--btn-label:var(--media-button-color,var(--mono-color-media-fg))] [--btn-press:var(--mono-scale-press-icon)]',
-        looks[look],
-        RING,
-        className,
-      )}
-    >
-      <span aria-hidden="true" data-part="icon" className="inline-flex size-(--media-button-icon) shrink-0 items-center justify-center [&>svg]:size-full">
-        {icon}
-      </span>
-    </Base>
+    <>
+      <Base
+        {...attributes}
+        type="button"
+        aria-label={label}
+        disabled={disabled}
+        focusableWhenDisabled
+        onClick={(event: MouseEvent<HTMLButtonElement>) => {
+          if (!quiet) emit('press')
+          onClick?.(event)
+        }}
+        className={cx(
+          buttonBase,
+          'inline-flex h-[calc(var(--media-button-size)+var(--media-button-below,0px))] w-(--media-button-size) px-0 pt-0 pb-[var(--media-button-below,0px)] [--btn-border-width:0px] [--btn-label:var(--media-button-color,var(--mono-color-media-fg))] [--btn-press:var(--mono-scale-press-icon)]',
+          looks[look],
+          RING,
+          className,
+        )}
+      >
+        <span aria-hidden="true" data-part="icon" className="inline-flex size-(--media-button-icon) shrink-0 items-center justify-center [&>svg]:size-full">
+          {icon}
+        </span>
+      </Base>
+      {tip}
+    </>
   )
 }
 
