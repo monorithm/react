@@ -84,8 +84,14 @@ export const selectError = [
 /** The error icon: 14 px, centered on the first line of the error text (select/error). */
 export const selectErrorIcon = 'flex h-lh shrink-0 items-center [&>svg]:size-(--mono-select-error-icon)'
 
-/** The positioner: above the page. */
-export const selectPositioner = 'z-(--mono-layer-popover) outline-none'
+/** The positioner. Its layer comes from overlayLayer: above the page, or above the sheet that holds the select (select/layer). */
+export const selectPositioner = 'outline-none'
+
+/**
+ * The area below the list when it opens from a dialog or a bottom sheet. It takes the press out of the list: the press
+ * closes the list, and it starts no action of the surface (select/pointer). On the page, the base library has such an area.
+ */
+export const selectBackdrop = 'fixed inset-0 data-[closed]:pointer-events-none'
 
 /** The list: the raised surface (select/list). It is as wide as the trigger or wider. */
 export const selectPopup = [
@@ -108,7 +114,7 @@ export const selectPopup = [
 
 /** The scroll area of the list: eight options and the padding, then the other options scroll (select/max-height). */
 export const selectList = [
-  'overflow-y-auto overscroll-contain p-(--mono-select-list-padding) outline-none scroll-py-(--mono-select-list-padding)',
+  'relative overflow-y-auto overscroll-contain p-(--mono-select-list-padding) outline-none scroll-py-(--mono-select-list-padding)',
   '[--sel-list-max:calc(var(--mono-select-list-max-height)+var(--mono-select-list-padding)*2)]',
   'max-h-[min(var(--sel-list-max),var(--available-height,var(--sel-list-max)))]',
 ].join(' ')
