@@ -12,7 +12,7 @@ import { describedBy } from '@monorithm/react/lib/cx'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Button } from '../button'
 import { type ComboboxSourceProps, optionLabel, optionValue, sameOption } from '../combobox/combobox'
-import { type ComboboxKeyEvent, composes, dataOf, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList, useSame } from '../combobox/combobox.control'
+import { type ComboboxKeyEvent, composes, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList, useSame } from '../combobox/combobox.control'
 import { ComboboxFrame, type ComboboxFieldProps } from '../combobox/combobox.field'
 import { ComboboxOptions } from '../combobox/combobox.options'
 import { axesOf, ComboboxPopup, ComboboxSearchBar, directionOf, NO_AXES, useComboboxContainer } from '../combobox/combobox.popup'
@@ -86,8 +86,6 @@ export function MultiCombobox(props: MultiComboboxProps) {
   const emit = useMoment('multi-combobox')
   const labelId = useId()
   const summaryId = useId()
-  const container = useComboboxContainer(props.container)
-  const screen = container === 'screen'
   const box = useRef<HTMLDivElement>(null)
   // The control is the input of the box, or the button that opens the full-screen search. The search has its own input.
   const control = useRef<HTMLElement>(null)
@@ -109,6 +107,8 @@ export function MultiCombobox(props: MultiComboboxProps) {
       props.onOpenChange?.(next)
     },
   })
+  const container = useComboboxContainer(props.container, open)
+  const screen = container === 'screen'
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
   useEarlyText(control, text, (input) => {
@@ -211,7 +211,7 @@ export function MultiCombobox(props: MultiComboboxProps) {
         disabled={focus.off}
         readOnly={focus.held}
         modal={screen}
-        autoHighlight
+        autoHighlight={firstResult(query)}
         loopFocus={false}
         open={open}
         onOpenChange={(next, details) => {
