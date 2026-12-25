@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Button } from '@monorithm/react/components/button/button'
 import { ProgressBar, Skeleton, SkeletonShape, Spinner } from '@monorithm/react/components/progress/progress'
+import { type Client, openClient } from './bundle'
 import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -376,4 +377,52 @@ describe('Progress and skeleton in Chrome', () => {
       expect(await style(page, s, 'opacity')).toBe('1')
     }
   })
+})
+
+/** The status text comes 5 s after the start of a load, in regions of different sizes, each one between two real texts. */
+describe('The status text of a skeleton in Chrome', () => {
+  let client: Client
+  const cells = Object.fromEntries(['line', 'avatar', 'block'].map((id) => [id, 'data-density="pointer" style="width:10rem"']))
+  beforeAll(async () => {
+    client = await openClient(
+      cells,
+      `
+import { Skeleton, SkeletonShape } from '@monorithm/react/components/progress'
+import { Text } from '@monorithm/react/components/text'
+const around = (skeleton) => <div style={{ paddingBlock: 40 }}><Text className="before">Revenue</Text>{skeleton}<Text className="after">12% more than last week</Text></div>
+const label = 'Loading the revenue of this week'
+const cells = {
+  line: around(<Skeleton label={label} loading shapes={<SkeletonShape className="w-1/2" />} />),
+  avatar: around(<Skeleton className="w-10" label="Loading the photo" loading shapes={<SkeletonShape kind="media" radius="full" className="size-10" />} />),
+  block: around(<Skeleton label={label} loading shapes={<SkeletonShape kind="media" radius="md" className="h-40" />} />),
+}
+`,
+    )
+  }, 60_000)
+  afterAll(() => client?.browser.close())
+
+  for (const size of ['100%', '200%']) {
+    it(`progress/status-room: the text does not go over the content next to the region, with a text size of ${size}`, async () => {
+      const page = await client.open()
+      await page.evaluate((value) => (document.documentElement.style.fontSize = value), size)
+      await expect.poll(() => page.locator('[data-part="status"]').count(), { timeout: 8000 }).toBe(3)
+      for (const id of ['line', 'avatar', 'block']) {
+        const over = await page.locator(`#${id}`).evaluate((cell) => {
+          const text = cell.querySelector('[data-part="status"] > span')!.getBoundingClientRect()
+          const rect = (selector: string) => cell.querySelector(selector)!.getBoundingClientRect()
+          return { height: text.height, before: rect('.before').bottom - text.top, after: text.bottom - rect('.after').top }
+        })
+        // A low region has one line with an ellipsis: its fill is not more than 3 px over the line next to it.
+        if (over.height) expect([id, Math.max(over.before, over.after) <= 3]).toEqual([id, true])
+        // An avatar has no space for a text.
+        expect([id, over.height > 0]).toEqual([id, id !== 'avatar'])
+      }
+      // The layer takes no press.
+      const target = await page.locator('#line [data-part="region"]').evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('[data-part="status"]')
+      })
+      expect(target).toBeFalsy()
+    })
+  }
 })

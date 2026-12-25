@@ -15,6 +15,7 @@ import { ProgressBar } from './progress'
 import { KEYFRAMES, SHIMMER_COUNT, SPINNER_DELAY } from './progress.motion'
 import { Skeleton, SkeletonShape } from './progress.skeleton'
 import { Spinner } from './progress.spinner'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 
 const contract = loadContract('progress')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[] }) | undefined
@@ -44,7 +45,7 @@ describe('Progress and skeleton', () => {
       'progress/size', 'progress/bar', 'progress/forced-colors', 'progress/label', 'progress/value-sign', 'progress/density', 'progress/done',
       'progress/direction', 'progress/media-timeline', 'progress/spinner-direction', 'progress/shimmer-direction',
       'progress/bar-motion', 'progress/indeterminate-motion', 'progress/spinner-use', 'progress/spinner-delay',
-      'progress/spinner', 'progress/skeleton-use', 'progress/skeleton-shape', 'progress/shimmer', 'progress/shimmer-stop',
+      'progress/spinner', 'progress/skeleton-use', 'progress/skeleton-shape', 'progress/shimmer', 'progress/shimmer-stop', 'progress/status-room',
       'progress/animate', 'progress/motion', 'progress/moment', 'progress/no-direct-feedback', 'progress/no-disabled',
       'progress/failure', 'progress/always-on', 'progress/tv', 'progress/car', 'progress/xr', 'progress/use', 'progress/steps',
     ])
@@ -474,6 +475,18 @@ describe('Progress and skeleton', () => {
     expect(text?.className).toContain('bg-mono-surface')
   })
 
+  it('progress/status-room: the status text examines the size of its region, and takes no press (measured in Chrome)', () => {
+    vi.useFakeTimers()
+    const { container } = render(<Skeleton label="Loading products" loading shapes={<SkeletonShape />} />)
+    act(() => void vi.advanceTimersByTime(5000))
+    const layer = container.querySelector('[data-part="status"]')
+    expect(layer?.className).toContain('[container-type:size]')
+    expect(layer?.className).toContain('pointer-events-none')
+    expect(layer?.firstElementChild?.className).toContain('[@container(max-height:4rem)]:truncate')
+    // The announcer tells the text also when it does not show.
+    expect(announcer().textContent).toBe('Loading products')
+  })
+
   it('progress/shimmer-stop: the default status text is the label; a new load starts the limit again', () => {
     vi.useFakeTimers()
     const { container, rerender } = render(<Skeleton label="Loading products" loading shapes={<Card />} />)
@@ -531,16 +544,15 @@ describe('Progress and skeleton', () => {
     expect(onMoment).not.toHaveBeenCalled()
   })
 
-  it('progress/no-direct-feedback: no part calls the vibration API', () => {
+  it('progress/no-direct-feedback: no part starts a vibration or a sound', () => {
     vi.useFakeTimers()
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const feedback = watchFeedback()
     const { rerender } = render(<ProgressBar label="Uploading 3 photos" value={10} />)
     rerender(<ProgressBar label="Uploading 3 photos" value={100} />)
     render(<Spinner label="Saving" />)
     render(<Skeleton label="Loading products" loading shapes={<Card />} />)
     act(() => vi.advanceTimersByTime(6000))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('progress/no-disabled: no part has a disabled state or the disabled opacity', () => {

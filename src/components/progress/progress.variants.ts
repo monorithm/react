@@ -64,10 +64,18 @@ export const spinnerIcon = [
 /** The region that loads. The status text is on the shapes (progress/shimmer-stop). */
 export const skeletonRegion = 'relative'
 
-/** The status text after the shimmer limit: on the shapes, thus the region keeps its size (progress/size). */
-export const skeletonStatus = 'absolute inset-0 flex items-center justify-center text-center text-mono-small text-mono-fg-muted'
-/** The surface fill below the text: on a shape, the muted text has a contrast of less than 4.5 in the light theme. */
-export const skeletonStatusText = 'max-w-full rounded-mono-sm bg-mono-surface px-(--mono-space-2) py-(--mono-space-1) wrap-anywhere'
+/**
+ * The status text after the shimmer limit: on the shapes, thus the region keeps its size (progress/size). The text examines the
+ * size of this layer. The layer takes no press.
+ */
+export const skeletonStatus = 'pointer-events-none absolute inset-0 flex items-center justify-center text-center text-mono-small text-mono-fg-muted [container-type:size]'
+/**
+ * The surface fill below the text: on a shape, the muted text has a contrast of less than 4.5 in the light theme.
+ * progress/status-room: in a low region, the text has one line; in a narrow region, it does not show. Thus it does not go over
+ * the content next to the region.
+ */
+export const skeletonStatusText =
+  'max-w-full rounded-mono-sm bg-mono-surface px-(--mono-space-2) py-(--mono-space-1) wrap-anywhere [@container(max-height:4rem)]:truncate [@container(max-width:6rem)]:hidden'
 
 /** The radii of a shape: the small radius for a line of text, the radius of the real image or avatar for media. */
 export const shapeRadii = {
