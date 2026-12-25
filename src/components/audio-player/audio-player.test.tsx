@@ -1,6 +1,6 @@
 // The tests of the Audio player. Each name starts with the id of a clause of ir/contracts/audio-player.json. jsdom has
 // no media: the tests give a simple element that plays, pauses, and sends the events. The browser test plays real sound.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
@@ -41,8 +41,9 @@ beforeEach(() => {
     if (name === 'src' && this.hasAttribute('src')) playing.delete(this)
     setAttribute.call(this, name, value)
   })
-  // A new load puts the element back to the start.
+  // A new load stops the element and puts it back to the start.
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function (this: HTMLMediaElement) {
+    playing.delete(this)
     this.currentTime = 0
   })
 })
@@ -162,6 +163,17 @@ describe('AudioPlayer', () => {
     expect([played(container), first, reads]).toEqual([BARS / 2, BARS / 2, BARS / 2])
   })
 
+  it('audio-player/waveform: the peaks can come later', () => {
+    const item = (peaks?: number[]) => <AudioPlayer src="note.mp3" title="Voice note" duration={40} peaks={peaks} />
+    const { container, rerender } = render(item())
+    const bars = () => [...container.querySelectorAll<HTMLElement>('[data-part="bar"]')].map((bar) => bar.style.height)
+    expect(bars()).toEqual([])
+    rerender(item([0.5, 1]))
+    expect([bars().length, bars()[0], bars().at(-1)]).toEqual([BARS, '50%', '100%'])
+    rerender(item([1, 0.5]))
+    expect([bars()[0], bars().at(-1)]).toEqual(['100%', '50%'])
+  })
+
   it('audio-player/seek: the waveform is a slider with the time as text, and the keys move it', async () => {
     render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} />)
     const audio = audioOf('Voice note')
@@ -183,6 +195,15 @@ describe('AudioPlayer', () => {
     render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} />)
     // fireEvent gives false when the default action is stopped.
     expect(fireEvent.keyDown(screen.getByRole('slider'), { key: 'Enter' })).toBe(false)
+  })
+
+  it('audio-player/seek: a form around the player does not get the time', () => {
+    render(
+      <form aria-label="Post">
+        <AudioPlayer src="note.mp3" title="Voice note" duration={42} />
+      </form>,
+    )
+    expect([...new FormData(screen.getByRole('form') as HTMLFormElement)]).toEqual([])
   })
 
   it('audio-player/seek: assistive technology changes the value of the slider', () => {
@@ -286,14 +307,65 @@ describe('AudioPlayer', () => {
     const onPause = vi.fn()
     // An app that has no types can give the address later.
     const item = (src?: string) => <AudioPlayer src={src as string} title="Voice note" duration={42} onPause={onPause} />
-    const { rerender } = render(item())
+    const { container, rerender } = render(item())
     await userEvent.click(button('Play audio'))
-    // The browser starts the item with no new event play.
+    // The browser starts the item with no new event play. The sound comes later. A new spinner would start its delay again.
+    const spinner = container.querySelector('[data-part="spinner"]')
     rerender(item('note.mp3'))
+    expect([spinner !== null, container.querySelector('[data-part="spinner"]') === spinner]).toEqual([true, true])
+    expect(screen.getByRole('group').dataset.state).toBe('loading')
     fireEvent.playing(audioOf('Voice note'))
     expect(onPause).not.toHaveBeenCalled()
     await userEvent.click(button('Pause audio'))
     expect([onPause.mock.calls.length, button('Play audio') !== null]).toEqual([1, true])
+  })
+
+  it('audio-player/one-at-a-time: a late address does not start an item that a different item stopped', async () => {
+    const two = (src?: string) => (
+      <>
+        <AudioPlayer src={src as string} title="One" duration={42} />
+        <AudioPlayer src="two.mp3" title="Two" duration={42} />
+      </>
+    )
+    const { rerender } = render(two())
+    for (const name of ['One', 'Two']) await userEvent.click(within(screen.getByRole('group', { name: new RegExp(name) })).getByRole('button', { name: 'Play audio' }))
+    rerender(two('one.mp3'))
+    expect([audioOf('One').paused, audioOf('Two').paused]).toEqual([true, false])
+  })
+
+  it('audio-player/failed: a new item starts at 0, also when Try again of the last item did not end', async () => {
+    const item = (src: string) => <AudioPlayer src={src} title="Voice note" duration={42} />
+    const { rerender } = render(item('one.mp3'))
+    moveTo(audioOf('Voice note'), 12)
+    fireEvent.error(audioOf('Voice note'))
+    await userEvent.click(button('Try again'))
+    rerender(item('two.mp3'))
+    fireEvent.loadedMetadata(audioOf('Voice note'))
+    expect(audioOf('Voice note').currentTime).toBe(0)
+  })
+
+  it('audio-player/loading: a press is not lost when the address comes in the same task', async () => {
+    const calls: string[] = []
+    const item = (src?: string) => <AudioPlayer src={src as string} title="Voice note" duration={42} onPlay={() => calls.push('play')} onPause={() => calls.push('pause')} />
+    const { rerender } = render(item())
+    // The browser stops the start, and no event comes.
+    play.mockImplementationOnce(() => Promise.reject(new DOMException('', 'AbortError')))
+    await userEvent.click(button('Play audio'))
+    expect(calls).toEqual([])
+    rerender(item('note.mp3'))
+    expect([calls, audioOf('Voice note').paused, button('Pause audio') !== null]).toEqual([['play'], false, true])
+  })
+
+  it('audio-player/loading: when the address goes away, the item stops, and the app gets onPause one time', async () => {
+    const onPause = vi.fn()
+    const item = (src?: string) => <AudioPlayer src={src as string} title="Voice note" duration={42} onPause={onPause} />
+    const { container, rerender } = render(item('note.mp3'))
+    await userEvent.click(button('Play audio'))
+    moveTo(audioOf('Voice note'), 9)
+    rerender(item())
+    expect([audioOf('Voice note').paused, button('Play audio') !== null, timeOf(container), onPause.mock.calls.length]).toEqual([true, true, '0:42', 1])
+    rerender(item('next.mp3'))
+    expect([play.mock.calls.length, onPause.mock.calls.length]).toEqual([1, 1])
   })
 
   it('audio-player/speed: 1, 1.5, 2, and then 1 again', async () => {
@@ -342,10 +414,14 @@ describe('AudioPlayer', () => {
     const onError = vi.fn()
     const { container } = render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} onError={onError} />)
     const audio = audioOf('Voice note')
+    /** The icon of the control is the icon of its action. */
+    const icon = () => container.querySelector('[data-part="play"] [data-current] [data-icon]')?.getAttribute('data-icon')
+    expect(icon()).toBe('play-filled')
     await userEvent.click(button('Play audio'))
+    expect(icon()).toBe('pause')
     moveTo(audio, 14)
     fireEvent.error(audio)
-    expect(onError).toHaveBeenCalledTimes(1)
+    expect([onError.mock.calls.length, icon()]).toEqual([1, 'retry'])
     expect(screen.getByRole('status').textContent).toBe('Cannot play the audio. Try again.')
     expect(screen.queryByRole('slider')).toBeNull()
     await userEvent.click(button('Try again'))
@@ -364,10 +440,50 @@ describe('AudioPlayer', () => {
   })
 
   it('audio-player/failed: when the user did not press play, Try again does not start the item', async () => {
-    render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} />)
-    fireEvent.error(audioOf('Voice note'))
+    const item = (src: string) => <AudioPlayer src={src} title="Voice note" duration={42} />
+    const { rerender } = render(item('note.mp3'))
+    const audio = audioOf('Voice note')
+    fireEvent.error(audio)
     await userEvent.click(button('Try again'))
     expect(play).not.toHaveBeenCalled()
+    // The press on play was for the item before this one.
+    await userEvent.click(button('Play audio'))
+    moveTo(audio, 14)
+    fireEvent.error(audio)
+    rerender(item('next.mp3'))
+    fireEvent.error(audio)
+    await userEvent.click(button('Try again'))
+    fireEvent.loadedMetadata(audio)
+    expect([play.mock.calls.length, audio.currentTime]).toEqual([1, 0])
+  })
+
+  it('audio-player/failed: the app gets no onPause for an item that failed', async () => {
+    const calls: string[] = []
+    render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} onPlay={() => calls.push('play')} onPause={() => calls.push('pause')} onError={() => calls.push('error')} />)
+    const audio = audioOf('Voice note')
+    await userEvent.click(button('Play audio'))
+    fireEvent.error(audio)
+    // Some browsers send this event after the event error, or when a different item starts.
+    playing.delete(audio)
+    fireEvent.pause(audio)
+    expect(calls).toEqual(['play', 'error'])
+  })
+
+  it('audio-player/failed: after a failure during a drag, the time follows the item again', async () => {
+    const { container } = render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} peaks={PEAKS} />)
+    const audio = audioOf('Voice note')
+    const waveform = container.querySelector('[data-part="waveform"]') as HTMLElement
+    vi.spyOn(waveform, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 420 } as DOMRect)
+    // jsdom has no pointer events with these fields.
+    const press = createEvent.pointerDown(waveform, { bubbles: true })
+    for (const [key, value] of Object.entries({ clientX: 210, button: 0, pointerId: 1 })) Object.defineProperty(press, key, { value })
+    fireEvent(waveform, press)
+    expect(timeOf(container)).toBe('0:21')
+    // The waveform goes away, thus the release does not come.
+    fireEvent.error(audio)
+    await userEvent.click(button('Try again'))
+    moveTo(audio, 3)
+    expect([timeOf(container), screen.getByRole<HTMLInputElement>('slider').value]).toEqual(['0:03', '3'])
   })
 
   it('audio-player/size: the states change the fill and the ring, not the padding or the size', () => {
