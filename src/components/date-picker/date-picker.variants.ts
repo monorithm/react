@@ -59,13 +59,13 @@ export const datePickerSystemPlaceholder =
 export const datePickerSystemChevron =
   'pointer-events-none flex min-w-(--mono-size-control-sm) shrink-0 items-center justify-center text-mono-fg-2 [&>svg]:size-(--mono-size-icon)'
 
-/** The positioner: above the page. Its padding is the gap of 4 px between the box and the popup. */
+/** The positioner. Its layer comes from overlayLayer. Its padding is the gap of 4 px between the box and the popup. */
 export const popupPositioner =
-  'z-(--mono-layer-popover) outline-none data-[side=bottom]:pt-(--mono-date-picker-popup-gap) data-[side=top]:pb-(--mono-date-picker-popup-gap)'
+  'outline-none data-[side=bottom]:pt-(--mono-date-picker-popup-gap) data-[side=top]:pb-(--mono-date-picker-popup-gap)'
 
 /** The popup: the raised surface with the calendar (date-picker/motion). */
 export const popupSurface = [
-  'max-h-(--available-height) max-w-(--available-width) overflow-auto overscroll-contain rounded-mono-lg bg-mono-raised text-mono-body text-mono-fg shadow-mono-overlay',
+  'relative max-h-(--available-height) max-w-(--available-width) overflow-auto overscroll-contain rounded-mono-lg bg-mono-raised text-mono-body text-mono-fg shadow-mono-overlay',
   'origin-(--transform-origin) [transition-property:opacity,scale,translate]',
   // It fades in for 150 ms with ease-out, and fades out for 100 ms with ease-in.
   '[transition-duration:var(--dp-duration,var(--mono-duration-fast))] [transition-timing-function:var(--dp-easing,var(--mono-easing-out))]',

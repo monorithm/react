@@ -1,12 +1,12 @@
 // The formats of the dates (contract: ir/contracts/date-picker.json, date-picker/locale). All the names, the digits, the
 // sequence of the parts, the first day of the week, and the calendars come from Intl. There is no date library.
-import { addDays, fromParts, isDate, toDate, toDays, weekdayOf } from './date-picker.iso'
+import { addDays, daysIn, fromParts, isDate, LAST_DATE, toDate, weekdayOf } from './date-picker.iso'
 
 /** The day of the week in ISO 8601: 1 is Monday, and 7 is Sunday. */
-export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7
+export type DatePickerWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7
 
 /** The letters of the date sequence in the placeholder: DD/MM/YYYY. */
-export interface DateLetters {
+export interface DatePickerLetters {
   day: string
   month: string
   year: string
@@ -32,17 +32,18 @@ export interface DateFormats {
   /** The number of the day in its month. */
   dayOfMonth: (iso: string) => number
   startOfMonth: (iso: string) => string
+  endOfMonth: (iso: string) => string
   /** The same day in a different month. If the month is too short, its last day. */
   addMonths: (iso: string, months: number) => string
-  /** The first day of the week of a date. */
-  startOfWeek: (iso: string) => string
-  /** The sequence of a typed date: DD/MM/YYYY. */
-  pattern: (letters: DateLetters) => string
+  /** The position of the day in its week: 0 is the first day of the week. */
+  dayOfWeek: (iso: string) => number
+  /** The sequence of a typed date: DD/MM/YYYY. A calendar with no month numbers gives a sample date: 16 Heshvan 5787. */
+  pattern: (letters: DatePickerLetters) => string
   /** The date of a typed text, or null if the text is not a date. */
   parse: (text: string) => string | null
 }
 
-/** The parts of a date in a calendar. A leap month of some calendars is not a number, thus the month is a text. */
+/** The parts of a date in a calendar. The month is a text: "10", "Shevat", or "6bis" for a leap month. */
 interface Parts {
   year: number
   month: string
@@ -50,6 +51,8 @@ interface Parts {
 }
 
 const UTC = { timeZone: 'UTC' } as const
+/** The day of the sample date, and the start of a search for a year: in no calendar, it is near the end of the year. */
+const SAMPLE = '2026-11-20'
 const RTL = /^(ar|ckb|dv|fa|he|ks|ps|sd|ug|ur|yi)\b/
 /** The marks for the direction of a text. Some locales put them between the parts of a date. */
 const MARKS = /[\u200e\u200f\u061c\u2066-\u2069]/g
@@ -62,21 +65,30 @@ interface LocaleInfo {
   textInfo?: { direction?: string }
 }
 
-/** A name with no case, no accents, and no point at the end: "Oct." and "oct" are the same name. */
-const plain = (name: string) =>
-  name
+/**
+ * The words and the numbers of a text, with no case, no accents, no other signs, and no zero at the start of a number. In many
+ * scripts, for example in Hindi and in Thai, a mark is a vowel and not an accent. Thus only the marks of accents go away.
+ */
+const tokens = (text: string) =>
+  text
     .normalize('NFD')
-    .replace(/\p{M}/gu, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/[^\p{L}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\d]+/gu, ' ')
+    .replace(/(^|\D)0+(?=\d)/g, '$1')
     .trim()
+/** The words of a text: "Oct." and "oct" are the same name. */
+const plain = (text: string) => tokens(text.replace(/\p{Nd}+/gu, ' '))
+
+/** The first year of each era of the Japanese calendar, from the last one. */
+const ERAS = [2019, 1989, 1926, 1912, 1868]
 
 /**
  * The formats of a locale. The calendar is the Gregorian calendar if the app does not select a different calendar
  * (date-picker/other-calendar). With no first day, the locale gives it. Monday is the first day in a browser that does
  * not know the week of the locale.
  */
-export function dateFormats(locale?: Intl.LocalesArgument, calendar = 'gregory', firstDay?: Weekday): DateFormats {
+export function dateFormats(locale?: Intl.LocalesArgument, calendar = 'gregory', firstDay?: DatePickerWeekday): DateFormats {
   // A formatter is slow to make. Thus each one is made at its first use, and used again.
   const cache = new Map<string, Intl.DateTimeFormat>()
   const format = (options: Intl.DateTimeFormatOptions, of = locale): Intl.DateTimeFormat => {
@@ -100,7 +112,9 @@ export function dateFormats(locale?: Intl.LocalesArgument, calendar = 'gregory',
   /** The digits of the locale, from 0 to 9. */
   const digits = Array.from({ length: 10 }, (_, value) => numbers.format(value))
 
-  const gregorian = calendar === 'gregory'
+  const gregorian = calendar === 'gregory' || calendar === 'iso8601'
+  // The years of the Japanese calendar start again with each era. Its months and its days are Gregorian.
+  const japanese = calendar === 'japanese'
   /** The parts of a date in the calendar, with Latin digits. */
   const parts = (iso: string): Parts => {
     if (gregorian) return { year: Number(iso.slice(0, 4)), month: String(Number(iso.slice(5, 7))), day: Number(iso.slice(8)) }
@@ -112,49 +126,96 @@ export function dateFormats(locale?: Intl.LocalesArgument, calendar = 'gregory',
 
   const dayOfMonth = (iso: string) => parts(iso).day
   const startOfMonth = (iso: string) => addDays(iso, 1 - dayOfMonth(iso))
-  // A month has 28 to 31 days. Thus 32 days after its first day is a day of the next month.
+  // A month has 28 to 31 days. Thus 32 days after its first day is a day of the next month. At the two ends of the range,
+  // there is no such month: then the result is the same month.
   const nextMonth = (start: string) => startOfMonth(addDays(start, 32))
+  const previousMonth = (start: string) => startOfMonth(addDays(start, -1))
+  const endOfMonth = (iso: string) => {
+    const start = startOfMonth(iso)
+    const next = nextMonth(start)
+    return next > start ? addDays(next, -1) : LAST_DATE
+  }
   const addMonths = (iso: string, months: number) => {
     const day = dayOfMonth(iso)
     let start = startOfMonth(iso)
-    for (let i = 0; i < Math.abs(months); i += 1) start = months > 0 ? nextMonth(start) : startOfMonth(addDays(start, -1))
-    const length = toDays(nextMonth(start)) - toDays(start)
-    return addDays(start, Math.min(day, length) - 1)
+    for (let i = 0; i < Math.abs(months); i += 1) start = months > 0 ? nextMonth(start) : previousMonth(start)
+    return addDays(start, Math.min(day, daysIn(start, endOfMonth(start))) - 1)
   }
 
-  /** The date from the parts of a typed date (date-picker/typed). */
-  const resolve = (year: number, month: string, day: number): string | null => {
-    // The years of the Japanese calendar start again with each era. Thus a typed date there is Gregorian.
-    if (gregorian || calendar === 'japanese') return fromParts(year, Number(month), day)
-    // Each step moves by the difference between the two dates. It comes to the date in some steps, or there is no date.
+  /** The first day of each month of a year of the calendar. A year can have 12 or 13 months. */
+  const monthsOf = (year: number): string[] => {
+    if (gregorian || japanese) return Array.from({ length: 12 }, (_, i) => fromParts(year, i + 1, 1)).filter(isDate)
+    // Each step moves by the difference between the two years. It comes to the year in some steps, or there is no such year.
     const length = calendar.startsWith('islamic') ? 354.367 : 365.2425
-    let iso = '2026-01-01'
-    for (let i = 0; i < 12; i += 1) {
-      const now = parts(iso)
-      if (now.year === year && now.month === month && now.day === day) return iso
-      const step = Math.round((year - now.year) * length + (Number(month) - Number(now.month)) * (length / 12) + day - now.day)
-      const next = toDays(iso) + (step || Math.sign(day - now.day) || 1)
-      // The years 0 to 9999 of ISO 8601.
-      if (!(next > -719_529 && next < 2_932_897)) return null
-      iso = addDays(iso, next - toDays(iso))
+    let iso = SAMPLE
+    for (let i = 0; i < 4 && parts(iso).year !== year; i += 1) iso = addDays(iso, Math.round((year - parts(iso).year) * length))
+    const inYear = (start: string) => parts(start).year === year
+    const months = [startOfMonth(iso)].filter(inYear)
+    for (let start = months[0]; start; ) {
+      const before = previousMonth(start)
+      start = before < start && inYear(before) ? before : undefined
+      if (start) months.unshift(start)
+    }
+    for (let start = months.at(-1); start; ) {
+      const after = nextMonth(start)
+      start = after > start && inYear(after) ? after : undefined
+      if (start) months.push(start)
+    }
+    return months
+  }
+  /** The day of a month, or null if the month is too short. */
+  const dayIn = (start: string | undefined, day: number): string | null =>
+    start && day >= 1 && day <= daysIn(start, endOfMonth(start)) ? addDays(start, day - 1) : null
+
+  /** The date of the parts of a typed date (date-picker/typed). A month number is not the leap month with the same number. */
+  const resolve = (year: number, month: string, day: number): string | null => {
+    if (gregorian || japanese) return fromParts(year, Number(month), day)
+    const start = monthsOf(year).find((first) => parts(first).month === month || Number.parseInt(parts(first).month, 10) === Number(month))
+    return dayIn(start, day)
+  }
+
+  /** The text with the digits 0 to 9, and with no marks for the direction. */
+  const latin = (text: string) => digits.reduce((clean, digit, value) => clean.replaceAll(digit, String(value)), text.replace(MARKS, ''))
+  /** A year of the calendar has this number of digits: 4, or 3 in a calendar with a year such as 115. */
+  const yearLength = gregorian || japanese ? 4 : String(parts(SAMPLE).year).length
+
+  /**
+   * The date that has this text in the field (date-picker/other-calendar). Some calendars have a name with a number, a leap
+   * month, or an era. Thus the text of each possible day decides.
+   */
+  const own = (text: string): string | null => {
+    const numbers = [...new Set((text.match(/\d+/g) ?? []).map(Number))]
+    const eras = japanese ? ERAS.filter((start) => plain(text).includes(eraOf(start) || '-')) : []
+    const years = numbers.flatMap((year) => (japanese ? eras.map((start) => start + year - 1) : String(year).length === yearLength ? [year] : []))
+    for (const start of years.flatMap(monthsOf)) {
+      for (const day of numbers) {
+        const iso = dayIn(start, day)
+        if (iso && [short(), long(), numeric()].some((f) => tokens(latin(f.format(toDate(iso)))) === tokens(text))) return iso
+      }
     }
     return null
   }
+  /** The name of an era. Some locales do not show it: then the year alone gives no date. */
+  const eraOf = (start: number) => plain(short().formatToParts(toDate(`${start + 1}-01-01`)).find(({ type }) => type === 'era')?.value ?? '')
 
-  /** The names of the months, with the number of the month. They are made only when the user types a month as a word. */
+  /** The names of the months, with the key of the month. They are made only when the user types a month as a word. */
   let names: { month: string; name: string }[] | undefined
   const monthNames = () => {
     if (names) return names
-    const all: { month: string; name: string }[] = []
+    const all = new Map<string, { month: string; name: string }>()
     const alone = format({ month: 'long' })
     let start = startOfMonth('2026-01-15')
-    for (let i = 0; i < 13; i += 1, start = nextMonth(start)) {
-      const month = parts(start).month
-      const list = [short(), long(), alone].map((f) => f.formatToParts(toDate(start)).find((part) => part.type === 'month')?.value ?? '')
-      for (const name of list) if (plain(name)) all.push({ month, name: plain(name) })
+    // Three years have the leap months of the Hebrew calendar.
+    for (let i = 0; i < (gregorian || japanese ? 12 : 38); i += 1, start = nextMonth(start)) {
+      const { month } = parts(start)
+      const nameOf = (f: Intl.DateTimeFormat) => f.formatToParts(toDate(start)).find((part) => part.type === 'month')?.value ?? ''
+      // The words of the full text are also a name: "de marzo de".
+      const texts = [...[short(), long(), alone].map(nameOf), ...[short(), long()].map((f) => f.format(toDate(start)).replace(MARKS, ''))]
+      for (const name of texts.map(plain)) if (name) all.set(`${month} ${name}`, { month, name })
     }
     // Some locales give a month as a word and a number. The word is the same for each month, thus it is not a name.
-    names = all.filter(({ month, name }) => !all.some((other) => other.name === name && other.month !== month))
+    const list = [...all.values()]
+    names = list.filter(({ month, name }) => !list.some((other) => other.name === name && other.month !== month))
     return names
   }
   /** The month of a word: its name, or three letters or more that start the name of only one month. */
@@ -176,21 +237,24 @@ export function dateFormats(locale?: Intl.LocalesArgument, calendar = 'gregory',
     return null
   }
 
+  // The Chinese calendar has the related year of the Gregorian calendar, and the name of the year.
+  const typeOf = (type: string) => (type === 'relatedYear' ? 'year' : type)
   const sequence = () =>
-    numeric()
-      .formatToParts(toDate('2026-10-27'))
-      .map(({ type, value }) => ({ type, value: value.replace(MARKS, '') }))
+    (japanese ? format({ day: '2-digit', month: '2-digit', year: 'numeric', calendar: 'gregory' }) : numeric())
+      .formatToParts(toDate(SAMPLE))
+      .map(({ type, value }) => ({ type: typeOf(type), value: value.replace(MARKS, '') }))
 
   const parse = (text: string): string | null => {
-    let clean = text.replace(MARKS, '').trim()
-    digits.forEach((digit, value) => {
-      clean = clean.replaceAll(digit, String(value))
-    })
+    const clean = latin(text).trim()
     const found = clean.match(/\d+/g) ?? []
-    const year = (value: string | undefined) => value !== undefined && value.length === 4
+    const shown = gregorian ? null : own(clean)
+    if (shown) return shown
+    const year = (value: string | undefined) => value !== undefined && value.length === yearLength
     const part = (value: string | undefined) => value !== undefined && value.length <= 2
     if (found.length === 3) {
-      // The year with four digits comes first in ISO 8601. If not, the sequence is the sequence of the locale.
+      // A name of a month can have a number. Thus the three numbers are the date only if there is no word.
+      if (!gregorian && !japanese && plain(clean) !== '') return null
+      // The year comes first in ISO 8601. If not, the sequence is the sequence of the locale.
       const order = year(found[0]) ? ['year', 'month', 'day'] : sequence().flatMap(({ type }) => (['day', 'month', 'year'].includes(type) ? [type] : []))
       const typed = Object.fromEntries(order.map((type, i) => [type, found[i]]))
       if (!year(typed.year) || !part(typed.month) || !part(typed.day)) return null
@@ -230,16 +294,17 @@ export function dateFormats(locale?: Intl.LocalesArgument, calendar = 'gregory',
     number: (value) => numbers.format(value),
     dayOfMonth,
     startOfMonth,
+    endOfMonth,
     addMonths,
-    startOfWeek: (iso) => addDays(iso, -((weekdayOf(iso) - first + 7) % 7)),
+    dayOfWeek: (iso) => (weekdayOf(iso) - first + 7) % 7,
     pattern: (letters) =>
-      sequence()
-        .map(({ type, value }) => (type === 'day' || type === 'month' || type === 'year' ? letters[type] : value))
-        .join('')
-        .trim(),
-    parse: (text) => {
-      const iso = parse(text)
-      return isDate(iso) ? iso : null
-    },
+      // The Hebrew calendar has no month numbers.
+      Number.isNaN(Number.parseInt(parts(SAMPLE).month, 10))
+        ? short().format(toDate(SAMPLE))
+        : sequence()
+            .map(({ type, value }) => (type === 'day' || type === 'month' || type === 'year' ? letters[type] : value))
+            .join('')
+            .trim(),
+    parse,
   }
 }

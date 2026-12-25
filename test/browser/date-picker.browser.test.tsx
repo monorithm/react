@@ -4,7 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
-import { box, style } from './harness'
+import { box, entrance, style } from './harness'
 
 let client: Client
 
@@ -23,14 +23,24 @@ beforeAll(async () => {
       limits: at(20, 120),
       system: at(340, 220, 'data-density="touch"'),
       bottom: at(20, 640),
+      press: at(660, 220),
+      refused: at(960, 220, 'data-density="touch"'),
+      saves: at(660, 340),
     },
     `
+import { useState } from 'react'
 import { DatePicker } from '@monorithm/react/components/date-picker'
-const one = (props) => <><DatePicker label="Delivery date" locale="en-GB" today="2026-10-28" defaultValue="2026-10-27" {...props} /><button type="button" className="after">After</button></>
+const pressed = (event) => { event.currentTarget.dataset.pressed = '' }
+const one = (props) => <><DatePicker label="Delivery date" locale="en-GB" today="2026-10-28" defaultValue="2026-10-27" {...props} /><button type="button" className="after" onClick={pressed}>After</button></>
+const sent = (event) => { event.preventDefault(); event.currentTarget.dataset.sent = new URLSearchParams(new FormData(event.currentTarget)).toString() }
+// An app that disables the field while it saves.
+const Saves = () => { const [disabled, setDisabled] = useState(false); window.disable = setDisabled; return one({ disabled }) }
 const cells = {
+  saves: <Saves />,
   pointer: one(), touch: one({ native: false }), light: one(), reduced: one(), bottom: one(), english: one(),
   rtl: one({ locale: 'ar-EG' }), persian: one({ locale: 'fa-IR', calendar: 'persian' }),
-  limits: one({ min: '2026-10-05', max: '2026-10-30' }), system: one({ native: undefined, defaultValue: undefined }),
+  limits: one({ min: '2026-10-05', max: '2026-10-30' }), system: one({ native: undefined, defaultValue: undefined }), press: one({ defaultValue: undefined }),
+  refused: <form onSubmit={sent}><DatePicker label="Delivery date" name="day" locale="en-GB" native max="2026-10-30" /><button type="submit">Send</button></form>,
 }
 `,
   )
@@ -190,36 +200,19 @@ describe.concurrent('Date picker in Chrome', () => {
 
   it('date-picker/motion: it opens from scale 0.98 with a move and a fade; with reduced motion, it only fades', async () => {
     const page = await client.open()
-    /** The first values of the transitions of the popup: the scale, the move, and the opacity. */
+    /** The first values of the transitions of the popup: the opacity, the scale, and the move. */
     const start = async (id: string) => {
-      await page.evaluate(() => {
-        const store = window as unknown as { first?: Record<string, string> }
-        store.first = undefined
-        const observer = new MutationObserver(() => {
-          const popup = document.querySelector('[data-part="popup"]')
-          const list = popup?.getAnimations() ?? []
-          if (!list.length || store.first) return
-          store.first = Object.assign({}, ...list.map((a) => (a.effect as KeyframeEffect).getKeyframes()[0]))
-          observer.disconnect()
-        })
-        observer.observe(document.body, { subtree: true, childList: true, attributes: true })
-      })
-      await page.click(`#${id} [data-part="open"]`)
-      const first = await page.waitForFunction(() => (window as unknown as { first?: Record<string, string> }).first).then((h) => h.jsonValue())
+      const from = await entrance(page, POPUP, () => page.click(`#${id} [data-part="open"]`))
       await settled(page, POPUP)
-      return first as Record<string, string>
+      expect(await style(page, POPUP, 'transition-duration')).toBe('0.15s')
+      await hide(page)
+      return [from.opacity, from.scale, from.translate]
     }
-    const full = await start('pointer')
-    expect([full.opacity, full.scale]).toEqual(['0', '0.98'])
-    expect(full.translate).toContain('-4px')
-    expect(await style(page, POPUP, 'transition-duration')).toBe('0.15s')
-    await hide(page)
-    const reduced = await start('reduced')
-    expect(reduced.opacity).toBe('0')
-    expect([reduced.scale ?? '1', (reduced.translate ?? '0px').replace('none', '0px').split(' ').at(-1)]).toEqual(['1', '0px'])
+    expect(await start('pointer')).toEqual(['0', '0.98', '0px -4px'])
+    expect(await start('reduced')).toEqual(['0', '1', '0px'])
   })
 
-  it('date-picker/escape: the focus goes back to the field; a press on a different control closes the calendar and gets the focus', async () => {
+  it('date-picker/escape, date-picker/disabled-focus: the focus goes back to the field; a press on a different control closes the calendar and gets the focus', async () => {
     const page = await client.open()
     await page.click('#pointer input')
     await page.keyboard.press('ArrowDown')
@@ -234,6 +227,43 @@ describe.concurrent('Date picker in Chrome', () => {
     await page.click(day('2026-10-14'))
     await page.waitForSelector(POPUP, { state: 'detached' })
     expect([await page.inputValue('#pointer input'), await page.evaluate(() => document.activeElement?.getAttribute('data-part'))]).toEqual(['14 Oct 2026', 'open'])
+    // Chrome takes the focus from a native control that becomes disabled. The field keeps it, also when its calendar closes.
+    const part = () => page.evaluate(() => document.activeElement?.closest('#saves [data-part]')?.getAttribute('data-part'))
+    const disable = (disabled: boolean) => page.evaluate((off) => (window as unknown as { disable: (disabled: boolean) => void }).disable(off), disabled)
+    await page.click('#saves input')
+    await disable(true)
+    await page.waitForSelector(`${field('saves')}[data-disabled]`)
+    await page.keyboard.type('x')
+    expect([await part(), await page.inputValue('#saves input')]).toEqual(['input', '27 Oct 2026'])
+    await disable(false)
+    await show(page, 'saves')
+    await disable(true)
+    await page.waitForSelector(POPUP, { state: 'detached' })
+    expect(await part()).toBe('open')
+    await page.keyboard.press('Tab')
+    expect([await part(), await page.isDisabled('#saves input')]).toEqual([undefined, true])
+  })
+
+  it('date-picker/not-permitted: the error does not take a click away, and the browser does not send or examine a refused date', async () => {
+    const page = await client.open()
+    await page.fill('#press input', 'soon')
+    const next = await box(page, '#press .after')
+    await page.mouse.move(next.x + 10, next.y + 2)
+    await page.mouse.down()
+    await page.waitForTimeout(100)
+    await page.mouse.up()
+    expect(await page.getAttribute('#press .after', 'data-pressed')).toBe('')
+    await page.waitForSelector('#press [data-part="error"]')
+    expect((await box(page, '#press .after')).y).toBeGreaterThan(next.y)
+    // The browser examines the limits of a native date input. A refused date is out of the form.
+    const send = async (day: string) => {
+      await page.fill('#refused input[type="date"]', day)
+      await page.click('#refused button')
+      return page.evaluate(() => [document.querySelector('form')?.dataset.sent, document.activeElement?.tagName, document.querySelector('form')?.checkValidity()])
+    }
+    expect(await send('2026-10-31')).toEqual([undefined, 'INPUT', true])
+    expect(await page.textContent('#refused [data-part="error"]')).toBe('Select 30 Oct 2026 or an earlier date')
+    expect(await send('2026-10-30')).toEqual(['day=2026-10-30', 'BUTTON', true])
   })
 
   it('date-picker/system-picker: on a touch device, a native date input with the look of the field', async () => {
