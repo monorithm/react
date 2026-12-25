@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { type ComponentProps, createRef, Fragment } from 'react'
+import { type ComponentProps, createRef, Fragment, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -142,6 +142,77 @@ describe('List row', () => {
     expect(chevron()).toBeTruthy()
     rerender(<ListRow variant="outline" title="Delivery" chevron={false} />)
     expect(chevron()).toBeNull()
+  })
+
+  /** A list that the app updates while it is open. */
+  const live = (names: string[]) => (
+    <main>
+      {names.length ? (
+        <List label="Orders">
+          {names.map((name) => (
+            <ListRow key={name} title={name} />
+          ))}
+        </List>
+      ) : null}
+      <button type="button">Help</button>
+    </main>
+  )
+  const focused = () => document.activeElement?.textContent?.trim()
+  /** Each row goes away at its press. */
+  function Presses() {
+    const [names, setNames] = useState(['First', 'Second', 'Third'])
+    return (
+      <List label="Undo">
+        {names.map((name) => (
+          <ListRow key={name} title={name} onClick={() => setNames((old) => old.filter((one) => one !== name))} />
+        ))}
+      </List>
+    )
+  }
+
+  it('list-row/focus-stays: the next row gets the focus, or the previous row, or the first new row', async () => {
+    const { rerender } = render(live(['One', 'Two', 'Three']))
+    screen.getByRole('button', { name: 'Two' }).focus()
+    rerender(live(['One', 'Three']))
+    await vi.waitFor(() => expect(focused()).toBe('Three'))
+    // The row goes away because of its own press: with a key the next row gets the focus, with a pointer the list.
+    const pressed = render(<Presses />)
+    screen.getByRole('button', { name: 'First' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(focused()).toBe('Second'))
+    await userEvent.click(screen.getByRole('button', { name: 'Second' }))
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Undo' })))
+    pressed.unmount()
+    screen.getByRole('button', { name: 'Three' }).focus()
+    // A new row comes at the top, and the row before the focus also goes away.
+    rerender(live(['New', 'One', 'Three', 'Four']))
+    rerender(live(['Newer', 'New', 'Four']))
+    await vi.waitFor(() => expect(focused()).toBe('Four'))
+    rerender(live(['Newest', 'Newer', 'New']))
+    await vi.waitFor(() => expect(focused()).toBe('New'))
+    // All the rows are new.
+    rerender(live(['Five', 'Six']))
+    await vi.waitFor(() => expect(focused()).toBe('Five'))
+    rerender(live([]))
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')))
+  })
+
+  it('list-row/focus-stays: after a press with a pointer, the list gets the focus, and the app can select a better place', async () => {
+    const matches = Element.prototype.matches
+    // The browser does not show the focus ring after a press with a pointer.
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector !== ':focus-visible' && matches.call(this, selector)
+    })
+    const { rerender } = render(live(['One', 'Two']))
+    screen.getByRole('button', { name: 'One' }).focus()
+    rerender(live(['Two']))
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('list')))
+    screen.getByRole('button', { name: 'Two' }).focus()
+    rerender(live(['Three']))
+    screen.getByRole('button', { name: 'Help' }).focus()
+    await Promise.resolve()
+    expect(focused()).toBe('Help')
+    spy.mockRestore()
   })
 
   it('list-row/disabled: a disabled button opens nothing, emits no moment, keeps its focus stop, and tells the cause', async () => {
