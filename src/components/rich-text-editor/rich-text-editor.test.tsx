@@ -495,6 +495,8 @@ describe('Rich text editor', () => {
       await user.keyboard('{ArrowRight}{ArrowRight}')
       expect(document.activeElement).toBe(tool('Bold'))
       expect(screen.getAllByRole('button').filter((b) => b.tabIndex === 0)).toHaveLength(1)
+      // Firefox makes a box that scrolls a stop of the Tab key, if it has no other value.
+      expect(screen.getByRole('toolbar').getAttribute('tabindex')).toBe('-1')
       await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}')
       expect(document.activeElement).toBe(tool('Code block'))
       await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{Enter}')
@@ -734,6 +736,8 @@ describe('Rich text editor', () => {
       expect(parts).toEqual(['Cancel', 'Description', 'Done'])
       const names = [...(dialog()?.querySelector('[data-part="toolbar"]')?.children ?? [])].map((e) => e.getAttribute('aria-label') ?? '|')
       expect(names).toEqual(['Bold', 'Italic', 'Strikethrough', 'Inline code', '|', 'Bulleted list', 'Numbered list', 'Quote', 'Code block', '|', 'Undo', 'Redo'])
+      // Firefox makes a box that scrolls a stop of the Tab key, if it has no other value.
+      for (const part of ['scroller', 'toolbar']) expect(dialog()?.querySelector(`[data-part="${part}"]`)?.getAttribute('tabindex'), part).toBe('-1')
       await user.click(inScreen('Cancel'))
       expect(moments.map((m) => m.moment)).toEqual(['open', 'close'])
     })
@@ -804,6 +808,20 @@ describe('Rich text editor', () => {
       await user.click(inScreen('Done'))
       expect(document.activeElement).toBe(edit())
       expect(calls.filter((call) => call === 'blur')).toEqual([])
+    })
+
+    it('rich-text-editor/screen-focus: at the two ends, Tab goes to the other end at once', async () => {
+      const { user } = await open()
+      const phoneField = edit()
+      await user.click(phoneField)
+      await waitFor(() => expect(document.activeElement).toBe(text()))
+      // With its default setting, Safari goes past a native button with no tabindex.
+      for (const button of [phoneField, inScreen('Cancel'), inScreen('Done')]) expect(button.getAttribute('tabindex')).toBe('0')
+      act(() => inScreen('Cancel').focus())
+      await user.tab({ shift: true })
+      expect(document.activeElement).toBe(tool('Bold'))
+      await user.tab()
+      expect(document.activeElement).toBe(inScreen('Cancel'))
     })
   })
 

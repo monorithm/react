@@ -11,7 +11,7 @@ import { type EditorAxes, useEngine, useKeyboardHeight, useViewPart } from './ri
 import type { RichTextEditorMessages } from './rich-text-editor.messages'
 import { SelectionMenu } from './rich-text-editor.selection'
 import { Announcer, EditorFooter, EditorText } from './rich-text-editor.text'
-import { EditorToolbar, focusToolbar } from './rich-text-editor.toolbar'
+import { EditorToolbar, focusToolbar, tabStop } from './rich-text-editor.toolbar'
 import { cancel, done, header, screen, scroller, title } from './rich-text-editor.variants'
 
 interface ScreenProps {
@@ -80,6 +80,7 @@ function Surface({ text, label, messages, axes, limit, locale, placeholder, requ
   useLayoutEffect(() => {
     changed.current = false
   }, [changed])
+  const start = useRef<HTMLButtonElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const closeMenu = useRef<(() => boolean) | null>(null)
   // rich-text-editor/escape: after Escape, the Tab key goes past the text one time.
@@ -120,6 +121,16 @@ function Surface({ text, label, messages, axes, limit, locale, placeholder, requ
       onFocus={(event) => {
         if (!toolbar.current?.contains(event.target)) setLeft(false)
       }}
+      // rich-text-editor/screen-focus: at the two ends, Tab goes to the other end at once. The focus guards of Base UI move the
+      // focus one frame later, and a second press before that frame goes to the page behind.
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return
+        const ends = [tabStop(toolbar.current), start.current]
+        const [from, to] = event.shiftKey ? ends.reverse() : ends
+        if (event.target !== from) return
+        event.preventDefault()
+        to?.focus()
+      }}
       finalFocus={finalFocus}
       // rich-text-editor/screen-focus: the tap puts the focus in the text. The dialog sets it one frame later: too late for
       // the keyboard of a phone, and also after the user went to a different control.
@@ -130,17 +141,19 @@ function Surface({ text, label, messages, axes, limit, locale, placeholder, requ
       className={screen}
     >
       <div data-part="header" className={header}>
-        <button type="button" data-part="cancel" onClick={() => onClose()} className={cancel}>
+        {/* With its default setting, Safari goes past a native button with no tabindex. */}
+        <button ref={start} type="button" tabIndex={0} data-part="cancel" onClick={() => onClose()} className={cancel}>
           {messages.cancel}
         </button>
         <h2 id={titleId} data-part="title" className={title}>
           {label}
         </h2>
-        <button type="button" data-part="done" onClick={() => (changed.current ? onClose(draft.text, draft.count) : onClose())} className={done}>
+        <button type="button" tabIndex={0} data-part="done" onClick={() => (changed.current ? onClose(draft.text, draft.count) : onClose())} className={done}>
           {messages.done}
         </button>
       </div>
-      <div data-part="scroller" className={scroller}>
+      {/* Firefox makes a box that scrolls a stop of the Tab key. The text in it is the stop. */}
+      <div data-part="scroller" tabIndex={-1} className={scroller}>
         <EditorText
           engine={engine}
           place="screen"

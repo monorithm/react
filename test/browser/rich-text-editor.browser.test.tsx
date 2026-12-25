@@ -5,6 +5,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { box, entrance, style } from './harness'
+import { forceColors } from './navigation'
 
 let client: Client
 
@@ -152,17 +153,18 @@ describe.concurrent('Rich text editor in Chrome', () => {
       const all: string[] = []
       for (let i = 0; i < count; i += 1) {
         await page.keyboard.press(key)
-        await wait(page, 50)
         all.push(await focused(page))
       }
       return all
     }
+    // rich-text-editor/screen-focus: on a slow device, no frame comes between two presses of Tab. The focus stays in the editor.
+    await page.evaluate(() => void (window.requestAnimationFrame = () => 0))
     await page.locator('#main [data-part="open"]').click()
     await page.keyboard.type('x')
     await page.keyboard.press('Escape')
     expect(await focused(page)).toBe('button bold')
     expect(await stops('Tab', 5)).toEqual(['cancel', 'done', 'text', 'button bold', 'cancel'])
-    await text(page, 'main').or(page.locator('[data-part="screen"] [data-part="text"]')).first().focus()
+    await page.locator('[data-part="screen"] [data-part="text"]').focus()
     await page.keyboard.press('Escape')
     expect(await stops('Shift+Tab', 5)).toEqual(['done', 'cancel', 'button bold', 'text', 'done'])
   })
@@ -201,6 +203,17 @@ describe.concurrent('Rich text editor in Chrome', () => {
     expect(await page.evaluate(() => getSelection()?.toString())).toBe('d')
     await page.keyboard.type('e')
     expect(await value(page)).toBe('*a* `b`\n\nc **e**')
+  })
+
+  it('rich-text-editor/size: on paper, all the text shows', async () => {
+    for (const [part, width, most] of [['text', 1000, 480], ['preview', 390, 422]] as const) {
+      const page = await client.open({ width, height: 844, only: ['long'] })
+      const height = () => page.locator(`#long [data-part="${part}"]`).evaluate((el) => [el.getBoundingClientRect().height, el.scrollHeight - el.clientHeight] as const)
+      expect((await height())[0], part).toBe(most)
+      await page.emulateMedia({ media: 'print' })
+      const [paper, rest] = await height()
+      expect([paper > most, rest], part).toEqual([true, 0])
+    }
   })
 
   it('rich-text-editor/size: the text grows to 480 px and then scrolls, with the toolbar and the footer in view', async () => {
@@ -278,6 +291,22 @@ describe.concurrent('Rich text editor in Chrome', () => {
     await page.waitForSelector('#narrow [data-format="undo"]')
   })
 
+  it('rich-text-editor/toolbar-keys: a press between two buttons keeps the focus in the text', async () => {
+    for (const isPhone of [false, true]) {
+      const page = await client.open({ only: ['main'], ...(isPhone && { width: 390, height: 844, hasTouch: true }) })
+      if (isPhone) await page.locator('#main [data-part="open"]').tap()
+      else await text(page).click()
+      await vi.waitFor(async () => expect(await focused(page)).toBe('text'), SLOW)
+      const line = await page.locator('[data-part="toolbar"] [data-part="separator"]').first().boundingBox()
+      const at = [line!.x + line!.width / 2, line!.y + line!.height / 2] as const
+      if (isPhone) await page.touchscreen.tap(...at)
+      else await page.mouse.click(...at)
+      expect(await focused(page), `${isPhone}`).toBe('text')
+      await page.keyboard.type('x')
+      expect(await page.locator('[data-part="text"]').last().textContent()).toContain('x')
+    }
+  })
+
   it('rich-text-editor/direction: the toolbar starts at the right, the arrow keys follow it, and each block has its own direction', async () => {
     const page = await client.open({ only: ['main', 'rtl'] })
     const [more, bold, area] = [await box(page, '#rtl [data-part="toolbar"] button'), await box(page, '#rtl [data-format="bold"]'), await box(page, '#rtl [data-part="toolbar"]')]
@@ -346,6 +375,27 @@ describe.concurrent('Rich text editor in Chrome', () => {
     const [below, word] = [await box(page, SELECTION_MENU), await page.evaluate(() => getSelection()?.getRangeAt(0).getBoundingClientRect().toJSON())]
     // The page is at a part of a pixel, and the menu is at a full pixel.
     expect(Math.abs(below.y - word.bottom - 8)).toBeLessThan(1)
+  })
+
+  it('rich-text-editor/forced-colors: system colors show the focus of the field, a format that is on, and the edge of the menu', async () => {
+    const page = await client.open({ only: ['main'] })
+    const system = await forceColors(page)
+    const outline = async (selector: string) => [await style(page, selector, 'outline-width'), await style(page, selector, 'outline-style'), await style(page, selector, 'outline-color')]
+    const field = '#main [data-part="box"]'
+    expect((await outline(field))[1]).toBe('none')
+    await selectWord(page)
+    await still(page, SELECTION_MENU)
+    expect(await outline(field)).toEqual(['2px', 'solid', system.Highlight])
+    expect(await outline(SELECTION_MENU)).toEqual(['1px', 'solid', system.CanvasText])
+    expect(await style(page, '#main [data-part="separator"]', 'background-color')).toBe(system.CanvasText)
+    // The pointer stays on the button of the menu. The button has the same colors during the next press.
+    const bold = menu(page).getByRole('button', { name: 'Bold' })
+    await bold.click()
+    await page.mouse.down()
+    for (const button of [bold, page.locator('#main [data-format="bold"]')]) {
+      await vi.waitFor(async () => expect([await button.getAttribute('aria-pressed'), ...(await colors(button))]).toEqual(['true', system.HighlightText, system.Highlight]), SLOW)
+    }
+    await page.mouse.up()
   })
 
   it('rich-text-editor/selection-menu-close: typing, Escape, a scroll, and a new focus close it; it does not show in a code block', async () => {
@@ -442,6 +492,19 @@ describe.concurrent('Rich text editor in Chrome', () => {
     expect(await page.locator('[data-part="screen"] [data-part="text"]').textContent()).toBe('one two x')
     await keyboard(page, 291)
     await vi.waitFor(async () => expect(bottom((await parts())[2] as { y: number; height: number })).toBe(844 - 291), SLOW)
+  })
+
+  it('rich-text-editor/count: with a large text on a phone, the count goes to the next line and is not cut', async () => {
+    const page = await client.open({ width: 320, hasTouch: true, only: ['error'] })
+    await page.locator('#error [data-part="open"]').click()
+    const screen = '[data-part="screen"]'
+    const parts = async () => Promise.all(['footer', 'formats', 'count'].map((name) => box(page, `${screen} [data-part="${name}"]`)))
+    const [, formats, count] = await parts()
+    expect(count!.y).toBe(formats!.y)
+    await page.evaluate(() => void (document.documentElement.style.fontSize = '32px'))
+    const [footer, above, below] = await parts()
+    expect(below!.y).toBeGreaterThanOrEqual(bottom(above!))
+    expect(right(footer!) - right(below!)).toBe(20)
   })
 
   it('rich-text-editor/layout-change: a new width keeps the text, the draft, and the focus', async () => {
