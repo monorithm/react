@@ -1,9 +1,11 @@
 // The Slider of the language (contract: slider). Base UI gives the behavior and the accessibility: the slider role, the
-// keys, the press, the drag, and the value for the form. The tokens and the geometry of the contract give the look
-// (slider.variants.ts, components.css).
+// keys, the press, and the drag. The tokens and the geometry of the contract give the look (slider.variants.ts,
+// components.css).
 import { DirectionProvider, type TextDirection, useDirection } from '@base-ui/react/direction-provider'
 import { Slider as Base } from '@base-ui/react/slider'
-import { type CSSProperties, Fragment, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type FocusEvent, Fragment, type ReactNode, type Ref, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
+import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import {
@@ -37,9 +39,9 @@ export interface SliderProps<Value extends SliderValue = number> {
   label: ReactNode
   /** A number gives one thumb. A pair, for example [100, 400], gives a range with two thumbs (slider/range). */
   value?: Value
-  /** The value at the start. The default is the minimum. */
+  /** The value at the start and after a reset of the form (slider/reset). The default is the minimum. */
   defaultValue?: Value
-  /** Called at each change of the value, also during a drag. The moments come first (slider/moment). */
+  /** Called at each change of the value, also during a drag and at a reset. The moments come first (slider/moment). */
   onValueChange?: (value: SliderChange<Value>) => void
   /** Called at the end of a change: at the release of the pointer, or at each key. */
   onValueCommitted?: (value: SliderChange<Value>) => void
@@ -71,12 +73,21 @@ export interface SliderProps<Value extends SliderValue = number> {
   /** The cause of the disabled state. It replaces the help text when the slider is disabled (slider/disabled). */
   disabledReason?: ReactNode
   disabled?: boolean
+  /** Called when the focus comes into the slider. A move between the two thumbs of a range does not call it. */
+  onFocus?: (event: FocusEvent<HTMLElement>) => void
+  /** Called when the focus goes out of the slider. */
+  onBlur?: (event: FocusEvent<HTMLElement>) => void
   /** The form sends the value under this name. A range sends two values (slider/form). */
   name?: string
+  /** The id of the form, for a slider that is outside its form. */
   form?: string
+  /** The id of the root. The root also gets the data attributes. */
   id?: string
   className?: string
+  /** The description of each thumb, before the help text. */
   'aria-describedby'?: string
+  /** The control that takes the focus: the thumb, or the start thumb of a range. */
+  ref?: Ref<HTMLInputElement>
 }
 
 /** The last change by the user: its cause selects the motion of the thumb (slider/motion). */
@@ -96,18 +107,48 @@ const largeStepOf = (min: number, max: number, step: number): number =>
 const directionOf = (element: HTMLElement): TextDirection =>
   getComputedStyle(element).direction === 'rtl' || element.closest('[dir]')?.getAttribute('dir')?.toLowerCase() === 'rtl' ? 'rtl' : 'ltr'
 
-export function Slider<Value extends SliderValue = number>(props: SliderProps<Value>) {
-  const { label, value, defaultValue, onValueChange, onValueCommitted, min = 0, max = 100, step = 1, stepped = false, format, locale } = props
-  const { limits, startLabel = 'Minimum', endLabel = 'Maximum', disabled, className } = props
-  const help = disabled && props.disabledReason ? props.disabledReason : props.help
+export function Slider<Value extends SliderValue = number>({
+  label,
+  value,
+  defaultValue,
+  onValueChange,
+  onValueCommitted,
+  min = 0,
+  max = 100,
+  step = 1,
+  largeStep = largeStepOf(min, max, step),
+  stepped = false,
+  format,
+  locale,
+  limits,
+  startLabel = 'Minimum',
+  endLabel = 'Maximum',
+  help: helpText,
+  disabledReason,
+  disabled = false,
+  onFocus,
+  onBlur,
+  name,
+  form,
+  className,
+  'aria-describedby': description,
+  ref,
+  // The id and the data attributes go to the root.
+  ...rest
+}: SliderProps<Value>) {
+  const help = disabled && disabledReason ? disabledReason : helpText
   const emit = useMoment('slider')
   const uid = useId()
-  const ref = useRef<HTMLDivElement>(null)
-  const [inner, setInner] = useState<SliderValue>(defaultValue ?? min)
+  const root = useRef<HTMLDivElement>(null)
+  // slider/reset: with no defaultValue, the first value of the app is the start value.
+  const [first] = useState<SliderValue>(value ?? min)
+  const [inner, setInner] = useState<SliderValue>(defaultValue ?? first)
   const [last, setLast] = useState<Change>({ by: 'press', to: '' })
   const current: SliderValue = value ?? inner
   const range = typeof current !== 'number'
-  const values = (range ? [...current] : [current]).map((v) => Math.min(Math.max(v, min), max)).sort((a, b) => a - b)
+  /** The numbers that show: in the limits, with the start value first. */
+  const shown = (v: SliderValue): number[] => (typeof v === 'number' ? [v] : [...v]).map((n) => Math.min(Math.max(n, min), max)).sort((a, b) => a - b)
+  const values = shown(current)
   // Two events of one finger can give the same value before the next render. Only the first one is a change.
   const latest = useRef<SliderValue>(current)
   latest.current = current
@@ -117,7 +158,7 @@ export function Slider<Value extends SliderValue = number>(props: SliderProps<Va
   const contextDirection = useDirection()
   const [layoutDirection, setLayoutDirection] = useState<TextDirection | null>(null)
   const readDirection = () => {
-    if (ref.current) setLayoutDirection(directionOf(ref.current))
+    if (root.current) setLayoutDirection(directionOf(root.current))
   }
   useLayoutEffect(readDirection, [])
 
@@ -140,6 +181,37 @@ export function Slider<Value extends SliderValue = number>(props: SliderProps<Va
     onValueChange?.(given(next))
   }
 
+  // slider/reset: a reset is not a change by the user, thus it emits no moment. A pair is a new object at each render: the
+  // text of the value tells if the app or the user changed it.
+  useFormReset(
+    root,
+    (setByApp) => {
+      const start = shown(defaultValue ?? first)
+      if (setByApp || String(start) === String(values)) return
+      const next = (range ? start : start[0]) as SliderValue
+      setInner(next)
+      onValueChange?.(given(next))
+    },
+    form,
+    () => String(current),
+  )
+
+  // slider/disabled-focus: a slider with the focus only ignores each change. Base UI has no property for an attribute of the
+  // control.
+  const { held, follow } = useHeldFocus(disabled)
+  useLayoutEffect(() => {
+    if (!held) return undefined
+    const controls = [...(root.current?.querySelectorAll('input[type="range"]') ?? [])]
+    for (const control of controls) control.setAttribute('aria-disabled', 'true')
+    return () => {
+      for (const control of controls) control.removeAttribute('aria-disabled')
+    }
+  }, [held])
+  const pass = (event: FocusEvent<HTMLElement>, tell: typeof onFocus) => {
+    follow(event)
+    if (!event.currentTarget.contains(event.relatedTarget)) tell?.(event)
+  }
+
   // slider/motion: a change by the app, after a key, moves as a press. In a drag, the thumb and the fill follow the
   // pointer with no easing. Steps that the user can feel keep the spring.
   const cause = last.by === 'key' && last.to !== String(current) ? 'press' : last.by
@@ -148,14 +220,18 @@ export function Slider<Value extends SliderValue = number>(props: SliderProps<Va
   return (
     <DirectionProvider direction={layoutDirection ?? contextDirection}>
       <Base.Root
-        ref={ref}
-        id={props.id}
+        {...rest}
+        ref={root}
         data-mono="slider"
+        data-disabled={disabled ? '' : undefined}
         aria-labelledby={`${uid}-label`}
         // slider/role: a range is a group. One thumb has the name itself, thus it needs no group with the same name.
-        render={range ? undefined : (root) => <div {...root} role={undefined} aria-labelledby={undefined} />}
+        render={range ? undefined : (group) => <div {...group} role={undefined} aria-labelledby={undefined} />}
         value={current}
-        onValueChange={(next, { reason }) => change(next, reason)}
+        onValueChange={(next, details) => {
+          if (disabled) details.cancel()
+          else change(next, details.reason)
+        }}
         onValueCommitted={(next) => {
           setLast((l) => (l.by === 'drag' ? { ...l, by: 'press' } : l))
           onValueCommitted?.(given(next))
@@ -163,12 +239,12 @@ export function Slider<Value extends SliderValue = number>(props: SliderProps<Va
         min={min}
         max={max}
         step={step}
-        largeStep={props.largeStep ?? largeStepOf(min, max, step)}
+        largeStep={largeStep}
         // slider/range: a thumb that goes past the other thumb changes its place with it.
         thumbCollisionBehavior="swap"
-        disabled={disabled}
-        name={props.name}
-        form={props.form}
+        disabled={disabled && !held}
+        onFocus={(event) => pass(event, onFocus)}
+        onBlur={(event) => pass(event, onBlur)}
         onFocusCapture={readDirection}
         onPointerEnter={readDirection}
         className={cx(sliderField, className)}
@@ -209,9 +285,10 @@ export function Slider<Value extends SliderValue = number>(props: SliderProps<Va
               <div key={i} data-part="carrier" style={{ '--sl-at': place(v) } as CSSProperties} className={cx(sliderCarrier, motion)}>
                 <Base.Thumb
                   index={i}
+                  inputRef={i === 0 ? ref : undefined}
                   data-part="thumb"
                   aria-labelledby={cx(`${uid}-label`, range && `${uid}-name-${i}`)}
-                  aria-describedby={describedBy(props['aria-describedby'], Boolean(help) && `${uid}-help`)}
+                  aria-describedby={describedBy(description, Boolean(help) && `${uid}-help`)}
                   aria-valuetext={text(v)}
                   style={THUMB}
                   className={sliderThumb}
@@ -230,8 +307,8 @@ export function Slider<Value extends SliderValue = number>(props: SliderProps<Va
           <div className={sliderFoot}>
             {limits ? (
               <div data-part="limits" className={sliderLimits}>
-                <span>{limits === true ? text(min) : limits[0]}</span>
-                <span>{limits === true ? text(max) : limits[1]}</span>
+                <bdi>{limits === true ? text(min) : limits[0]}</bdi>
+                <bdi>{limits === true ? text(max) : limits[1]}</bdi>
               </div>
             ) : null}
             {help ? (
@@ -241,6 +318,9 @@ export function Slider<Value extends SliderValue = number>(props: SliderProps<Va
             ) : null}
           </div>
         ) : null}
+        {/* slider/form: the browser puts the value of its own slider on a full step, for example 25 on 30. Thus these
+            inputs send the numbers that show. */}
+        {name ? values.map((v, i) => <input key={i} type="hidden" name={name} form={form} value={String(v)} disabled={disabled} />) : null}
       </Base.Root>
     </DirectionProvider>
   )

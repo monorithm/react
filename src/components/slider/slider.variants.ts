@@ -14,7 +14,7 @@ export const sliderRow = 'flex flex-wrap items-baseline justify-between gap-x-(-
 export const sliderLabel = 'min-w-0 font-mono-strong text-mono-fg-2'
 
 /** The value: the strong text color, with tabular figures (slider/value). */
-export const sliderValue = 'font-mono-strong text-mono-fg-strong tabular-nums data-[disabled]:opacity-(--mono-opacity-disabled)'
+export const sliderValue = 'font-mono-strong text-mono-fg-strong tabular-nums group-data-[disabled]/slider:opacity-(--mono-opacity-disabled)'
 
 /** The target: the band of the track. */
 export const sliderTarget = [
@@ -33,7 +33,7 @@ export const sliderTarget = [
   '[--sl-ease:var(--mono-spring-control)] [--sl-duration:var(--mono-spring-control-duration)]',
   'data-[by=key]:[--sl-ease:var(--mono-spring-quick)] data-[by=key]:[--sl-duration:var(--mono-spring-quick-duration)]',
   // slider/disabled
-  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-(--mono-opacity-disabled)',
+  'group-data-[disabled]/slider:cursor-not-allowed group-data-[disabled]/slider:opacity-(--mono-opacity-disabled)',
 ].join(' ')
 
 /** The full length of the track: the place of the track and of the carriers. */
