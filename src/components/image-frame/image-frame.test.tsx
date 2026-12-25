@@ -193,12 +193,43 @@ describe('ImageFrame', () => {
     expect(frameOf(container).dataset.state).toBe('loading')
   })
 
+  it('image-frame/loading: with a new address, the old picture goes away immediately, also in the first image', () => {
+    const { container, rerender } = render(<ImageFrame first alt="Blue bag" src="1.jpg" />)
+    const old = part(container, 'image') as HTMLElement
+    // The browser does not write the alternative text on the shape of the skeleton.
+    expect(old.className.split(' ')).toContain('text-transparent')
+    fireEvent.load(old)
+    rerender(<ImageFrame first alt="Red bag" src="2.jpg" />)
+    // The browser shows the old picture in the same element until the new one is there.
+    expect([part(container, 'image') === old, old.isConnected]).toEqual([false, false])
+  })
+
   it('image-frame/processing: the frame shows the spinner and the text, and no image', () => {
     const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" processing />)
     expect(frameOf(container).dataset.state).toBe('processing')
     expect(screen.getByText('Processing')).toBeTruthy()
     expect(container.querySelector('[data-part="spinner"]')).toBeTruthy()
     expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('image-frame/processing: an image that failed before the processing loads again after it', () => {
+    const image = (processing: boolean) => <ImageFrame alt="Blue bag" src="bag.jpg" processing={processing} />
+    const { container, rerender } = render(image(false))
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    const state = () => [frameOf(container).dataset.state, part(container, 'image') !== null]
+    expect(state()).toEqual(['failed', false])
+    rerender(image(true))
+    expect(state()).toEqual(['processing', false])
+    rerender(image(false))
+    expect(state()).toEqual(['loading', true])
+    // The frame does not have the focus, thus only the image has the name.
+    expect(screen.queryByRole('group')).toBeNull()
+  })
+
+  it('image-frame/lazy: the first image shows as soon as the browser has it, also in a page with no script', () => {
+    const shows = (props: object) => renderToStaticMarkup(<ImageFrame alt="Blue bag" src="bag.jpg" {...props} />).includes('data-shown')
+    // The thumbnail shows first, and then the sharp image fades in.
+    expect([shows({ first: true }), shows({ first: true, thumbnail: 'small.jpg' }), shows({})]).toEqual([true, false, false])
   })
 
   it('image-frame/name: the alternative text is the name in each state', () => {
