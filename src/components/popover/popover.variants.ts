@@ -14,8 +14,9 @@ export const popoverPositioner = 'outline-none'
  * a tooltip on the trigger also sets it, while only the tip shows.
  */
 export const popoverTrigger = [
-  '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar])]:bg-[color:var(--btn-fill-hover,var(--btn-fill,transparent))]',
-  '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar])]:border-[color:var(--btn-border-hover,var(--btn-border,transparent))]',
+  '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar],[data-mono=chip])]:bg-[color:var(--btn-fill-hover,var(--btn-fill,transparent))]',
+  '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar],[data-mono=chip])]:border-[color:var(--btn-border-hover,var(--btn-border,transparent))]',
+  '[&[aria-expanded=true][data-mono=list-row]]:[--row-over:var(--mono-color-role-hover)]',
 ].join(' ')
 
 const surface = [

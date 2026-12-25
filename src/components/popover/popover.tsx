@@ -11,6 +11,7 @@ import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { offsetOf, useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { TriggerElement } from '@monorithm/react/lib/trigger-element'
 import { BottomSheet } from '../bottom-sheet/bottom-sheet'
 import { useAnchor } from './popover.anchor'
 import { type PopoverContainer, useContainer } from './popover.container'
@@ -26,8 +27,8 @@ import {
   popoverTrigger,
 } from './popover.variants'
 
-/** A phone or a tablet. */
-const TOUCH = '(pointer: coarse)'
+/** A phone in landscape: after a turn, its window is narrower than the popover can be. */
+const PHONE = `(pointer: coarse) and ${media.belowTablet.replace('width', 'height')}`
 
 export type { PopoverContainer } from './popover.container'
 export type { PopoverSize } from './popover.variants'
@@ -135,7 +136,7 @@ export function Popover({
   useBack(open && sheet, () => setOpen(false))
   // popover/position: a popover that is wider than the window after a turn of the phone makes the page wider, and the browser
   // then zooms the page out. A fixed popover does not. A different device keeps the popover that scrolls with the page.
-  const touch = useMediaQuery(TOUCH)
+  const phone = useMediaQuery(PHONE)
 
   const ownTriggerId = useId()
   const triggerId = (trigger.props as { id?: string }).id ?? ownTriggerId
@@ -148,9 +149,10 @@ export function Popover({
     </p>
   ) : null
   const content = typeof children === 'function' ? children({ close: () => setOpen(false) }) : children
-  // The surface has the same attributes in the two containers. popover/close-action: a dialog that an action of the content opens
-  // reads data-trigger, and it gives the focus to the trigger at its close.
-  const surface = { ...native, id: surfaceId, 'data-trigger': triggerId, 'aria-describedby': describedBy(line && lineId, describedByProp) }
+  // The surface has the same attributes in the two containers. popover/close-action: an action can close the popover and open a
+  // dialog. The dialog reads data-trigger, and it gives the focus to the trigger at its close. While the popover stays open, the
+  // focus goes back to the control in the popover. The trigger can have its own id in a different element, for example a tooltip.
+  const surface = { ...native, id: surfaceId, 'data-trigger': open ? undefined : triggerRef.current?.id || triggerId, 'aria-describedby': describedBy(line && lineId, describedByProp) }
 
   return (
     <>
@@ -167,7 +169,7 @@ export function Popover({
         <Base.Trigger
           ref={triggerRef}
           id={triggerId}
-          render={trigger}
+          render={<TriggerElement element={trigger} />}
           className={popoverTrigger}
           {...(open && sheet ? { 'aria-expanded': true, 'aria-controls': surfaceId } : undefined)}
         />
@@ -185,7 +187,7 @@ export function Popover({
               anchor={anchor}
               side="bottom"
               align={align}
-              positionMethod={touch ? 'fixed' : 'absolute'}
+              positionMethod={phone ? 'fixed' : 'absolute'}
               sideOffset={() => offsetOf(positioner.current, '--mono-popover-surface-offset')}
               collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
               className={cx(popoverPositioner, axes.layer)}

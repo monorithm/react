@@ -53,7 +53,7 @@ const POPUP = '[data-mono="popover"] [data-part="surface"]'
 async function show(page: Page, id: string) {
   await page.click(`#${id} button`)
   await page.waitForSelector(POPUP)
-  await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, POPUP)
+  await page.waitForFunction((s) => document.querySelector(s)?.matches(':not([data-starting-style])') && document.querySelector(s)?.getAnimations().length === 0, POPUP)
 }
 
 // Each test has its own page. Thus the tests run at the same time.
@@ -195,7 +195,7 @@ describe.concurrent('Popover in Chrome', () => {
         await page.waitForTimeout(500)
         await page.click('[data-mono="bottom-sheet"] [data-part="content"] button')
         await page.waitForSelector(POPUP)
-        await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, POPUP)
+        await page.waitForFunction((s) => document.querySelector(s)?.matches(':not([data-starting-style])') && document.querySelector(s)?.getAnimations().length === 0, POPUP)
         // The side sheet becomes a modal sheet.
         if (id === 'auto') await page.setViewportSize({ width: 600, height: 720 })
         await page.waitForTimeout(500)
@@ -212,7 +212,7 @@ describe.concurrent('Popover in Chrome', () => {
     await page.click('#pointer button')
     await page.fill('[role="dialog"] input', 'hello')
     // The end of the entrance: the popover grows from 98 % of its size.
-    await page.waitForFunction((popup) => document.querySelector(popup)?.getAnimations().length === 0, POPUP)
+    await page.waitForFunction((popup) => document.querySelector(popup)?.matches(':not([data-starting-style])') && document.querySelector(popup)?.getAnimations().length === 0, POPUP)
     const place = await box(page, POPUP)
     // The new header does not have the trigger.
     await page.evaluate(() => document.querySelector<HTMLElement>('#pointer')?.style.setProperty('display', 'none'))
