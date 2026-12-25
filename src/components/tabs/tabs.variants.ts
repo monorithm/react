@@ -42,7 +42,7 @@ export const list = [
 export const tab = [
   'relative inline-flex shrink-0 cursor-pointer select-none items-center whitespace-nowrap outline-none',
   // tabs/density: 40 px for pointer and 52 px for touch. tabs/list: 2 px at the start side and at the end side.
-  'h-(--mono-size-control-lg) px-(--mono-tabs-tab-padding-inline) gap-(--mono-tabs-count-gap)',
+  'min-h-(--mono-size-control-lg) px-(--mono-tabs-tab-padding-inline) gap-(--mono-tabs-count-gap)',
   // tabs/label: the muted text color. tabs/hover: only a device with hover shows the body text color.
   'text-mono-fg-muted not-data-[active]:not-data-[disabled]:hover:text-mono-fg',
   // tabs/selected-sign: the strong text color.
@@ -89,7 +89,7 @@ export const labelLayer = 'col-start-1 row-start-1'
 /** The count: a pill after the label (tabs/count-shape). */
 export const count = [
   'inline-flex shrink-0 items-center justify-center rounded-mono-full tabular-nums leading-none',
-  'h-(--mono-tabs-count-height) min-w-(--mono-tabs-count-min-width) px-(--mono-tabs-count-padding-inline)',
+  'min-h-(--mono-tabs-count-height) min-w-(--mono-tabs-count-min-width) px-(--mono-tabs-count-padding-inline)',
   // tabs/count-shape: the selected fill, the secondary text color, and the strong weight. tabs/density: 12 px and 13 px.
   'bg-mono-selected text-mono-fg-2 text-mono-caption font-mono-strong',
 ].join(' ')
