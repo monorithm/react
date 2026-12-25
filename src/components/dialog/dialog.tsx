@@ -13,6 +13,7 @@ import { giveRef } from '@monorithm/react/lib/give-ref'
 import { useBack } from '@monorithm/react/hooks/use-back'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 
 export interface DialogProps {
   /** confirm: the confirm action is a primary button. destructive: an action that removes data (dialog/variant). */
@@ -47,21 +48,6 @@ export interface DialogProps {
   ref?: Ref<HTMLDivElement>
 }
 
-/** The axes of the place that opened the dialog. The portal is in the body, thus it copies them (theme, density, motion, language, direction). */
-type Axes = { 'data-theme'?: string; 'data-density'?: string; 'data-motion'?: string; lang?: string; dir?: string }
-
-function axesOf(el: Element | null): Axes {
-  if (!el) return {}
-  const dir = el.closest('[dir]')?.getAttribute('dir')
-  return {
-    'data-theme': el.closest('[data-theme]')?.getAttribute('data-theme') ?? undefined,
-    'data-density': el.closest('[data-density]')?.getAttribute('data-density') ?? undefined,
-    'data-motion': el.closest('[data-motion]')?.getAttribute('data-motion') ?? undefined,
-    lang: el.closest('[lang]')?.getAttribute('lang') ?? undefined,
-    dir: dir === 'rtl' || dir === 'ltr' ? dir : undefined,
-  }
-}
-
 export function Dialog({
   variant = 'confirm',
   title,
@@ -90,7 +76,6 @@ export function Dialog({
   const sheet = useMediaQuery(media.belowTablet)
   const titleId = useId()
   const descriptionId = useId()
-  const [axes, setAxes] = useState<Axes>({})
   const triggerRef = useRef<HTMLButtonElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const safeRef = useRef<HTMLButtonElement>(null)
@@ -159,9 +144,8 @@ export function Dialog({
 
   // dialog/return-focus, dialog/return-menu, and dialog/lost-origin.
   const { opener, finalFocus } = useReturnFocus(open, viewportRef, triggerRef)
-  useLayoutEffect(() => {
-    if (open) setAxes(axesOf(opener.current))
-  }, [open, opener])
+  // dialog/axes: the portal is in the body, thus it copies the axes of the place that opened the dialog.
+  const axes = useOverlayAxes(open, () => opener.current)
 
   // dialog/phone-close: Back closes the dialog with no change.
   useBack(open, () => setOpen(false))
@@ -169,7 +153,7 @@ export function Dialog({
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => setOpen(next)}>
       {trigger ? <AlertDialog.Trigger ref={triggerRef} render={trigger} /> : null}
-      <AlertDialog.Portal {...axes}>
+      <AlertDialog.Portal data-theme={axes.theme} data-density={axes.density} data-motion={axes.motion} lang={axes.lang} dir={axes.dir}>
         <AlertDialog.Backdrop ref={scrimRef} data-part="scrim" className={dialogScrim} />
         <AlertDialog.Viewport
           ref={viewportRef}

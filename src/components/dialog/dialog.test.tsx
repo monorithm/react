@@ -70,7 +70,7 @@ describe('Dialog', () => {
       'dialog/scroll-lock', 'dialog/escape', 'dialog/safe-action', 'dialog/confirm-action', 'dialog/return-focus',
       'dialog/lost-origin', 'dialog/scrim', 'dialog/container', 'dialog/layer', 'dialog/width', 'dialog/spacing',
       'dialog/type', 'dialog/density', 'dialog/overflow', 'dialog/footer', 'dialog/footer-phone', 'dialog/phone',
-      'dialog/phone-close', 'dialog/tablet', 'dialog/target', 'dialog/focus', 'dialog/direction', 'dialog/direction-motion',
+      'dialog/phone-close', 'dialog/tablet', 'dialog/target', 'dialog/focus', 'dialog/direction', 'dialog/axes', 'dialog/direction-motion',
       'dialog/motion', 'dialog/motion-phone', 'dialog/motion-reduced', 'dialog/moment', 'dialog/no-direct-feedback',
       'dialog/disabled', 'dialog/forced-colors', 'dialog/surfaces', 'dialog/tv', 'dialog/car', 'dialog/watch', 'dialog/xr', 'dialog/foldable',
       'dialog/return-menu',
@@ -774,6 +774,20 @@ describe('Dialog', () => {
     expect(portal.getAttribute('dir')).toBe('rtl')
     expect(portal.dataset).toMatchObject({ theme: 'light', density: 'touch', motion: 'reduced' })
     expect(dialog().className).toContain('text-start')
+  })
+
+  it('dialog/axes: the open dialog follows the axes of the place that opened it', async () => {
+    const page = (theme: string, density: string, dir: string) => (
+      <div data-theme={theme} data-density={density} dir={dir}>
+        <Delete />
+      </div>
+    )
+    const { rerender } = render(page('light', 'pointer', 'ltr'))
+    await openDialog(userEvent.setup())
+    const portal = dialog().closest('[data-base-ui-portal]') as HTMLElement
+    expect([portal.dataset.theme, portal.dataset.density, portal.dir]).toEqual(['light', 'pointer', 'ltr'])
+    rerender(page('dark', 'touch', 'rtl'))
+    await waitFor(() => expect([portal.dataset.theme, portal.dataset.density, portal.dir]).toEqual(['dark', 'touch', 'rtl']))
   })
 
   it('dialog/direction-motion: the scale starts at the center and the sheet moves on the vertical axis only (measured in Chrome)', async () => {
