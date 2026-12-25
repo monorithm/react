@@ -2,23 +2,26 @@
 
 The React package of the Monorithm Experience Language. It gives the components of the language on Base UI, styled with the tokens of the language through Tailwind 4.
 
-The package has the 20 components of version 1 of the language. The components after version 1 come in parts. A test examines each clause of the contract of each component.
+The package has the components of the language. New components come with each version. A test examines each clause of the contract of each component.
 
 | Group | Components |
 | --- | --- |
 | Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl`, `ActionBar` |
-| Forms | `TextField`, `MoneyField`, `PhoneField`, `Select`, `Combobox`, `MultiCombobox`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `Slider`, `CodeEntry` |
+| Forms | `TextField`, `MoneyField`, `PhoneField`, `Select`, `Combobox`, `MultiCombobox`, `DatePicker`, `DateRangePicker`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `Slider`, `CodeEntry` |
 | Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `KeyValueList`, `Timeline`, `DeadlineNotice`, `Accordion`, `DataTable` |
 | Navigation | `Tabs`, `TabBar`, `Breadcrumb`, `Steps`, `Pagination`, `AppBar`, `Sidebar`, `NavigationRail`, `AppShell` |
-| Overlays | `Menu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `ToastProvider` and `useToast` |
+| Overlays | `Menu`, `CommandMenu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `ToastProvider` and `useToast` |
+| Text | `Text`, `Heading`, `TextLink` |
 | Moments | `FeedbackProvider`, `MomentProvider`, `useMoment` |
 
 Some parts have their own entry point, thus an app loads only the parts that it uses:
 
 | Entry point | Contents |
 | --- | --- |
-| `@monorithm/react/icons` | The 142 icons of the language, for example `IconClose`. An icon has the size of the text and its color. The prop `title` gives an accessible name |
-| `@monorithm/react/media` | `ImageFrame`, `DocumentRow`, `DocumentList` |
+| `@monorithm/react/icons` | The icons of the language, for example `IconClose`. An icon has the size of the text and its color. The prop `title` gives an accessible name |
+| `@monorithm/react/charts` | `Chart`: lines, areas, and bars, with a table of the same values |
+| `@monorithm/react/rich-text` | `Prose`, and the functions that read, clean, and write a rich text: `parseProse`, `cleanProse`, `writeProse`, `proseLength` |
+| `@monorithm/react/media` | `ImageFrame`, `DocumentRow`, `DocumentList`, `AudioPlayer`, `AudioRecorder` |
 
 ## Use the package
 
@@ -41,7 +44,7 @@ npmScopes:
     npmAuthToken: "${GITHUB_TOKEN}"
 ```
 
-3. Install `@monorithm/react`, `react`, `react-dom`, and `tailwindcss` 4.
+3. Install `@monorithm/react`, `react`, `react-dom`, and `tailwindcss` 4. The fonts of the language are Inter, and JetBrains Mono for code. The package does not contain them: load them in your app, or the fonts of the system apply.
 4. In the CSS of the app, import Tailwind, the theme, the tokens, and the geometry of the components. Let Tailwind scan the package:
 
 ```css
