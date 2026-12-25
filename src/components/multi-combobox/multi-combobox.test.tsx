@@ -25,6 +25,21 @@ const part = (name: string) => document.querySelector(`[data-part="${name}"]`)
 const isOpen = () => input().getAttribute('aria-expanded') === 'true'
 const option = (name: string) => screen.getByRole('option', { name })
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+/** A phone. The result turns it: then the window has the width of a tablet. */
+function phone() {
+  const listeners = new Set<() => void>()
+  let narrow = true
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: narrow && query === '(width < 768px)',
+    addEventListener: (_type: string, run: () => void) => listeners.add(run),
+    removeEventListener: (_type: string, run: () => void) => listeners.delete(run),
+  }))
+  return () =>
+    act(() => {
+      narrow = false
+      for (const run of listeners) run()
+    })
+}
 /** The user types in the HTML of the server before the page runs. The focus is in the field, or the user moved on. */
 const typeEarly = (field: ReactNode, text: string, stays: boolean) => {
   const container = document.body.appendChild(document.createElement('div'))
@@ -410,6 +425,22 @@ describe('MultiCombobox', () => {
     const search = within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('combobox')
     await user.type(search, 'st{Enter}n')
     expect([chips(), search.value]).toEqual([['East'], 'n'])
+  })
+
+  it('multi-combobox/screen: a phone that turns keeps the open search, its text, and the focus', async () => {
+    const turn = phone()
+    const user = userEvent.setup()
+    render(<Regions container={undefined} />)
+    await user.click(input())
+    const search = within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('combobox')
+    await user.type(search, 'coa')
+    turn()
+    await wait(50)
+    expect([document.activeElement, search.value]).toEqual([search, 'coa'])
+    await user.click(screen.getByRole('option', { name: 'Coast' }))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect([chips(), input().tagName, document.activeElement]).toEqual([['Coast'], 'INPUT', input()])
   })
 
   it('multi-combobox/screen: two fast keys on the closed field are in the search, in their sequence', async () => {
