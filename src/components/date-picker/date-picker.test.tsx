@@ -496,8 +496,8 @@ describe('Date picker', () => {
     expect([write.mock.calls, control.dataset.empty]).toEqual([[], undefined])
     fireEvent.click(screen.getByText('Reset'))
     await waitFor(() => expect(control.dataset.empty).toBe(''))
-    // Safari removes the part only when the value changes, thus a full date comes first.
-    expect(write.mock.calls).toEqual([['2000-01-01'], ['']])
+    // Safari removes the part only when the value changes, thus a full date comes first. The second empty value gives a new validity.
+    expect(write.mock.calls).toEqual([['2000-01-01'], [''], ['']])
   })
 
   it('date-picker/not-permitted: each field of the form examines its text, and the first one gets the focus', async () => {

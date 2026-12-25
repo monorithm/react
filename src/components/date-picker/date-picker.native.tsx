@@ -41,13 +41,9 @@ export function useSystemInput(
   useEffect(() => {
     // date-picker/reset: after a reset of the form, React has the same empty value, and it does not write it to the input.
     const input = control.current as HTMLInputElement | null
-    if (last.current && !part && input?.validity.badInput) {
-      // Safari removes a part of a date only when the value changes: the input first gets a full date. Safari then keeps its old
-      // result of the examination until the message of the app is written again.
-      input.value = '2000-01-01'
-      input.value = ''
-      input.setCustomValidity(input.validity.customError ? input.validationMessage : '')
-    }
+    // Safari removes a part of a date only when the value changes, thus the input first gets a full date. Safari then examines the
+    // value before it removes the part, thus the input gets the empty value two times.
+    if (last.current && !part && input?.validity.badInput) for (const value of ['2000-01-01', '', '']) input.value = value
     last.current = part
   }, [part])
   // The browser examines the inputs of the form when it sends. The Form of the language and an app can stop this.
