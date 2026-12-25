@@ -3,13 +3,17 @@
 // no list in static markup, thus these tests examine the list.
 import fs from 'node:fs'
 import path from 'node:path'
+import { createRef, StrictMode, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { BottomSheet } from '../bottom-sheet/bottom-sheet'
+import { Dialog } from '../dialog/dialog'
 import { Select, type SelectProps } from './select'
 import { PHONE_MEDIA } from './select.native'
 import type { SelectOption } from './select.option'
@@ -76,7 +80,8 @@ describe('Select', () => {
       'select/max-height', 'select/system-picker', 'select/direction', 'select/motion', 'select/motion-reduced',
       'select/moment', 'select/no-direct-feedback', 'select/disabled', 'select/disabled-option', 'select/error',
       'select/error-motion', 'select/error-time', 'select/form', 'select/surfaces', 'select/tv', 'select/car',
-      'select/watch', 'select/xr',
+      'select/watch', 'select/xr', 'select/reset', 'select/autofill', 'select/required', 'select/field-focus', 'select/layer',
+      'select/picker-change',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -493,6 +498,23 @@ describe('Select', () => {
     expect(moments()).toEqual(['select:open', 'select:close'])
   })
 
+  it.each([false, true])('select/moment: the error emits error one time when it shows, and a disabled select shows no error (native: %s)', (native) => {
+    const onMoment = vi.fn<(e: MomentEvent) => void>()
+    const field = (error?: string, disabled?: boolean) => (
+      <MomentProvider onMoment={onMoment}>
+        <Category native={native} error={error} disabled={disabled} />
+      </MomentProvider>
+    )
+    const { rerender } = render(field())
+    rerender(field('Select a category.'))
+    rerender(field('Select a category. Then try again.'))
+    expect(onMoment.mock.calls.map(([e]) => [e.moment, e.source])).toEqual([['error', 'select']])
+    rerender(field())
+    rerender(field('Select a category.', true))
+    expect(onMoment).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Select a category.')).toBeNull()
+  })
+
   it('select/moment: the picker of the system emits open, select, and close; a disabled select emits no moment', async () => {
     const onMoment = vi.fn<(e: MomentEvent) => void>()
     render(
@@ -518,15 +540,14 @@ describe('Select', () => {
     expect(onMoment).not.toHaveBeenCalled()
   })
 
-  it('select/no-direct-feedback: the select calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('select/no-direct-feedback: the select starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Category />)
     const user = userEvent.setup()
     await openList(user)
     await user.click(screen.getByRole('option', { name: 'Toys' }))
     await waitFor(() => expect(isOpen()).toBe(false))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('select/disabled: it stays in the focus order, its list does not open, and its help text tells why', async () => {
@@ -625,6 +646,225 @@ describe('Select', () => {
     await user.selectOptions(trigger('Native'), 'home')
     expect(new FormData(form).get('category')).toBe('toys')
     expect(new FormData(form).get('native')).toBe('home')
+  })
+
+  /** One task later: the reset of the form is done. */
+  const nextTask = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)))
+  const modes = [
+    ['list', false],
+    ['native select', true],
+  ] as const
+  const valueOf = (el: HTMLElement) => (el instanceof HTMLSelectElement ? (el.selectedOptions[0]?.textContent ?? null) : el.textContent)
+  async function choose(user: User, native: boolean, option: string, name = 'Category') {
+    if (native) return user.selectOptions(trigger(name), option)
+    await openList(user, name)
+    await user.click(screen.getByRole('option', { name: option }))
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+  }
+
+  it.each(modes)('select/reset: a reset of the form brings the first selection back, with no moment, in the %s', async (_, native) => {
+    const onMoment = vi.fn()
+    const onValueChange = vi.fn()
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <form data-testid="form">
+          <Category native={native} defaultValue="home" onValueChange={onValueChange} />
+          <Category native={native} label="Empty" name="empty" />
+        </form>
+      </MomentProvider>,
+    )
+    const user = userEvent.setup()
+    const form = screen.getByTestId('form') as HTMLFormElement
+    await choose(user, native, 'Toys')
+    await choose(user, native, 'Clothes', 'Empty')
+    expect([...new FormData(form).values()]).toEqual(['toys', 'clothes'])
+    onMoment.mockClear()
+    onValueChange.mockClear()
+    form.reset()
+    await nextTask()
+    expect([valueOf(trigger()), valueOf(trigger('Empty'))]).toEqual(['Home', 'Choose a category'])
+    expect([...new FormData(form).values()]).toEqual(['home', ''])
+    expect(onValueChange.mock.calls).toEqual([['home']])
+    expect(onMoment).not.toHaveBeenCalled()
+    // A second reset changes nothing, thus it tells nothing.
+    form.reset()
+    await nextTask()
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(valueOf(trigger())).toBe('Home')
+  })
+
+  it.each(modes)('select/reset: a select of the app that is outside its form follows the reset, in the %s', async (_, native) => {
+    const App = () => {
+      const [value, setValue] = useState<string | null>('home')
+      return <Category native={native} form="order" value={value} defaultValue="clothes" onValueChange={setValue} />
+    }
+    render(
+      <StrictMode>
+        <form id="order" data-testid="form" />
+        <App />
+      </StrictMode>,
+    )
+    ;(screen.getByTestId('form') as HTMLFormElement).reset()
+    await nextTask()
+    expect(valueOf(trigger())).toBe('Clothes')
+  })
+
+  it('select/autofill: the control that the browser fills has the autofill value; an autofill selects an option by its value or its name', async () => {
+    const onValueChange = vi.fn()
+    render(
+      <form data-testid="form">
+        <Category autoComplete="country" onValueChange={onValueChange} />
+        <Category label="Native" name="native" native autoComplete="country" />
+      </form>,
+    )
+    expect(trigger('Native').getAttribute('autocomplete')).toBe('country')
+    const input = document.querySelector('input[name="category"]') as HTMLInputElement
+    expect(input.getAttribute('autocomplete')).toBe('country')
+    // The browser fills the input that the form sends.
+    fireEvent.change(input, { target: { value: 'Toys' } })
+    await waitFor(() => expect(trigger().textContent).toBe('Toys'))
+    fireEvent.change(input, { target: { value: 'home' } })
+    await waitFor(() => expect(trigger().textContent).toBe('Home'))
+    fireEvent.change(input, { target: { value: 'food' } })
+    await tick()
+    expect(trigger().textContent).toBe('Home')
+    expect(onValueChange.mock.calls).toEqual([['toys'], ['home']])
+  })
+
+  it.each(modes)('select/required: assistive technology tells the state; the browser does no check, in the %s', (_, native) => {
+    render(
+      <form data-testid="form">
+        <Category native={native} required />
+        <Category native={native} label="Size" name="size" />
+      </form>,
+    )
+    expect(trigger().getAttribute('aria-required')).toBe('true')
+    expect(trigger('Size').hasAttribute('aria-required')).toBe(false)
+    expect(document.querySelector('[required]')).toBeNull()
+    expect((screen.getByTestId('form') as HTMLFormElement).checkValidity()).toBe(true)
+  })
+
+  it.each(modes)('select/field-focus: one message when the focus comes in and one when it goes out, in the %s', async (_, native) => {
+    const calls: string[] = []
+    render(
+      <div>
+        <button type="button">Before</button>
+        <Category native={native} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+        <button type="button">After</button>
+      </div>,
+    )
+    const user = userEvent.setup()
+    await user.tab()
+    await user.tab()
+    expect(calls).toEqual(['focus'])
+    await choose(user, native, 'Toys')
+    await tick()
+    expect(document.activeElement).toBe(trigger())
+    expect(calls).toEqual(['focus'])
+    await user.tab()
+    expect(calls).toEqual(['focus', 'blur'])
+  })
+
+  it('select/field-focus: a list that closes gives the focus back with no message; Tab from the open list goes out one time', async () => {
+    const calls: string[] = []
+    render(
+      <div>
+        <Category onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+        <button type="button">After</button>
+      </div>,
+    )
+    const user = userEvent.setup()
+    await openList(user)
+    await waitFor(() => expect(document.activeElement?.closest('[data-part="list"]')).toBeTruthy())
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(trigger()))
+    await tick()
+    expect(calls).toEqual(['focus'])
+    // A press on the page is in the test of the browser: jsdom does not give the focus back after it.
+    await openList(user)
+    await waitFor(() => expect(document.activeElement?.closest('[data-part="list"]')).toBeTruthy())
+    await user.tab()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' })))
+    await tick()
+    expect(calls).toEqual(['focus', 'blur'])
+  })
+
+  it('select/layer: the list is above the page; from a bottom sheet or a dialog, it has the layer of that surface', async () => {
+    const layer = async (name: string) => {
+      const user = userEvent.setup()
+      await openList(user, name)
+      const positioner = (await screen.findByRole('listbox')).closest('[data-mono="select"]') as HTMLElement
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+      return [...positioner.classList].filter((c) => c.startsWith('z-'))
+    }
+    const page = render(<Category />)
+    expect(await layer('Category')).toEqual(['z-(--mono-layer-popover)'])
+    page.unmount()
+    const sheet = render(
+      <BottomSheet title="Filters" defaultOpen>
+        <Category />
+      </BottomSheet>,
+    )
+    expect(await layer('Category')).toEqual(['z-(--mono-layer-dialog)'])
+    // Escape closes the list only.
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy()
+    sheet.unmount()
+    render(<Dialog defaultOpen title="Move the product?" description={<Category />} confirmLabel="Move product" cancelLabel="Keep" />)
+    expect(await layer('Category')).toEqual(['z-(--mono-layer-dialog)'])
+  })
+
+  it('select/picker-change: when the primary input changes, the value and the focus stay', async () => {
+    let phone = false
+    const listeners = new Set<() => void>()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return phone && query === PHONE_MEDIA
+      },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }))
+    const change = (next: boolean) =>
+      act(() => {
+        phone = next
+        for (const listener of [...listeners]) listener()
+      })
+    const calls: string[] = []
+    const ref = createRef<HTMLElement>()
+    render(<Category ref={ref} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />)
+    const user = userEvent.setup()
+    await choose(user, false, 'Toys')
+    await waitFor(() => expect(document.activeElement).toBe(trigger()))
+    change(true)
+    expect(trigger().tagName).toBe('SELECT')
+    expect(valueOf(trigger())).toBe('Toys')
+    expect(document.activeElement).toBe(trigger())
+    expect(ref.current).toBe(trigger())
+    change(false)
+    expect(trigger().tagName).toBe('BUTTON')
+    expect(valueOf(trigger())).toBe('Toys')
+    expect(document.activeElement).toBe(trigger())
+    // With the list open, the focus is in the list. It goes to the new control.
+    await openList(user)
+    await waitFor(() => expect(document.activeElement?.closest('[data-part="list"]')).toBeTruthy())
+    change(true)
+    await tick()
+    expect(document.activeElement).toBe(trigger())
+    expect(calls).toEqual(['focus'])
+    act(() => trigger().blur())
+    expect(calls).toEqual(['focus', 'blur'])
+  })
+
+  it.each(modes)('select/surfaces: the ref, the id, and the attributes go to the control; the classes go to the root, in the %s', (_, native) => {
+    const ref = createRef<HTMLElement>()
+    render(<Category ref={ref} native={native} id="category" className="mine" aria-describedby="more" data-testid="control" help="Buyers filter by it" />)
+    const control = trigger()
+    expect(ref.current).toBe(control)
+    expect(control.id).toBe('category')
+    expect(screen.getByTestId('control')).toBe(control)
+    expect(control.getAttribute('aria-describedby')?.split(' ')[0]).toBe('more')
+    expect(control.className).not.toContain('mine')
+    expect(control.closest('[data-mono="select"]')?.classList.contains('mine')).toBe(true)
   })
 
   it('select/surfaces: the list and the native select have the same label, help text, error, and stored value', () => {

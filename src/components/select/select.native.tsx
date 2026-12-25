@@ -1,51 +1,67 @@
 // The native mode of the Select (contract: ir/contracts/select.json, select/system-picker). On a phone, a native
 // <select> opens the picker of the system. The trigger keeps the look of the language, and the field keeps the same
 // label, help text, error, and form value as the list mode (select/surfaces).
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
-import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useMediaQuery } from '@monorithm/react/hooks/use-media-query'
+import type { Moment } from '@monorithm/react/lib/moments'
 import { IconChevron } from '@monorithm/react/icons'
 import type { SelectProps } from './select'
 import { SelectLabelText, SelectMessage } from './select.field'
+import type { SelectState } from './select.state'
 import { selectChevron, selectField, selectLabel, selectNativeChevron, selectNativeEnd, selectTrigger } from './select.variants'
 
 /** The media of a phone: touch is the primary input, and the device has no hover. */
 export const PHONE_MEDIA = '(hover: none) and (pointer: coarse)'
 
-const phoneQuery = (): MediaQueryList | undefined =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(PHONE_MEDIA) : undefined
-
-function subscribe(onChange: () => void): () => void {
-  const query = phoneQuery()
-  query?.addEventListener('change', onChange)
-  return () => query?.removeEventListener('change', onChange)
-}
-
 /**
  * True on a phone (select/system-picker). The server and the first render of the client give false. Thus the
  * hydration matches, and a phone then changes to the native select.
  */
-export function useSystemPicker(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => phoneQuery()?.matches === true,
-    () => false,
-  )
-}
+export const useSystemPicker = (): boolean => useMediaQuery(PHONE_MEDIA)
 
 // The keys that open the picker of a native select.
 const opens = (key: string, alt: boolean) => key === ' ' || key === 'F4' || (alt && (key === 'ArrowDown' || key === 'ArrowUp'))
 
-export function SelectNative(props: SelectProps) {
-  const { label, options, value, defaultValue, onValueChange, placeholder, error, optional, size = 'md', disabled, required, name, form, className } = props
-  const help = disabled && props.disabledReason ? props.disabledReason : props.help
-  const emit = useMoment('select')
+/** The properties of a mode: the properties of the Select, and the state that the two modes share. */
+export interface SelectModeProps extends Omit<SelectProps, 'native' | 'value' | 'defaultValue' | 'onValueChange' | 'ref' | 'onFocus' | 'onBlur'> {
+  state: SelectState
+  emit: (moment: Moment) => void
+}
+
+export function SelectNative({
+  state,
+  emit,
+  label,
+  options,
+  placeholder,
+  help: helpText,
+  error: errorText,
+  disabledReason,
+  optional,
+  optionalLabel = '(optional)',
+  size = 'md',
+  disabled,
+  required,
+  name,
+  form,
+  autoComplete,
+  id: ownId,
+  className,
+  'aria-describedby': describedByProp,
+  // These two are for the list. The browser does not tell when the picker of the system opens.
+  defaultOpen: _defaultOpen,
+  onOpenChange: _onOpenChange,
+  // The data attributes go to the control.
+  ...data
+}: SelectModeProps) {
+  const help = disabled && disabledReason ? disabledReason : helpText
+  // select/disabled: a disabled select shows its cause and no error.
+  const error = disabled ? undefined : errorText
   const autoId = useId()
-  const id = props.id ?? autoId
+  const id = ownId ?? autoId
   const messageId = useId()
-  const ref = useRef<HTMLSelectElement>(null)
-  const [own, setOwn] = useState(defaultValue ?? '')
-  const shown = value !== undefined ? (value ?? '') : own
+  const shown = state.value ?? ''
   // select/moment: the picker of the system tells no open state. The select keeps it from the press, the change, the
   // blur, and the cancel of the picker.
   const open = useRef(false)
@@ -63,31 +79,34 @@ export function SelectNative(props: SelectProps) {
   const hideRef = useRef(hide)
   hideRef.current = hide
   useEffect(() => {
-    const el = ref.current
+    const el = state.control.current
     const onCancel = () => hideRef.current()
     el?.addEventListener('cancel', onCancel)
     return () => el?.removeEventListener('cancel', onCancel)
-  }, [])
+  }, [state.control])
   return (
     <div data-mono="select" data-size={size} data-native="" className={cx(selectField, className)}>
       <label htmlFor={id} data-part="label" className={selectLabel}>
-        <SelectLabelText label={label} optional={optional} optionalLabel={props.optionalLabel ?? '(optional)'} />
+        <SelectLabelText label={label} optional={optional} optionalLabel={optionalLabel} />
       </label>
       <div className="relative">
         <select
-          ref={ref}
+          {...data}
+          ref={state.setControl}
           id={id}
           // select/disabled: a disabled select sends no value, as a disabled native select.
           name={disabled ? undefined : name}
           form={form}
           value={shown}
-          required={required}
+          autoComplete={autoComplete}
+          // select/required: assistive technology tells the state. The browser does no check, thus it shows no message.
+          aria-required={required || undefined}
           // select/disabled: the select stays in the focus order. Thus it has aria-disabled, not the disabled attribute,
           // and the handlers stop the press, the keys, and the change.
           aria-disabled={disabled || undefined}
           data-disabled={disabled ? '' : undefined}
           aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy(props['aria-describedby'], Boolean(error || help) && messageId)}
+          aria-describedby={describedBy(describedByProp, Boolean(error || help) && messageId)}
           data-part="trigger"
           data-placeholder={shown === '' ? '' : undefined}
           onMouseDown={(event) => {
@@ -107,13 +126,14 @@ export function SelectNative(props: SelectProps) {
             // A disabled select keeps its value: the controlled value puts the old option back.
             if (disabled) return
             const next = event.currentTarget.value
-            // select/moment: select comes at the change of the value, before close.
-            emit('select')
-            setOwn(next)
-            onValueChange?.(next === '' ? null : next)
+            state.change(next === '' ? null : next)
             hide()
           }}
-          onBlur={hide}
+          onFocus={state.focus.enter}
+          onBlur={(event) => {
+            hide()
+            state.focus.leave(event)
+          }}
           className={cx(
             selectTrigger(size, Boolean(error), Boolean(disabled)),
             selectNativeEnd,
