@@ -1,11 +1,12 @@
 // The tests of the Pagination. Each name starts with the id of a clause of ir/contracts/pagination.json.
 import fs from 'node:fs'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { type ComponentProps, createRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { Pagination } from '.'
@@ -37,7 +38,7 @@ function More({ start = 20, onLoad }: { start?: number; onLoad?: () => void }) {
       layout="load-more"
       shown={shown}
       total={50}
-      countText={(n, total) => `${n} of ${total} orders`}
+      messages={{ count: (n, total) => `${n} of ${total} orders` }}
       onLoadMore={() => {
         setShown(Math.min(shown + 20, 50))
         onLoad?.()
@@ -66,10 +67,60 @@ describe('Pagination', () => {
     expect(await violations(container)).toEqual([])
   })
 
+  it('pagination/role: the app gives the texts in its language, and the locale gives the digits of the default texts', () => {
+    const load = { shown: 1200, total: 5000, locale: 'de-DE' }
+    const { rerender } = render(<Pagination page={1200} pageCount={5000} {...load} />)
+    expect(screen.getByRole('button', { name: 'Page 1.200' }).textContent).toBe('1.200')
+    expect(screen.getByRole('status').textContent).toBe('1.200 of 5.000')
+    const messages = { page: (page: number) => `Seite ${page}`, previousPage: 'Zurueck', loadMore: 'Mehr laden' }
+    rerender(<Pagination page={1} pageCount={3} {...load} messages={messages} />)
+    // A text that the app does not give stays in English.
+    expect(within(screen.getByRole('navigation')).getAllByRole('button').map((el) => el.getAttribute('aria-label'))).toEqual(['Zurueck', 'Seite 1', 'Seite 2', 'Seite 3', 'Next page'])
+    expect(screen.getByRole('button', { name: 'Mehr laden' })).toBeTruthy()
+    // A translation that is missing gives the English text.
+    rerender(<Pagination page={1} pageCount={3} {...load} messages={{ nextPage: undefined, count: undefined }} />)
+    expect([screen.getByRole('button', { name: 'Next page' }).tagName, screen.getByRole('status').textContent]).toEqual(['BUTTON', '1.200 of 5.000'])
+  })
+
   it('pagination/current: one page is the current page', async () => {
     const { container } = render(<Pages />)
     await userEvent.click(button('Page 2'))
     expect([...container.querySelectorAll('[aria-current="page"]')].map((el) => el.textContent)).toEqual(['2'])
+  })
+
+  it('pagination/current: after a list becomes shorter, the last page is the current page', async () => {
+    const onPageChange = vi.fn()
+    const { container, rerender } = render(<Pagination layout="pages" page={12} pageCount={5} onPageChange={onPageChange} />)
+    const current = () => [...container.querySelectorAll('[aria-current="page"]')].map((el) => el.textContent)
+    expect(current()).toEqual(['5'])
+    expect(button('Next page').getAttribute('aria-disabled')).toBe('true')
+    // The component does not change the page of the app with no action of the user.
+    expect(onPageChange).not.toHaveBeenCalled()
+    await userEvent.click(button('Previous page'))
+    expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([4])
+    rerender(<Pagination layout="pages" page={0} pageCount={5} />)
+    expect(current()).toEqual(['1'])
+  })
+
+  it('pagination/current: a page that is not a number is the first page', async () => {
+    const onPageChange = vi.fn()
+    const { container, rerender } = render(<Pagination layout="pages" page={Number('abc')} pageCount={5} onPageChange={onPageChange} />)
+    const current = () => [...container.querySelectorAll('[aria-current="page"]')].map((el) => el.textContent)
+    expect(current()).toEqual(['1'])
+    await userEvent.click(button('Next page'))
+    expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([2])
+    rerender(<Pagination layout="pages" page={2.5} pageCount={5} />)
+    expect(current()).toEqual(['2'])
+    // The number of the pages is not known before the list loads.
+    rerender(<Pagination layout="pages" page={1} pageCount={Number.NaN} />)
+    expect(screen.queryByRole('navigation')).toBeNull()
+  })
+
+  it('pagination/role: the name of a page has the number that shows', () => {
+    const { container } = render(<Pagination layout="pages" page={1200} pageCount={5000} locale="en" />)
+    const pages = [...container.querySelectorAll('[data-part="page"]')]
+    expect(pages.map((el) => [el.textContent, el.getAttribute('aria-label')])).toContainEqual(['5,000', 'Page 5,000'])
+    expect(pages.every((el) => el.getAttribute('aria-label')?.includes(el.textContent ?? '?'))).toBe(true)
   })
 
   it('pagination/window: the ends, the current page, and the pages next to it show', () => {
@@ -109,6 +160,26 @@ describe('Pagination', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Next page' }))
     expect(onPageChange.mock.calls[0]?.[0]).toBe(2)
     expect(await violations(container)).toEqual([])
+  })
+
+  it('pagination/url: a click with a modifier key opens a link in a different tab, also the current page; a button has only one click', () => {
+    const onPageChange = vi.fn()
+    const pages = { layout: 'pages', page: 1, pageCount: 3, onPageChange } as const
+    const { rerender } = render(<Pagination {...pages} href={(n) => `#page=${n}`} />)
+    // fireEvent gives false when the component stops the default action of the browser.
+    const open = (name: string, init?: MouseEventInit) => fireEvent.click(screen.getByLabelText(name), init)
+    expect([open('Page 2', { ctrlKey: true }), open('Page 2', { metaKey: true }), open('Page 1', { ctrlKey: true }), open('Page 1')]).toEqual([true, true, true, false])
+    expect(onPageChange).not.toHaveBeenCalled()
+    rerender(<Pagination {...pages} />)
+    open('Page 2', { ctrlKey: true })
+    expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([2])
+  })
+
+  it('pagination/url: the link of a router keeps its URL and gets the props of the page', () => {
+    render(<Pagination layout="pages" page={1} pageCount={3} render={(n) => <a href={`#route=${n}`} data-route={n} />} />)
+    const link = screen.getByRole('link', { name: 'Page 2' })
+    expect([link.getAttribute('href'), link.dataset.route, link.textContent]).toEqual(['#route=2', '2', '2'])
+    expect(screen.getByRole('link', { name: 'Page 1' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('pagination/count: the count is a polite status', () => {
@@ -164,11 +235,35 @@ describe('Pagination', () => {
     expect(events.at(-1)).toEqual({ moment: 'press', variant: undefined, source: 'button' })
   })
 
-  it('pagination/no-direct-feedback: a change starts no vibration', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('pagination/no-direct-feedback: a change starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Pages />)
     await userEvent.click(button('Page 2'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
+  })
+
+  it('the id, the class, the description, and the other attributes are on the root', () => {
+    const ref = createRef<HTMLDivElement>()
+    render(<Pagination layout="pages" page={1} pageCount={3} ref={ref} id="one" className="order-1" aria-describedby="note" data-testid="root" />)
+    const root = screen.getByTestId('root')
+    expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'one', true, 'note', 'pagination'])
+  })
+
+  it('pagination/ends: the link of a router keeps the focus when it becomes disabled', async () => {
+    const RouterLink = (props: ComponentProps<'a'>) => <a {...props} data-router="yes" />
+    const route = (n: number) => <RouterLink href={`#route=${n}`} />
+    const { rerender } = render(<Pagination layout="pages" page={2} pageCount={3} render={route} />)
+    screen.getByRole('link', { name: 'Next page' }).focus()
+    rerender(<Pagination layout="pages" page={3} pageCount={3} render={route} />)
+    const next = screen.getByRole('link', { name: 'Next page' })
+    expect([next.getAttribute('aria-disabled'), next.dataset.router]).toEqual(['true', undefined])
+    expect(document.activeElement).toBe(next)
+  })
+
+  it('pagination/focus: when the page with the focus goes away, the current page gets the focus', () => {
+    const { rerender } = render(<Pagination layout="pages" page={5} pageCount={10} />)
+    button('Page 5').focus()
+    rerender(<Pagination layout="pages" page={10} pageCount={10} />)
+    expect(document.activeElement).toBe(button('Page 10'))
   })
 })
