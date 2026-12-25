@@ -10,14 +10,13 @@ import {
   type MouseEvent,
   type ReactNode,
   type Ref,
-  useEffect,
-  useEffectEvent,
   useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react'
+import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useFocusExit } from '@monorithm/react/hooks/use-focus-exit'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -55,9 +54,9 @@ export interface OptionGroupProps {
   value?: string | null
   /**
    * The selected option at the start and after a reset of the form. With no value, the group starts with no selection
-   * (option-group/form).
+   * (option-group/form). null: a reset gives no selection, also when the app controls the group.
    */
-  defaultValue?: string
+  defaultValue?: string | null
   /**
    * Called at the change of the selection, with the value of the selected option. A reset of the form brings defaultValue
    * back, or the value of the first render. It calls the function only if the value changed. The value is null only at a
@@ -100,6 +99,9 @@ const directionOf = (element: HTMLElement): TextDirection =>
 
 /** The focus comes from outside the group, or it leaves the group. */
 const crosses = (event: FocusEvent<HTMLDivElement>): boolean => !event.currentTarget.contains(event.relatedTarget)
+
+/** A key event of Base UI: the component can stop the handler of Base UI. */
+type BaseKeyEvent = KeyboardEvent<HTMLDivElement> & { preventBaseUIHandler: () => void }
 
 const OPTION = '[role="radio"]'
 const AVAILABLE = `${OPTION}:not([aria-disabled="true"])`
@@ -188,15 +190,9 @@ export function OptionGroup({
   }
   useLayoutEffect(readDirection, [])
 
-  // option-group/moment: the moment error comes one time, in the frame in which the error shows. A disabled group shows its
-  // cause and no error (option-group/disabled).
+  // option-group/moment and option-group/disabled: a disabled group shows its cause and no error.
   const invalid = !disabled && Boolean(error)
-  const wasInvalid = useRef(invalid)
-  const onError = useEffectEvent(() => emit('error'))
-  useEffect(() => {
-    if (invalid && !wasInvalid.current) onError()
-    wasInvalid.current = invalid
-  }, [invalid])
+  useErrorMoment(emit, invalid)
 
   // The app can remove the option that has the focus. The browser then gives the focus to the body, with no event in
   // React. Each option gives the focus to the nearest available option (useFocusExit). If there is none, the group takes
@@ -221,9 +217,15 @@ export function OptionGroup({
     hasFocus.current = false
     onBlur?.(event)
   }
+  // After an arrow key, Base UI selects the next option that gets the focus. A key that moves nothing must not do this: the
+  // focus can go to a different option later, for example when the app removes the selected one.
+  const keyStart = (event: BaseKeyEvent) => {
+    const others = [...event.currentTarget.querySelectorAll(AVAILABLE)].some((o) => o !== event.target)
+    if (!others || event.altKey || event.ctrlKey || event.metaKey) event.preventBaseUIHandler()
+  }
   // option-group/keyboard: Base UI does not go around the end of the group from an option that is not available. The focus
   // is there when this option is the selected one, or when it is not available from now on.
-  const arrowKey = (event: KeyboardEvent<HTMLDivElement> & { preventBaseUIHandler: () => void }) => {
+  const arrowKey = (event: BaseKeyEvent) => {
     const { key, currentTarget, altKey, ctrlKey, metaKey } = event
     const forward = key === 'ArrowDown' || key === (direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight')
     const back = key === 'ArrowUp' || key === (direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft')
@@ -278,6 +280,7 @@ export function OptionGroup({
           disabled={disabled}
           onFocus={focusIn}
           onBlur={focusOut}
+          onKeyDownCapture={keyStart}
           onKeyDown={arrowKey}
           onMouseDown={pressStart}
           // option-group/moment: the moment comes at the change. A press on the selected option makes no change.
