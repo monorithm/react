@@ -20,7 +20,8 @@ import {
   accordionText,
   accordionTitle,
 } from './accordion.variants'
-import { keepInView } from './accordion.view'
+import { usePopupFocus } from './accordion.focus'
+import { keepInView, partOf, useSectionInView } from './accordion.view'
 
 /** The heading level of the headers. The screen sets it: the level after the heading above the accordion. */
 export type AccordionHeadingLevel = 2 | 3 | 4 | 5 | 6
@@ -57,9 +58,6 @@ export interface AccordionProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
 
 const NONE: readonly string[] = []
 
-/** The own part of a section. An accordion in the content of the section has the same parts, but they come later. */
-const partOf = (section: Element | undefined, part: 'header' | 'content') => section?.querySelector<HTMLElement>(`[data-part="${part}"]`)
-
 export function Accordion({ items, multiple = false, value, defaultValue = NONE, onValueChange, headingLevel = 3, className, ref, ...native }: AccordionProps) {
   const emit = useMoment('accordion')
   const root = useRef<HTMLDivElement>(null)
@@ -70,21 +68,23 @@ export function Accordion({ items, multiple = false, value, defaultValue = NONE,
   const open = useMemo(() => (multiple ? [...current] : current.slice(0, 1)), [multiple, current])
   const Heading = `h${headingLevel}` as const
 
+  const asked = useSectionInView(root, items.map((item) => item.value), open)
+
   // accordion/focus-stays: the header of the section that closes gets the focus. If the section goes away, the header of
   // the section in its place gets it.
   const focused = useRef(0)
-  useKeptFocus(root, (lost) => {
+  const inPlace = () => {
     const sections = [...(root.current?.children ?? [])]
-    return partOf(sections.find((section) => section.contains(lost)) ?? sections[focused.current] ?? sections.at(-1), 'header')
-  })
-
-  /** accordion/in-view: only a section above the header moves it. */
-  const show = (index: number) => {
-    const sections = [...(root.current?.children ?? [])]
-    const header = partOf(sections[index], 'header')
-    if (!header || !items.slice(0, index).some((item) => open.includes(item.value))) return
-    keepInView(header, sections.flatMap((section) => partOf(section, 'content') ?? []))
+    const header = partOf(sections[focused.current] ?? sections.at(-1), 'header')
+    if (header) keepInView(header, [])
+    return header
   }
+  useKeptFocus(root, (lost) => partOf([...(root.current?.children ?? [])].find((section) => section.contains(lost)), 'header') ?? inPlace())
+  const popup = usePopupFocus(root, open, (value) => {
+    const index = items.findIndex((item) => item.value === value)
+    if (index >= 0) focused.current = index
+    inPlace()?.focus({ preventScroll: true })
+  })
 
   return (
     <Base.Root
@@ -109,14 +109,21 @@ export function Accordion({ items, multiple = false, value, defaultValue = NONE,
           data-part="section"
           // accordion/moment: Base UI calls this only for the section of the press. Thus a section that closes because a
           // different section opens emits no moment.
-          onOpenChange={(next, { reason }) => {
+          onOpenChange={(next, details) => {
+            const { event, reason } = details
+            // accordion/find: the event of the search also goes up from an accordion in the content of this section.
+            if (event.type === 'beforematch' && event.target !== partOf(root.current?.children[i], 'content')) {
+              details.cancel()
+              return
+            }
+            asked.current = { value: item.value, press: reason === 'trigger-press' }
             emit(next ? 'open' : 'close')
-            // The search of the browser also opens a section. Then the browser moves the page to the text.
-            if (next && reason === 'trigger-press') show(i)
           }}
           onFocus={() => {
             focused.current = i
+            popup.enter(item.value)
           }}
+          onBlur={popup.leave}
           className={accordionSection}
         >
           <Base.Header render={<Heading />}>

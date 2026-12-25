@@ -22,11 +22,20 @@ beforeAll(async () => {
       tall: at(620, 380),
       tallReduced: at(920, 380, 'data-density="pointer" data-motion="reduced"'),
       steps: at(20, 560),
+      long1: at(20, 760),
+      late: at(320, 760),
+      picks: at(20, 640),
+      nested: at(620, 260),
+      nestedMany: at(920, 260),
     },
     `
 import { useState } from 'react'
 import { Accordion } from '@monorithm/react/components/accordion/accordion'
 import { Button } from '@monorithm/react/components/button/button'
+import { Menu } from '@monorithm/react/components/menu/menu'
+import { Select } from '@monorithm/react/components/select/select'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+window.log = []
 const items = [
   { value: 'care', title: 'Materials', summary: 'Cotton, washable', panel: <Button>Copy</Button> },
   { value: 'delivery', title: 'Delivery', panel: <p>We send each package on the next work day. <a href="#part">Returns</a></p> },
@@ -36,19 +45,40 @@ const long = [{ value: 'long', title: 'A long title that does not fit on one lin
 const one = <Accordion items={items} defaultValue={['care']} />
 const lines = (count) => Array.from({ length: count }, (_, i) => <p key={i}>Line {i + 1}</p>)
 const tall = <Accordion defaultValue={['a']} items={['a', 'b', 'c'].map((value) => ({ value, title: 'Section ' + value, panel: lines(30) }))} />
-function Steps() {
+// The app closes the first section. With "wait", it needs time for each change.
+function Steps({ text = null, wait, make = (next) => <Button onClick={next}>Next</Button> }) {
   const [open, setOpen] = useState(['first'])
+  const change = (next) => (wait === undefined ? setOpen(next) : setTimeout(() => setOpen(next), wait))
   return (
     <Accordion
       value={open}
-      onValueChange={setOpen}
+      onValueChange={change}
       items={[
-        { value: 'first', title: 'First', panel: <Button onClick={() => setOpen(['second'])}>Next</Button> },
-        { value: 'second', title: 'Second', panel: <Button>Complete</Button> },
+        { value: 'first', title: 'First', panel: <>{text}{make(() => change(['second']))}</> },
+        { value: 'second', title: 'Second', panel: <>{text}<Button>Complete</Button></> },
       ]}
     />
   )
 }
+const options = [{ value: 'post', label: 'Post' }, { value: 'shop', label: 'Shop' }]
+const picks = (next) => (
+  <>
+    <Menu label="Menu" items={options.map(({ label }) => ({ label, onSelect: next }))} />
+    <Select label="Select" native={false} options={options} placeholder="None" onValueChange={next} />
+  </>
+)
+const Nested = ({ id, ...props }) => (
+  <MomentProvider onMoment={(e) => window.log.push(e.moment)}>
+    <Accordion
+      {...props}
+      onValueChange={(v) => window.log.push('outer ' + v)}
+      items={[
+        { value: 'o1', title: 'Outer one', panel: <Accordion onValueChange={(v) => window.log.push('inner ' + v)} items={[{ value: 'i1', title: 'Inner one', panel: 'Text' }, { value: 'i2', title: 'Inner two', panel: <p id={id}>The text of the link</p> }]} /> },
+        { value: 'o2', title: 'Outer two', panel: 'Text' },
+      ]}
+    />
+  </MomentProvider>
+)
 const cells = {
   // Only one cell has the id of a part: a link needs one target.
   pointer: one,
@@ -57,6 +87,11 @@ const cells = {
   tall,
   tallReduced: tall,
   steps: <Steps />,
+  long1: <Steps text={lines(24)} />,
+  late: <Steps text={lines(24)} wait={150} />,
+  picks: <Steps make={picks} />,
+  nested: <Nested id="one" defaultValue={['o1']} />,
+  nestedMany: <Nested id="many" multiple defaultValue={['o2']} />,
 }
 `,
   )
@@ -74,7 +109,7 @@ const styles = (page: Page, selector: string, props: string[], pseudo?: string) 
 
 // Each test has its own page. Thus the tests run at the same time.
 describe.concurrent('Accordion in Chrome', () => {
-  it('accordion/look: the fill, the radius, the ring, and the line between two sections, in the two themes', async () => {
+  it('accordion/look, accordion/density, and accordion/header: the fill, the ring, the lines, the colors, the padding, and the sizes', async () => {
     const page = await client.open()
     const root = (id: string) => `#${id} [data-mono="accordion"]`
     expect(await styles(page, root('pointer'), ['background-color', 'border-radius'])).toEqual(['rgb(20, 20, 20)', '12px'])
@@ -85,10 +120,6 @@ describe.concurrent('Accordion in Chrome', () => {
     expect(await style(page, section(1), 'border-top-width')).toBe('0px')
     expect(await styles(page, section(2), ['border-top-width', 'border-top-color'])).toEqual(['1px', 'rgb(37, 37, 37)'])
     expect(await style(page, '#light [data-part="section"]:nth-child(2)', 'border-top-color')).toBe('rgb(235, 235, 235)')
-  })
-
-  it('accordion/density: 52 px and a title of 15 px for pointer, 56 px and 16 px for touch', async () => {
-    const page = await client.open()
     expect((await box(page, header('pointer', 2))).height).toBe(52)
     expect((await box(page, header('touch', 2))).height).toBe(56)
     expect(await styles(page, part('pointer', 1, 'title'), ['font-size', 'line-height', 'font-weight'])).toEqual(['15px', '20px', '500'])
@@ -96,10 +127,6 @@ describe.concurrent('Accordion in Chrome', () => {
     expect(await styles(page, part('pointer', 1, 'summary'), ['font-size', 'line-height'])).toEqual(['13px', '16px'])
     expect(await styles(page, part('touch', 1, 'summary'), ['font-size', 'line-height'])).toEqual(['14px', '20px'])
     expect(await style(page, '#touch [data-mono="accordion"]', 'border-radius')).toBe('14px')
-  })
-
-  it('accordion/header and accordion/look: the padding, the gaps, the sizes, and the colors', async () => {
-    const page = await client.open()
     const row = await box(page, header('pointer', 1))
     const title = await box(page, part('pointer', 1, 'title'))
     const summary = await box(page, part('pointer', 1, 'summary'))
@@ -134,13 +161,21 @@ describe.concurrent('Accordion in Chrome', () => {
     }
   })
 
-  it('accordion/wrap: a long title and a long word go to more lines, and the header becomes higher', async () => {
+  it('accordion/wrap and accordion/direction: a long title goes to more lines, and in right-to-left the chevron is at the left', async () => {
     const page = await client.open()
     expect((await box(page, header('long', 1))).height).toBeGreaterThan(52)
     expect((await box(page, part('long', 1, 'title'))).height).toBeGreaterThanOrEqual(40)
     expect((await box(page, part('long', 1, 'summary'))).height).toBeGreaterThanOrEqual(32)
     expect(await page.$eval('#long [data-mono="accordion"]', (el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     expect((await box(page, part('long', 1, 'chevron'))).width).toBe(18)
+    const row = await box(page, header('rtl', 1))
+    const title = await box(page, part('rtl', 1, 'title'))
+    const chevron = await box(page, part('rtl', 1, 'chevron'))
+    expect(row.x + row.width - (title.x + title.width)).toBe(16)
+    expect(await style(page, part('rtl', 1, 'title'), 'text-align')).toBe('start')
+    expect(chevron.x - row.x).toBe(16)
+    // A text such as "30 days" keeps the order of its characters.
+    for (const name of ['title', 'summary']) expect(await style(page, `${part('rtl', 1, name)} > bdi`, 'unicode-bidi')).toBe('isolate')
   })
 
   it('accordion/hover: the hover fill, the pressed fill, and with touch only the pressed fill', async () => {
@@ -215,21 +250,19 @@ describe.concurrent('Accordion in Chrome', () => {
     await page.waitForFunction((s) => document.querySelector(s)?.getAttribute('aria-expanded') === 'true', header('pointer', 3))
     expect(await expanded(page, 'pointer')).toEqual([false, false, true])
     await page.waitForFunction((s) => (document.querySelector(s) as HTMLElement).offsetHeight > 30, part('pointer', 3, 'content'))
+    // An accordion in a section: the section around it stays open, or opens with it. The app gets each change one time.
+    const go = async (id: string) => {
+      await page.evaluate((to) => void (location.hash = to), id)
+      await page.waitForFunction((s) => document.querySelector(s)?.checkVisibility({ visibilityProperty: true }), `#${id}`)
+      await page.waitForTimeout(300)
+      return page.evaluate((s) => [document.querySelector(s)?.checkVisibility(), (window as unknown as { log: string[] }).log.splice(0)], `#${id}`)
+    }
+    expect(await go('one')).toEqual([true, ['open', 'inner i2']])
+    const [shows, log] = await go('many')
+    expect([shows, [...(log as string[])].sort()]).toEqual([true, ['inner i2', 'open', 'open', 'outer o2,o1']])
   })
 
-  it('accordion/direction: in right-to-left, the text is at the right and the chevron is at the left', async () => {
-    const page = await client.open()
-    const row = await box(page, header('rtl', 1))
-    const title = await box(page, part('rtl', 1, 'title'))
-    const chevron = await box(page, part('rtl', 1, 'chevron'))
-    expect(row.x + row.width - (title.x + title.width)).toBe(16)
-    expect(await style(page, part('rtl', 1, 'title'), 'text-align')).toBe('start')
-    expect(chevron.x - row.x).toBe(16)
-    // A text such as "30 days" keeps the order of its characters.
-    for (const name of ['title', 'summary']) expect(await style(page, `${part('rtl', 1, name)} > bdi`, 'unicode-bidi')).toBe('isolate')
-  })
-
-  it('accordion/in-view: the header of the press stays in the window when a section above it closes', async () => {
+  it('accordion/in-view: the header of the press stays in the window when a section above it closes, and else the page does not move', async () => {
     /** Presses the second header, and reads its place in each frame of the change. */
     const press = async (page: Page, id: string, key?: string) => {
       const target = header(id, 2)
@@ -267,10 +300,8 @@ describe.concurrent('Accordion in Chrome', () => {
     const shell = await client.open(size)
     await shell.addStyleTag({ content: 'html { scroll-padding-top: 56px }' })
     expect(await press(shell, 'tall')).toEqual({ first: 300, least: 56, last: 56 })
-  })
-
-  it('accordion/in-view: the page does not move when the header stays in the window, or when the search of the browser opens the section', async () => {
-    const page = await client.open({ width: 1280, height: 700 })
+    // The page does not move when the header stays in the window.
+    const page = await client.open(size)
     await page.click(header('pointer', 2))
     await page.waitForTimeout(400)
     expect(await page.evaluate(() => scrollY)).toBe(0)
@@ -284,6 +315,29 @@ describe.concurrent('Accordion in Chrome', () => {
     expect(from).toBeGreaterThan(0)
   })
 
+  it('accordion/in-view: the header of the section that the app closes comes into the window, also some time after the press', async () => {
+    /** The top edge of the two headers after the change, with a first section that is higher than the window. */
+    const after = async (id: string, act: (page: Page) => Promise<unknown>) => {
+      const page = await client.open({ width: 1280, height: 600 })
+      await page.addStyleTag({ content: 'body { min-height: 4000px }' })
+      await page.$eval(`${part(id, 1, 'content')} button`, (el) => el.scrollIntoView({ block: 'center' }))
+      expect((await box(page, header(id, 1))).y).toBeLessThan(0)
+      await act(page)
+      await page.waitForFunction((s) => (document.querySelector(s) as HTMLElement).offsetHeight === 0, part(id, 1, 'content'), { timeout: 5000 })
+      await page.waitForTimeout(100)
+      return [Math.round((await box(page, header(id, 1))).y) + 0, Math.round((await box(page, header(id, 2))).y) + 0]
+    }
+    const next = (id: string) => `${part(id, 1, 'content')} button`
+    // With the keyboard, and with a press that does not move the focus, as in Safari.
+    expect(await after('long1', async (page) => (await page.focus(next('long1')), page.keyboard.press('Enter')))).toEqual([0, 53])
+    expect(await after('long1', (page) => page.$eval(next('long1'), (el) => (el as HTMLElement).click()))).toEqual([0, 53])
+    // The app changes the section 150 ms after the press on the second header: this header stays at the top edge.
+    expect(await after('late', (page) => page.click(header('late', 2)))).toEqual([-53, 0])
+    // The user goes to a different place in this time: the page does not move.
+    const away = await after('late', async (page) => (await page.click(header('late', 2)), page.evaluate(() => scrollTo(0, 3000))))
+    expect(away[0]).toBeLessThan(-1000)
+  })
+
   it('accordion/focus-stays: when the section with the focus closes, its header gets the focus', async () => {
     const page = await client.open()
     await page.focus(`${part('steps', 1, 'content')} button`)
@@ -295,6 +349,23 @@ describe.concurrent('Accordion in Chrome', () => {
     await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Complete')
+    // A choice in a popup of the content closes the section: the popup cannot give the focus back to its control.
+    const item = '[role="menuitem"], [role="option"]'
+    for (const control of ['[aria-haspopup="menu"]', '[role="combobox"]']) {
+      for (const choose of ['Enter', 'a press'] as const) {
+        const other = await client.open()
+        await other.focus(`#picks ${control}`)
+        await other.keyboard.press('Enter')
+        await other.waitForSelector(item)
+        if (choose === 'Enter') {
+          await other.waitForFunction((s) => document.activeElement?.matches(s), item)
+          await other.keyboard.press('Enter')
+        } else await other.click(item)
+        await other.waitForSelector(item, { state: 'hidden' })
+        await other.waitForFunction(() => document.activeElement !== document.body)
+        expect([control, choose, await expanded(other, 'picks'), await other.evaluate(() => document.activeElement?.textContent)]).toEqual([control, choose, [false, true], 'First'])
+      }
+    }
   })
 
   it('accordion/motion: 200 ms with ease-in-out for the height and the chevron, and the content that closes gets no focus', async () => {
