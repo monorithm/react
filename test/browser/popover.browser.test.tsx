@@ -22,15 +22,25 @@ beforeAll(async () => {
       reduced: at(300, 300, 'data-density="pointer" data-motion="reduced"'),
       side: at(500, 300),
       sheet: at(700, 300),
+      auto: at(100, 500),
+      tip: at(300, 500),
+      avatar: at(500, 500),
     },
     `
+import { AvatarButton } from '@monorithm/react/components/avatar/avatar.button'
 import { BottomSheet } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
+import { Tooltip } from '@monorithm/react/components/tooltip/tooltip'
 import { Popover } from '@monorithm/react/components/popover/popover'
 import { Button } from '@monorithm/react/components/button/button'
 const one = (props) => <><Popover trigger={<Button variant="outline">Share</Button>} title="Share the list" description="Each person with the link can see it." {...props}>
   <input aria-label="Link" defaultValue="example.com/list" /><Button>Copy</Button></Popover><button type="button" className="after">After</button></>
 const inSheet = (layout) => <BottomSheet layout={layout} trigger={<Button>Filters</Button>} title="Filters">{one({ container: 'popover' })}</BottomSheet>
-const cells = { pointer: one(), touch: one(), light: one(), rtl: one(), large: one({ size: 'lg' }), bottom: one(), reduced: one(), side: inSheet('side'), sheet: inSheet('bottom') }
+const address = 'https://example.com/lists/7f3c9a1e5b2d4f6a8c0e1b3d5f7a9c2e4b6d8f0a7f3c9a1e5b2d'
+const cells = {
+  pointer: one(), touch: one(), light: one(), rtl: one(), large: one({ size: 'lg', description: address }), bottom: one(), reduced: one(),
+  side: inSheet('side'), sheet: inSheet('bottom'), auto: inSheet(),
+  tip: one({ trigger: <Tooltip label="A link"><Button variant="outline">Share</Button></Tooltip> }), avatar: one({ trigger: <AvatarButton name="Sam Lee" label="Your account" /> }),
+}
 `,
   )
 }, 60_000)
@@ -58,19 +68,31 @@ describe.concurrent('Popover in Chrome', () => {
     expect(popup.width).toBe(300)
   })
 
-  it('popover/position: with no space below, the popover goes above', async () => {
+  it('popover/position: with no space below, the popover goes above, and a phone that turns does not zoom the page out', async () => {
     const page = await client.open()
     await show(page, 'bottom')
     const popup = await box(page, POPUP)
     expect((await box(page, '#bottom button')).y - (popup.y + popup.height)).toBeCloseTo(4, 0)
+    const phone = await client.open({ width: 844, height: 390, isMobile: true, hasTouch: true })
+    await phone.evaluate(() => {
+      document.head.insertAdjacentHTML('beforeend', '<meta name="viewport" content="width=device-width, initial-scale=1">')
+      for (const cell of document.querySelectorAll('body > div:not(#pointer)')) cell.remove()
+      Object.assign((document.querySelector('#pointer') as HTMLElement).style, { left: 'auto', right: '16px', top: '40px' })
+    })
+    await show(phone, 'pointer')
+    await phone.setViewportSize({ width: 390, height: 844 })
+    await phone.waitForTimeout(400)
+    const turned = await box(phone, POPUP)
+    expect([await phone.evaluate(() => [innerWidth, visualViewport?.scale]), turned.x >= 0, turned.x + turned.width <= 390]).toEqual([[390, 1], true, true])
   })
 
-  it('popover/width: the large size is 400 px wide, and the popover stays inside the window', async () => {
+  it('popover/width: the large size is 400 px wide, a long address has more lines, and the popover stays inside the window', async () => {
     const page = await client.open()
     await show(page, 'large')
     const popup = await box(page, POPUP)
     expect(popup.width).toBe(400)
     expect(popup.x + popup.width).toBeLessThanOrEqual(1280)
+    expect(await page.locator(POPUP).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   })
 
   it('popover/direction: in right-to-left, the popover aligns with the right edge of the trigger', async () => {
@@ -81,17 +103,15 @@ describe.concurrent('Popover in Chrome', () => {
     expect(popup.x + popup.width).toBeCloseTo(trigger.x + trigger.width, 0)
   })
 
-  it('popover/look: the padding, the gap, the radius, and the colors of the dark theme', async () => {
+  it('popover/look: the padding, the gap, the radius, and the colors of the two themes', async () => {
     const page = await client.open()
     await show(page, 'pointer')
     expect([await style(page, POPUP, 'padding'), await style(page, POPUP, 'row-gap'), await style(page, POPUP, 'border-radius')]).toEqual(['16px', '12px', '12px'])
     expect(await style(page, POPUP, 'background-color')).toBe('rgb(30, 30, 30)')
     expect(await style(page, `${POPUP} [data-part="title"]`, 'color')).toBe('rgb(245, 245, 245)')
     expect(await style(page, `${POPUP} [data-part="description"]`, 'color')).toBe('rgb(158, 158, 158)')
-  })
-
-  it('popover/look: the colors of the light theme', async () => {
-    const page = await client.open()
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(POPUP, { state: 'detached' })
     await show(page, 'light')
     expect(await style(page, POPUP, 'background-color')).toBe('rgb(255, 255, 255)')
     expect(await style(page, `${POPUP} [data-part="title"]`, 'color')).toBe('rgb(10, 10, 10)')
@@ -130,6 +150,23 @@ describe.concurrent('Popover in Chrome', () => {
     await page.waitForTimeout(250)
     expect(await style(page, '#pointer button', 'background-color')).toBe(hover)
     expect(hover).not.toBe('rgba(0, 0, 0, 0)')
+    // The border of an Avatar button is its hover look.
+    const other = await client.open()
+    const border = () => style(other, '#avatar button', 'border-top-color')
+    const rest = await border()
+    await other.hover('#avatar button')
+    await other.waitForTimeout(250)
+    const strong = await border()
+    await show(other, 'avatar')
+    await other.mouse.move(0, 700)
+    await other.waitForTimeout(250)
+    expect([await border(), strong === rest]).toEqual([strong, false])
+    // When only the tip of the trigger shows, the trigger has its look at rest.
+    await other.keyboard.press('Escape')
+    await other.focus('#tip button')
+    await other.waitForSelector('[role="tooltip"]')
+    await other.waitForTimeout(250)
+    expect(await style(other, '#tip button', 'background-color')).toBe('rgba(0, 0, 0, 0)')
   })
 
   it('popover/motion and popover/motion-reduced: the start of the entrance, with and without motion', async () => {
@@ -149,9 +186,9 @@ describe.concurrent('Popover in Chrome', () => {
     expect(await start(reduced)).toEqual(['1', '0px', '0', '0.15s'])
   })
 
-  it('popover/layer: a popover that opens from a bottom sheet is above the sheet, in its two layouts', async () => {
+  it('popover/layer: a popover that opens from a bottom sheet is above the sheet, in its two layouts and after a change of the window', async () => {
     const tops = await Promise.all(
-      ['side', 'sheet'].map(async (id) => {
+      ['side', 'sheet', 'auto'].map(async (id) => {
         const page = await client.open()
         await page.click(`#${id} button`)
         await page.waitForSelector('[data-mono="bottom-sheet"]')
@@ -159,21 +196,31 @@ describe.concurrent('Popover in Chrome', () => {
         await page.click('[data-mono="bottom-sheet"] [data-part="content"] button')
         await page.waitForSelector(POPUP)
         await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, POPUP)
+        // The side sheet becomes a modal sheet.
+        if (id === 'auto') await page.setViewportSize({ width: 600, height: 720 })
+        await page.waitForTimeout(500)
         const popup = await box(page, POPUP)
         // The element that gets a press at the center of the popover.
         return page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-mono]')?.getAttribute('data-mono'), [popup.x + popup.width / 2, popup.y + 8])
       }),
     )
-    expect(tops).toEqual(['popover', 'popover'])
+    expect(tops).toEqual(['popover', 'popover', 'popover'])
   })
 
-  it('popover/phone: a change of the window keeps the open popover, the typed text, and the focus', async () => {
+  it('popover/phone and popover/trigger-hidden: a change of the window keeps the open popover, the typed text, the focus, and the place', async () => {
     const page = await client.open({ width: 844, height: 390 })
     await page.click('#pointer button')
     await page.fill('[role="dialog"] input', 'hello')
-    await page.setViewportSize({ width: 390, height: 844 })
+    // The end of the entrance: the popover grows from 98 % of its size.
+    await page.waitForFunction((popup) => document.querySelector(popup)?.getAnimations().length === 0, POPUP)
+    const place = await box(page, POPUP)
+    // The new header does not have the trigger.
+    await page.evaluate(() => document.querySelector<HTMLElement>('#pointer')?.style.setProperty('display', 'none'))
+    await page.setViewportSize({ width: 420, height: 844 })
     await page.waitForTimeout(400)
     expect(await page.locator('[role="dialog"] input').inputValue()).toBe('hello')
+    expect(await box(page, POPUP)).toEqual(place)
+    await page.evaluate(() => document.querySelector<HTMLElement>('#pointer')?.style.removeProperty('display'))
     expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Link')
     // The next opening uses the container of the new window. The trigger gets the focus back.
     await page.keyboard.press('Escape')

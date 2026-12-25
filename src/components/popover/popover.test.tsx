@@ -1,8 +1,8 @@
 // The tests of the Popover. Each name starts with the id of a clause of the contract. The browser test
 // (test/browser/popover.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef } from 'react'
+import { createRef, useState } from 'react'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -14,6 +14,7 @@ import { media } from '@monorithm/react/hooks/use-media-query'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { BottomSheet } from '../bottom-sheet/bottom-sheet'
 import { Button } from '../button/button'
+import { Dialog } from '../dialog/dialog'
 import { Tooltip } from '../tooltip/tooltip'
 import { Popover, type PopoverContainer, type PopoverProps } from './popover'
 
@@ -62,7 +63,7 @@ describe('Popover', () => {
     const tested = new Set(
       [
         'role', 'trigger-state', 'use', 'title', 'pointer', 'keyboard', 'tab', 'escape', 'close-action', 'position', 'look', 'width', 'density',
-        'trigger-look', 'layer', 'phone', 'direction', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'car', 'watch', 'xr',
+        'trigger-hidden', 'trigger-look', 'layer', 'axes', 'phone', 'direction', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'car', 'watch', 'xr',
       ].map((id) => `popover/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -159,6 +160,24 @@ describe('Popover', () => {
     await waitFor(() => expect(popover()).toBeTruthy())
   })
 
+  it('popover/keyboard: the app selects the control that gets the focus, in the popover and in the bottom sheet', async () => {
+    const user = userEvent.setup()
+    const copy = createRef<HTMLButtonElement>()
+    for (const container of CONTAINERS) {
+      const { unmount } = render(
+        <Share container={container} initialFocus={copy}>
+          <input aria-label="Link" />
+          <button type="button" ref={copy}>
+            Copy
+          </button>
+        </Share>,
+      )
+      await user.click(trigger())
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy' })))
+      unmount()
+    }
+  })
+
   it('popover/close-action: an action of the content closes the popover', async () => {
     const user = userEvent.setup()
     render(<Share>{({ close }) => <button type="button" onClick={close}>Copy</button>}</Share>)
@@ -166,6 +185,123 @@ describe('Popover', () => {
     await user.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(popover()).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(trigger()))
+  })
+
+  it('popover/close-action: after a dialog that an action of the content opens, the focus goes to the trigger', async () => {
+    function Remove({ container }: { container: PopoverContainer }) {
+      const [ask, setAsk] = useState(false)
+      return (
+        <>
+          <Share container={container}>
+            {({ close }) => (
+              <button
+                type="button"
+                onClick={() => {
+                  close()
+                  setAsk(true)
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </Share>
+          <Dialog title="Remove the list?" description="You cannot get it back." confirmLabel="Remove" cancelLabel="Keep" open={ask} onOpenChange={setAsk} />
+        </>
+      )
+    }
+    const user = userEvent.setup()
+    for (const container of CONTAINERS) {
+      const { unmount } = render(<Remove container={container} />)
+      await user.click(trigger())
+      await user.click(await screen.findByRole('button', { name: 'Remove' }))
+      await screen.findByRole('alertdialog', { name: 'Remove the list?' })
+      await waitFor(() => expect(popover()).toBeNull())
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect([screen.queryByRole('alertdialog'), document.activeElement]).toEqual([null, trigger()]))
+      unmount()
+    }
+  })
+
+  it('popover/close-action: when the action removes the trigger, the focus goes to a place near it', async () => {
+    function Rows() {
+      const [rows, setRows] = useState(['Blue', 'Green', 'Red'])
+      return (
+        <>
+          <button type="button">Before</button>
+          <ul>
+            {rows.map((row) => (
+              <li key={row}>
+                <Popover trigger={<Button>{row}</Button>} title="Options">
+                  {({ close }) => (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        close()
+                        setRows((all) => all.filter((name) => name !== row))
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </Popover>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+    const user = userEvent.setup()
+    render(<Rows />)
+    const row = (name: string) => screen.getByRole('button', { name })
+    row('Green').focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(document.activeElement).toBe(row('Remove')))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect([popover(), document.activeElement]).toEqual([null, row('Red')]))
+    // After a press with a pointer: the list, and not a control that the next Space would press.
+    const matches = Element.prototype.matches
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' ? false : matches.call(this, selector)
+    })
+    onTestFinished(() => spy.mockRestore())
+    await user.click(row('Red'))
+    await user.click(row('Remove'))
+    await waitFor(() => expect([popover(), document.activeElement]).toEqual([null, screen.getByRole('list')]))
+  })
+
+  it('popover/trigger-hidden: when the page hid the trigger, the focus goes to a control near it', async () => {
+    const page = (hidden: boolean) => (
+      <>
+        <header hidden={hidden}>
+          <Share />
+        </header>
+        <button type="button">Next page</button>
+      </>
+    )
+    const { rerender } = render(page(false))
+    const user = userEvent.setup()
+    const next = () => expect([popover(), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'Next page' })])
+    await user.click(trigger())
+    await waitFor(() => expect(popover()?.contains(document.activeElement)).toBe(true))
+    rerender(page(true))
+    await user.keyboard('{Escape}')
+    await waitFor(next)
+    // The popover closes before its first frame: the focus is still on the trigger.
+    rerender(page(false))
+    fireEvent.click(trigger())
+    trigger().focus()
+    rerender(page(true))
+    fireEvent.keyDown(trigger(), { key: 'Escape' })
+    await waitFor(next)
+  })
+
+  it('popover/pointer: a press on a different control closes the popover, and this control keeps the focus', async () => {
+    const user = userEvent.setup()
+    render(<Share />)
+    await user.click(trigger())
+    await user.click(screen.getByRole('button', { name: 'After' }))
+    await waitFor(() => expect(popover()).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }))
   })
 
   it('popover/width: two sizes, and a content with no padding', () => {
@@ -187,13 +323,35 @@ describe('Popover', () => {
     expect([positioner.dataset.theme, positioner.dataset.density, positioner.dataset.motion, positioner.dir]).toEqual(['light', 'touch', 'reduced', 'rtl'])
   })
 
+  it('popover/axes and popover/layer: the open popover follows the theme, the direction, and the layer of its trigger', async () => {
+    const page = (theme: string, dir: string, layer?: string) => (
+      <div data-theme={theme} dir={dir} className={layer}>
+        <Share defaultOpen />
+      </div>
+    )
+    const axes = () => {
+      const positioner = popover()?.closest('[data-mono="popover"]') as HTMLElement
+      return [positioner.dataset.theme, positioner.dir, positioner.classList.contains('z-(--mono-layer-dialog)')]
+    }
+    const { rerender } = render(page('light', 'ltr'))
+    expect(axes()).toEqual(['light', 'ltr', false])
+    // A press on a switch in the popover changes the theme.
+    rerender(page('dark', 'ltr'))
+    await waitFor(() => expect(axes()).toEqual(['dark', 'ltr', false]))
+    rerender(page('dark', 'rtl'))
+    await waitFor(() => expect(axes()).toEqual(['dark', 'rtl', false]))
+    // A side sheet becomes a modal sheet when the window becomes narrow.
+    rerender(page('dark', 'rtl', 'z-(--mono-layer-dialog)'))
+    await waitFor(() => expect(axes()).toEqual(['dark', 'rtl', true]))
+  })
+
   it('popover/layer: a popover in the page and a popover in a bottom sheet have the layer of their place', () => {
     const layer = () => screen.getByRole('dialog', { name: 'Share the list' }).closest('[data-mono="popover"]')?.className
     const { unmount } = render(<Share defaultOpen />)
     expect(layer()).toContain('z-(--mono-layer-popover)')
     unmount()
     render(
-      <BottomSheet defaultOpen title="Filters">
+      <BottomSheet defaultOpen history={false} title="Filters">
         <Share defaultOpen />
       </BottomSheet>,
     )
@@ -220,6 +378,36 @@ describe('Popover', () => {
     await waitFor(() => expect(sheet()).toBeTruthy())
     resize(false)
     expect(sheet()).toBeTruthy()
+  })
+
+  it('popover/phone: Back closes the popover, and the popover does not change the history of the page', async () => {
+    windowOf(true)
+    const watchers: { onclose?: () => void; destroy: () => void }[] = []
+    vi.stubGlobal(
+      'CloseWatcher',
+      class {
+        onclose?: () => void
+        destroy = vi.fn()
+        constructor() {
+          watchers.push(this)
+        }
+      },
+    )
+    const [push, back] = [vi.spyOn(window.history, 'pushState'), vi.spyOn(window.history, 'back')]
+    onTestFinished(() => {
+      push.mockRestore()
+      back.mockRestore()
+    })
+    render(<Share>{({ close }) => <button type="button" onClick={close}>Copy</button>}</Share>)
+    const user = userEvent.setup()
+    await user.click(trigger())
+    await waitFor(() => expect(sheet()).toBeTruthy())
+    act(() => watchers[0]?.onclose?.())
+    await waitFor(() => expect(popover()).toBeNull())
+    await user.click(trigger())
+    await user.click(await screen.findByRole('button', { name: 'Copy' }))
+    await waitFor(() => expect(popover()).toBeNull())
+    expect([push.mock.calls.length, back.mock.calls.length]).toEqual([0, 0])
   })
 
   it('popover/phone: a change of the window keeps the focus on the closed trigger', async () => {

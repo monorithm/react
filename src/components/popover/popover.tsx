@@ -4,12 +4,16 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Popover as Base } from '@base-ui/react/popover'
 import { type ReactElement, type ReactNode, type Ref, type RefObject, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useBack } from '@monorithm/react/hooks/use-back'
+import { useFocusReturn } from '@monorithm/react/hooks/use-focus-after'
+import { useHydrating } from '@monorithm/react/hooks/use-hydrating'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { offsetOf, useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { BottomSheet } from '../bottom-sheet/bottom-sheet'
-import { axesOf, NO_AXES, offsetOf } from './popover.axes'
-import { type PopoverContainer, useClient, useContainer } from './popover.container'
+import { useAnchor } from './popover.anchor'
+import { type PopoverContainer, useContainer } from './popover.container'
 import {
   popoverDescription,
   popoverHeader,
@@ -21,6 +25,9 @@ import {
   popoverTitle,
   popoverTrigger,
 } from './popover.variants'
+
+/** A phone or a tablet. */
+const TOUCH = '(pointer: coarse)'
 
 export type { PopoverContainer } from './popover.container'
 export type { PopoverSize } from './popover.variants'
@@ -53,8 +60,9 @@ export interface PopoverProps {
   /** Called when the popover opens or closes. The moments open and close come first (popover/moment). */
   onOpenChange?: (open: boolean) => void
   /**
-   * The control that gets the focus when the popover opens. The default is the first control. The default in the bottom
-   * sheet is its title, because a focus in a text field opens the keyboard of the phone (popover/keyboard).
+   * The control that gets the focus when the popover opens, in the popover and in the bottom sheet. The default in the
+   * popover is the first control. The default in the bottom sheet is its title, because a focus in a text field opens the
+   * keyboard of the phone (popover/keyboard).
    */
   initialFocus?: RefObject<HTMLElement | null>
   /** The name of the close button of the bottom sheet. The default is "Close". */
@@ -96,8 +104,9 @@ export function Popover({
   const wanted = ownContainer ?? (small ? 'sheet' : 'popover')
   const [state, setState] = useState(defaultOpen)
   const controlled = openProp !== undefined
-  const client = useClient()
-  const open = client && (openProp ?? state)
+  // The server does not know the window. Thus an open popover opens in the browser, with the correct container.
+  const hydrating = useHydrating()
+  const open = !hydrating && (openProp ?? state)
   const sheet = useContainer(wanted, open) === 'sheet'
 
   const setOpen = useCallback(
@@ -117,12 +126,16 @@ export function Popover({
   }, [open, sheet, emit])
 
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const anchor = useAnchor(triggerRef)
   const positioner = useRef<HTMLDivElement>(null)
-  const [axes, setAxes] = useState(NO_AXES)
-  // The surface in the portal gets the axes of the trigger before the first frame.
-  useLayoutEffect(() => {
-    if (open) setAxes(axesOf(triggerRef.current))
-  }, [open])
+  const axes = useOverlayAxes(open, () => triggerRef.current)
+  const finalFocus = useFocusReturn(open && !sheet, triggerRef)
+  // popover/phone: Back closes the popover. The sheet adds no entry to the history of the page: at the close, it would go back,
+  // and a link or a router that closes the popover would lose its new address.
+  useBack(open && sheet, () => setOpen(false))
+  // popover/position: a popover that is wider than the window after a turn of the phone makes the page wider, and the browser
+  // then zooms the page out. A fixed popover does not. A different device keeps the popover that scrolls with the page.
+  const touch = useMediaQuery(TOUCH)
 
   const ownTriggerId = useId()
   const triggerId = (trigger.props as { id?: string }).id ?? ownTriggerId
@@ -135,8 +148,9 @@ export function Popover({
     </p>
   ) : null
   const content = typeof children === 'function' ? children({ close: () => setOpen(false) }) : children
-  // The surface has the same attributes in the two containers.
-  const surface = { ...native, id: surfaceId, 'aria-describedby': describedBy(line && lineId, describedByProp) }
+  // The surface has the same attributes in the two containers. popover/close-action: a dialog that an action of the content opens
+  // reads data-trigger, and it gives the focus to the trigger at its close.
+  const surface = { ...native, id: surfaceId, 'data-trigger': triggerId, 'aria-describedby': describedBy(line && lineId, describedByProp) }
 
   return (
     <>
@@ -155,7 +169,7 @@ export function Popover({
           id={triggerId}
           render={trigger}
           className={popoverTrigger}
-          {...(open && sheet ? { 'aria-expanded': true, 'aria-controls': surfaceId, 'data-popup-open': '' } : undefined)}
+          {...(open && sheet ? { 'aria-expanded': true, 'aria-controls': surfaceId } : undefined)}
         />
         {/* popover/direction: in right-to-left, the start edge is the right edge of the trigger. */}
         <DirectionProvider direction={axes.dir}>
@@ -168,9 +182,11 @@ export function Popover({
               data-motion={axes.motion}
               lang={axes.lang}
               dir={axes.dir}
+              anchor={anchor}
               side="bottom"
               align={align}
-              sideOffset={() => offsetOf(positioner.current)}
+              positionMethod={touch ? 'fixed' : 'absolute'}
+              sideOffset={() => offsetOf(positioner.current, '--mono-popover-surface-offset')}
               collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
               className={cx(popoverPositioner, axes.layer)}
             >
@@ -180,6 +196,7 @@ export function Popover({
                 data-part="surface"
                 data-size={size}
                 initialFocus={initialFocus}
+                finalFocus={finalFocus}
                 className={cx(popoverSurface(size, flush), className)}
               >
                 <div className={titleHidden ? 'sr-only' : popoverHeader}>
@@ -200,9 +217,11 @@ export function Popover({
           {...surface}
           ref={ref}
           layout="bottom"
+          history={false}
           title={titleHidden ? <span className="sr-only">{title}</span> : title}
           open={open && sheet}
           onOpenChange={setOpen}
+          initialFocus={initialFocus}
           closeLabel={closeLabel}
           className={className}
         >

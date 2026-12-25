@@ -9,10 +9,13 @@ export type PopoverSize = 'md' | 'lg'
 /** The positioner. The class of its layer comes from the trigger (popover/layer). */
 export const popoverPositioner = 'outline-none'
 
-/** popover/trigger-look: while the popover is open, a button of the language keeps its hover look. */
+/**
+ * popover/trigger-look: while the popover is open, a button of the language keeps its hover look. It does not read data-popup-open:
+ * a tooltip on the trigger also sets it, while only the tip shows.
+ */
 export const popoverTrigger = [
-  '[&[data-popup-open][data-mono$=button]]:bg-[color:var(--btn-fill-hover,var(--btn-fill,transparent))]',
-  '[&[data-popup-open][data-mono$=button]]:border-[color:var(--btn-border-hover,var(--btn-border,transparent))]',
+  '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar])]:bg-[color:var(--btn-fill-hover,var(--btn-fill,transparent))]',
+  '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar])]:border-[color:var(--btn-border-hover,var(--btn-border,transparent))]',
 ].join(' ')
 
 const surface = [
@@ -45,8 +48,9 @@ export function popoverSurface(size: PopoverSize, flush: boolean): string {
 }
 
 export const popoverHeader = 'flex flex-col gap-(--mono-popover-header-gap)'
-export const popoverTitle = 'text-mono-body font-mono-strong text-mono-fg-strong'
-export const popoverDescription = 'text-mono-caption text-mono-fg-muted'
+/** popover/width: a long address goes to a second line. */
+export const popoverTitle = 'text-mono-body font-mono-strong wrap-anywhere text-mono-fg-strong'
+export const popoverDescription = 'text-mono-caption wrap-anywhere text-mono-fg-muted'
 /** The content of the bottom sheet: the same gap as in the popover (popover/phone). */
 export const popoverSheetContent = 'flex flex-col gap-(--mono-popover-surface-gap)'
 /** The rows of the content go to the edges of the bottom sheet: the content has the padding of the sheet around it. */
