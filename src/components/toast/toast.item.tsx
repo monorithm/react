@@ -9,7 +9,6 @@ import { ToastSpinner, toneIcons } from './toast.icons'
 import type { ToastQueue } from './toast.queue'
 import type { ToastData, ToastKind, ToastTone } from './toast.types'
 import {
-  toastClose,
   toastContainer,
   toastContent,
   toastDisc,
@@ -122,7 +121,6 @@ export function ToastItem({ toast, queue, dismissLabel }: ToastItemProps) {
                 label={dismissLabel}
                 icon={<IconClose />}
                 onClick={props.onClick}
-                className={toastClose}
               />
             )}
           />
