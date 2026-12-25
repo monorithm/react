@@ -32,6 +32,9 @@ export const thumbnail = [
   'relative m-0 block w-full shrink-0 cursor-pointer overflow-hidden rounded-mono-md border-0 bg-mono-raised p-0',
   'shadow-[var(--thumbnail-ring,inset_0_0_0_var(--mono-gallery-thumbnail-ring)_var(--mono-color-role-line-subtle))]',
   'aria-[current=true]:[--thumbnail-ring:0_0_0_var(--mono-gallery-thumbnail-selected-ring)_var(--mono-color-role-fg-strong)]',
+  // gallery/forced-colors: the browser removes the rings. A border then shows the edge and the current photo.
+  'forced-colors:border forced-colors:border-solid forced-colors:border-[ButtonText]',
+  'forced-colors:aria-[current=true]:border-(length:--mono-gallery-thumbnail-selected-ring) forced-colors:aria-[current=true]:border-[Highlight]',
   FOCUS,
 ].join(' ')
 export const thumbnailImage = 'absolute inset-0 block size-full object-cover data-[failed]:invisible'
@@ -71,6 +74,7 @@ export const dots = 'flex justify-center gap-(--mono-gallery-dot-gap) mono-table
 export const dot = [
   'h-(--mono-gallery-dot-size) w-[var(--dot-width,var(--mono-gallery-dot-size))] rounded-mono-full bg-[color:var(--dot-fill,var(--mono-color-role-fg-faint))]',
   'data-[current]:[--dot-width:var(--mono-gallery-dot-current-width)] data-[current]:[--dot-fill:var(--mono-color-role-fg-strong)]',
+  'forced-colors:bg-[CanvasText] forced-colors:data-[current]:bg-[Highlight]',
   `transition-[width] duration-(--mono-duration-slide) ease-(--mono-easing-out) ${REDUCED}`,
 ].join(' ')
 

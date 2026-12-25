@@ -43,7 +43,7 @@ describe('Gallery', () => {
     const tested = new Set(
       [
         'role', 'thumbnails', 'arrows', 'keys', 'swipe', 'dots', 'viewer', 'close', 'zoom', 'load', 'announce', 'target', 'direction', 'motion',
-        'moment', 'no-direct-feedback',
+        'moment', 'no-direct-feedback', 'forced-colors',
       ].map((c) => `gallery/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -324,6 +324,11 @@ describe('Gallery', () => {
     const { of, value } = contract.geometry['narrow.below-width'] ?? { value: 0 }
     expect([of, value]).toEqual(['breakpoint.tablet', 1])
     expect(tokens['breakpoint.tablet'].value.value).toBe(768)
+  })
+
+  it('gallery/role: a translation that is missing keeps the English text', () => {
+    setup({ messages: { counter: undefined, photo: undefined, next: 'Suivante' } })
+    expect([part('counter')?.textContent, button('Photo 2 of 6') !== null, button('Suivante') !== null]).toEqual(['1 / 6', true, true])
   })
 
   it('gallery/no-direct-feedback: with no provider, no haptic and no sound start', async () => {

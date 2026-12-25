@@ -3,15 +3,16 @@
 // Each test name starts with the id of a clause of ir/contracts/gallery.json.
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { axeFindings, giveImage, type Live, live, type LiveOptions, ROOT } from './media.live'
+import { misfits } from './fits'
+import { axeFindings, giveImage, type Live, live, type LiveOptions, ROOT, SHOW, textSize } from './media.live'
 
 const ENTRY = `import { createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
 import { MomentProvider } from '${ROOT}/src/contexts/moment-context'
 import { Gallery } from '${ROOT}/src/components/gallery'
+${SHOW}
 const photos = (count) => Array.from({ length: count }, (_, i) => ({ src: '/' + (i + 1) + '.svg' }))
 window.moments = []
-window.mount = (count = 6, props = {}) => createRoot(document.getElementById('app')).render(
+window.mount = (count = 6, props = {}) => show(
   h(MomentProvider, { onMoment: (m) => { if (m.source === 'gallery') window.moments.push(m.moment) } },
     h(Gallery, { title: 'Travel bag', photos: photos(count), first: true, locale: 'en', ...props })))`
 
@@ -96,6 +97,12 @@ describe('Gallery in Chrome', () => {
     expect([await page.evaluate(() => document.activeElement?.getAttribute('data-part')), await css('ring', 'display'), await css('ring', 'outline-width')]).toEqual(['track', 'block', '2px'])
     await page.keyboard.press('ArrowLeft')
     await expect.poll(() => shown()).toBe(0)
+    // Two fast presses go two photos further: the second one does not start from the photo that the scroll is at.
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => shown()).toBe(2)
+    await page.waitForTimeout(400)
+    expect([await shown(), await part('counter').textContent()]).toEqual([2, '3 / 6'])
     expect(await axeFindings(page)).toEqual([])
   })
 
@@ -156,6 +163,11 @@ describe('Gallery in Chrome', () => {
     expect(await page.getByRole('status').filter({ hasText: 'Travel bag, photo 4 of 6' }).count()).toBe(1)
     expect(await page.getByRole('button', { name: 'Photo 4 of 6' }).count()).toBe(0)
     expect(await axeFindings(page)).toEqual([])
+    // With a text size of 200 %, also in a small window, no text of the viewer is cut.
+    await textSize(page, 200)
+    expect(await misfits(page, '[data-part="viewer"]')).toEqual([])
+    await page.setViewportSize({ width: 360, height: 700 })
+    expect(await misfits(page, '[data-part="viewer"]')).toEqual([])
     await page.keyboard.press('Escape')
     await part('viewer').waitFor({ state: 'detached' })
     expect([await shown(), await page.evaluate(() => document.activeElement?.getAttribute('data-part'))]).toEqual([3, 'expand'])
