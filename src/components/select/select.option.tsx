@@ -3,7 +3,7 @@
 // accessible description of the option.
 import { Select as Base } from '@base-ui/react/select'
 import { useId } from 'react'
-import { SelectCheck } from './select.icons'
+import { IconCheck } from '@monorithm/react/icons'
 import { selectCheck, selectDescription, selectOption, selectOptionName, selectOptionText } from './select.variants'
 
 /** One option of a Select. */
@@ -43,7 +43,7 @@ export function SelectItem({ option }: { option: SelectOption }) {
       </div>
       {/* select/selected-sign and select/direction: the check is at the end side of the selected option. */}
       <Base.ItemIndicator data-part="check" className={selectCheck}>
-        <SelectCheck />
+        <IconCheck />
       </Base.ItemIndicator>
     </Base.Item>
   )

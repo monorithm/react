@@ -1,0 +1,114 @@
+// The shell of the playground: the pages in groups, the switches of the axes, and the last moments of the components.
+import { Component, type ReactNode, useCallback, useEffect, useState } from 'react'
+import { SegmentedControl, type Segments } from '@monorithm/react/components/segmented-control'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { groups, loadPages, type Page } from './pages'
+import { axes, type Settings, useSettings } from './settings'
+
+const names: Record<keyof Settings, string> = { theme: 'Theme', density: 'Density', dir: 'Direction', motion: 'Motion' }
+const labels: Record<string, string> = { system: 'System', dark: 'Dark', light: 'Light', pointer: 'Pointer', touch: 'Touch', ltr: 'LTR', rtl: 'RTL', reduced: 'Reduced' }
+
+/** Shows the error of a page in its place. The other pages continue to operate. */
+class PageBoundary extends Component<{ children: ReactNode }, { error?: Error }> {
+  override state: { error?: Error } = {}
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  override render() {
+    return this.state.error ? <PageError text={this.state.error.message} /> : this.props.children
+  }
+}
+
+function PageError({ text }: { text: string }) {
+  return (
+    <p role="alert" className="text-mono-danger-text">
+      This page has an error: {text}
+    </p>
+  )
+}
+
+function useHash(): string {
+  const [hash, setHash] = useState(() => location.hash.slice(1))
+  useEffect(() => {
+    const update = () => setHash(location.hash.slice(1))
+    addEventListener('hashchange', update)
+    return () => removeEventListener('hashchange', update)
+  }, [])
+  return hash
+}
+
+export function App() {
+  const [pages, setPages] = useState<Page[]>([])
+  const [settings, set] = useSettings()
+  const [moments, setMoments] = useState<(MomentEvent & { id: number })[]>([])
+  const hash = useHash()
+  useEffect(() => {
+    void loadPages().then(setPages)
+  }, [])
+  const onMoment = useCallback((event: MomentEvent) => setMoments((list) => [{ ...event, id: (list[0]?.id ?? 0) + 1 }, ...list].slice(0, 5)), [])
+
+  const sorted = groups
+    .map((group) => ({ group, items: pages.filter((p) => p.module?.group === group).sort((a, b) => a.id.localeCompare(b.id)) }))
+    .filter((g) => g.items.length > 0)
+  const broken = pages.filter((p) => p.error !== undefined)
+  const current = pages.find((p) => p.id === hash) ?? sorted[0]?.items[0]
+
+  const link = (page: Page) => (
+    <li key={page.id}>
+      <a
+        href={`#${page.id}`}
+        aria-current={page === current ? 'page' : undefined}
+        className="block rounded-mono-md px-(--mono-space-3) py-(--mono-space-1-5) text-mono-fg-2 hover:bg-mono-hover aria-[current]:bg-mono-selected aria-[current]:text-mono-fg-strong"
+      >
+        {page.module?.title ?? page.id}
+      </a>
+    </li>
+  )
+
+  return (
+    <div className="grid min-h-dvh grid-cols-1 md:grid-cols-[var(--mono-size-sidebar)_minmax(0,1fr)]">
+      <nav aria-label="Components" className="border-e border-mono-line-subtle p-(--mono-space-4) max-md:border-b md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
+        {[...sorted, ...(broken.length ? [{ group: 'Not loaded', items: broken }] : [])].map(({ group, items }) => (
+          <section key={group} className="mb-(--mono-space-4)">
+            <h2 className="px-(--mono-space-3) pb-(--mono-space-1) text-mono-caption text-mono-fg-muted">{group}</h2>
+            <ul>{items.map(link)}</ul>
+          </section>
+        ))}
+      </nav>
+      <div className="flex min-w-0 flex-col">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-(--mono-space-4) border-b border-mono-line-subtle bg-mono-bg p-(--mono-space-4)">
+          {(Object.keys(axes) as (keyof Settings)[]).map((axis) => (
+            <SegmentedControl
+              key={axis}
+              label={names[axis]}
+              value={settings[axis]}
+              onValueChange={(value) => set(axis, value as never)}
+              segments={axes[axis].map((value) => ({ value, label: labels[value] ?? value })) as unknown as Segments}
+            />
+          ))}
+        </header>
+        <main className="min-w-0 flex-1 p-(--mono-space-6)">
+          <h1 className="mb-(--mono-space-6) text-mono-title-1 font-mono-strong text-mono-fg-strong">{current?.module?.title ?? current?.id}</h1>
+          <MomentProvider onMoment={onMoment}>
+            {current?.module ? (
+              <PageBoundary key={current.id}>
+                <current.module.default />
+              </PageBoundary>
+            ) : current ? (
+              <PageError text={current.error ?? ''} />
+            ) : null}
+          </MomentProvider>
+        </main>
+        <footer className="sticky bottom-0 border-t border-mono-line-subtle bg-mono-bg px-(--mono-space-6) py-(--mono-space-2) text-mono-caption text-mono-fg-muted">
+          <ol aria-label="The last moments" className="flex gap-(--mono-space-4) overflow-hidden whitespace-nowrap">
+            {moments.length === 0 ? <li>No moment</li> : null}
+            {moments.map((m) => (
+              <li key={m.id}>{[m.source, m.moment, m.variant].filter(Boolean).join(' / ')}</li>
+            ))}
+          </ol>
+        </footer>
+      </div>
+    </div>
+  )
+}

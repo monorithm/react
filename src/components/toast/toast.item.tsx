@@ -5,7 +5,7 @@ import { Toast as Base, type ToastObject } from '@base-ui/react/toast'
 import { useCallback, useId, useLayoutEffect, useRef } from 'react'
 import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
-import { ToastCloseIcon, ToastSpinner, toneIcons } from './toast.icons'
+import { ToastSpinner, toneIcons } from './toast.icons'
 import type { ToastQueue } from './toast.queue'
 import type { ToastData, ToastKind, ToastTone } from './toast.types'
 import {
@@ -20,6 +20,7 @@ import {
 } from './toast.variants'
 import { cx } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { IconClose } from '@monorithm/react/icons'
 import type { Moment } from '@monorithm/react/lib/moments'
 
 /** toast/moment: the moment of each tone. */
@@ -113,7 +114,7 @@ export function ToastItem({ toast, queue, closeLabel }: ToastItemProps) {
                 size="sm"
                 // toast/close-name: the name tells the action. The icon is not the name.
                 label={closeLabel}
-                icon={<ToastCloseIcon />}
+                icon={<IconClose />}
                 onClick={props.onClick}
                 className={toastClose}
               />

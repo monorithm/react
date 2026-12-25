@@ -14,7 +14,7 @@
     "@base-ui/react": "1.9.0"
   },
   "devDependencies": {
-    "@monorithm/design": "github:monorithm/design#tag=v0.5.0",
+    "@monorithm/design": "github:monorithm/design#tag=v0.6.0",
     "@tailwindcss/cli": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
@@ -44,6 +44,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./icons": {
+      "types": "./dist/icons.d.ts",
+      "import": "./dist/icons.js"
+    },
+    "./media": {
+      "types": "./dist/media.d.ts",
+      "import": "./dist/media.js"
+    },
     "./tokens.css": "./dist/tokens.css",
     "./components.css": "./dist/components.css",
     "./theme.css": "./dist/theme.css",
@@ -60,7 +68,10 @@
     "emit": "node emit/emit.ts",
     "build": "tsdown",
     "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:browser": "vitest run --project browser",
     "typecheck": "tsc -p tsconfig.json",
-    "check": "node emit/emit.ts --check"
+    "check": "node emit/emit.ts --check",
+    "playground": "vite --config playground/vite.config.ts"
   }
 }

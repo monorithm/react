@@ -1,0 +1,180 @@
+// @vitest-environment node
+// The browser test of the Tooltip: the real CSS in a real Chrome. Each test name starts with the id of a clause of the
+// contract.
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Client, openClient } from './bundle'
+import { box, style } from './harness'
+
+let client: Client
+
+const at = (left: number, top: number, attrs = 'data-density="pointer"') => `${attrs} style="position:absolute;left:${left}px;top:${top}px"`
+
+beforeAll(async () => {
+  client = await openClient(
+    {
+      pointer: at(200, 100),
+      touch: at(200, 200, 'data-density="touch"'),
+      light: at(200, 300, 'data-density="pointer" data-theme="light"'),
+      rtl: at(400, 300, 'data-density="pointer" dir="rtl"'),
+      long: at(600, 300),
+      top: at(400, 0),
+      edge: at(1240, 300),
+      reduced: at(800, 300, 'data-density="pointer" data-motion="reduced"'),
+    },
+    `
+import { Tooltip } from '@monorithm/react/components/tooltip/tooltip'
+import { IconButton } from '@monorithm/react/components/icon-button/icon-button'
+import { IconSidebar } from '@monorithm/react/icons'
+const one = (label, keys) => <Tooltip label={label} keys={keys}><IconButton label="Sidebar" icon={<IconSidebar />} /></Tooltip>
+const text = 'Toggle the sidebar'
+const cells = {
+  pointer: one(text, 'Ctrl B'), touch: one(text, 'Ctrl B'), light: one(text, 'Ctrl B'), rtl: one(text, 'Ctrl B'),
+  long: one('The value of the last 7 days, projected to the end of the month from the values of the last 90 days'),
+  top: one(text), edge: one('Show the full list of items'), reduced: one(text),
+}
+`,
+  )
+}, 60_000)
+
+afterAll(async () => {
+  await client?.browser.close()
+})
+
+const TIP = '[role="tooltip"]'
+/** Shows the tip of one cell with the mouse, and waits for the end of its entrance. */
+async function show(page: Page, id: string) {
+  await page.hover(`#${id} button`)
+  await page.waitForSelector(TIP)
+  await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, TIP)
+}
+
+// Each test has its own page. Thus the tests run at the same time.
+describe.concurrent('Tooltip in Chrome', () => {
+  it('tooltip/delay: the tip shows after approximately 500 ms of hover', async () => {
+    const page = await client.open()
+    await page.hover('#pointer button')
+    await page.waitForTimeout(300)
+    expect(await page.locator(TIP).count()).toBe(0)
+    await page.waitForSelector(TIP, { timeout: 1000 })
+  })
+
+  it('tooltip/stay: the tip stays when the pointer moves onto it, and goes away when the pointer goes out', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    const tip = await box(page, TIP)
+    await page.mouse.move(tip.x + tip.width / 2, tip.y + tip.height / 2, { steps: 8 })
+    await page.waitForTimeout(300)
+    expect(await page.locator(TIP).count()).toBe(1)
+    await page.mouse.move(tip.x + tip.width / 2, 700, { steps: 4 })
+    await page.waitForFunction((s) => !document.querySelector(s), TIP)
+  })
+
+  it('tooltip/position: 6 px above the trigger, at its center', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    const tip = await box(page, TIP)
+    const trigger = await box(page, '#pointer button')
+    expect(trigger.y - (tip.y + tip.height)).toBeCloseTo(6, 0)
+    expect(Math.abs(tip.x + tip.width / 2 - (trigger.x + trigger.width / 2))).toBeLessThanOrEqual(1)
+  })
+
+  it('tooltip/position: with no space above, the tip goes below, and it stays inside the window', async () => {
+    const page = await client.open()
+    await show(page, 'top')
+    const trigger = await box(page, '#top button')
+    expect((await box(page, TIP)).y - (trigger.y + trigger.height)).toBeCloseTo(6, 0)
+    await page.mouse.move(0, 700)
+    await page.waitForFunction((s) => !document.querySelector(s), TIP)
+    await show(page, 'edge')
+    const tip = await box(page, TIP)
+    expect(tip.x + tip.width).toBeLessThanOrEqual(1280)
+  })
+
+  it('tooltip/look and tooltip/density: the padding, the radius, and the text size of the two densities', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    expect(await style(page, TIP, 'padding')).toBe('5px 8px')
+    expect(await style(page, TIP, 'border-radius')).toBe('6px')
+    expect(await style(page, TIP, 'font-size')).toBe('12px')
+    await page.mouse.move(0, 700)
+    await page.waitForFunction((s) => !document.querySelector(s), TIP)
+    await show(page, 'touch')
+    expect(await style(page, TIP, 'font-size')).toBe('13px')
+  })
+
+  it('tooltip/look: the fill and the text have the inverse colors of the two themes', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    expect([await style(page, TIP, 'background-color'), await style(page, TIP, 'color')]).toEqual(['rgb(245, 245, 245)', 'rgb(24, 24, 24)'])
+    await page.mouse.move(0, 700)
+    await page.waitForFunction((s) => !document.querySelector(s), TIP)
+    await show(page, 'light')
+    expect([await style(page, TIP, 'background-color'), await style(page, TIP, 'color')]).toEqual(['rgb(10, 10, 10)', 'rgb(250, 250, 250)'])
+  })
+
+  it('tooltip/keys and tooltip/direction: the key is 8 px from the label, at the left in right-to-left', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    let label = await box(page, `${TIP} [data-part="label"]`)
+    let keys = await box(page, `${TIP} [data-part="keys"]`)
+    expect(keys.x - (label.x + label.width)).toBeCloseTo(8, 0)
+    await page.mouse.move(0, 700)
+    await page.waitForFunction((s) => !document.querySelector(s), TIP)
+    await show(page, 'rtl')
+    label = await box(page, `${TIP} [data-part="label"]`)
+    keys = await box(page, `${TIP} [data-part="keys"]`)
+    expect(label.x - (keys.x + keys.width)).toBeCloseTo(8, 0)
+  })
+
+  it('tooltip/wrap: a short text is on one line, and a long text goes to more lines in 280 px', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    expect((await box(page, TIP)).height).toBeCloseTo(25, 0)
+    await page.mouse.move(0, 700)
+    await page.waitForFunction((s) => !document.querySelector(s), TIP)
+    await show(page, 'long')
+    const tip = await box(page, TIP)
+    expect(tip.width).toBeLessThanOrEqual(280)
+    expect(tip.height).toBeGreaterThan(38)
+  })
+
+  it('tooltip/focus: Tab shows the tip, and the trigger has the focus ring', async () => {
+    const page = await client.open()
+    await page.focus('#pointer button')
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await page.waitForSelector(TIP, { timeout: 200 })
+    expect(await style(page, '#pointer button', 'outline-width')).toBe('2px')
+  })
+
+  it('tooltip/motion: in for 150 ms, out for 100 ms, from 4 px nearer to the trigger at scale 0.98', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    expect(await style(page, TIP, 'transition-duration')).toBe('0.15s')
+    expect(await style(page, TIP, 'transition-property')).toBe('opacity, scale, translate')
+    const start = await page.locator(TIP).evaluate((el) => {
+      el.style.transition = 'none'
+      el.setAttribute('data-starting-style', '')
+      const css = getComputedStyle(el)
+      const value = [css.scale, css.translate, css.opacity]
+      el.removeAttribute('data-starting-style')
+      el.setAttribute('data-ending-style', '')
+      el.style.transition = ''
+      return [...value, getComputedStyle(el).transitionDuration]
+    })
+    expect(start).toEqual(['0.98', '0px 4px', '0', '0.1s'])
+  })
+
+  it('tooltip/motion-reduced: no move and no scale', async () => {
+    const page = await client.open()
+    await show(page, 'reduced')
+    const start = await page.locator(TIP).evaluate((el) => {
+      el.style.transition = 'none'
+      el.setAttribute('data-starting-style', '')
+      const css = getComputedStyle(el)
+      return [css.scale, css.translate, css.opacity]
+    })
+    expect(start).toEqual(['1', '0px', '0'])
+  })
+})

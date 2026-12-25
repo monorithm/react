@@ -1,0 +1,15 @@
+/* The CSS of the playground: Tailwind 4 with the theme, the tokens, and the geometry of the contracts. */
+@import "tailwindcss";
+@import "../src/tokens/theme.css";
+@import "../src/tokens/tokens.css";
+@import "../src/tokens/components.css";
+@source "../src";
+@source ".";
+
+body {
+  background: var(--mono-color-role-bg);
+  color: var(--mono-color-role-fg);
+  font-family: var(--mono-font-family-text);
+  font-size: var(--mono-font-size-body);
+  line-height: var(--mono-line-height-body);
+}

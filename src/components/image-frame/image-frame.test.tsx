@@ -1,0 +1,208 @@
+// The tests of the Image frame. Each name starts with the id of a clause of ir/contracts/image-frame.json. The ratios,
+// the fade, and the small frame are in the browser test.
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { violations } from '@monorithm/react/test/axe'
+import { contract as loadContract } from '@monorithm/react/test/contract'
+import { ImageFrame } from './image-frame'
+import { frameActionIcon, frameActionLabel, frameWide } from './image-frame.variants'
+
+const contract = loadContract('image-frame')
+const frameOf = (container: HTMLElement) => container.querySelector('[data-mono="image-frame"]') as HTMLElement
+const part = (container: HTMLElement, name: string) => container.querySelector(`[data-part="${name}"]`) as HTMLElement | null
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('ImageFrame', () => {
+  it('the tests cover each clause of the contract', () => {
+    const tested = new Set(
+      ['ratio', 'no-shift', 'fill', 'radius', 'loading', 'thumbnail', 'lazy', 'source', 'failed', 'retry', 'processing', 'name', 'motion', 'density', 'no-direct-feedback'].map(
+        (c) => `image-frame/${c}`,
+      ),
+    )
+    expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
+  })
+
+  it('image-frame/ratio: the frame has the ratio of its variant', () => {
+    for (const ratio of ['square', 'portrait', 'story', 'wide'] as const) {
+      const { container, unmount } = render(<ImageFrame alt="Blue bag" src="bag.jpg" ratio={ratio} />)
+      expect(frameOf(container).className).toContain(`aspect-(--mono-ratio-${ratio})`)
+      unmount()
+    }
+  })
+
+  it('image-frame/no-shift: each part is out of the flow, thus no state changes the size of the frame', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" thumbnail="small.jpg" />)
+    for (const name of ['thumbnail', 'image']) expect(part(container, name)?.className).toContain('absolute inset-0')
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    expect(part(container, 'message')?.className).toContain('absolute inset-0')
+  })
+
+  it('image-frame/fill: the image covers the frame and has no mirror in right-to-left', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" />)
+    const cls = part(container, 'image')?.className ?? ''
+    expect(cls).toContain('object-cover')
+    expect(cls).not.toContain('rtl:')
+  })
+
+  it('image-frame/radius: large for a card, medium for a thumbnail, none for the feed', () => {
+    const radii = { lg: 'rounded-mono-lg', md: 'rounded-mono-md', none: 'rounded-none' } as const
+    for (const [radius, cls] of Object.entries(radii)) {
+      const { container, unmount } = render(<ImageFrame alt="Blue bag" src="bag.jpg" radius={radius as 'lg'} />)
+      expect(frameOf(container).className).toContain(cls)
+      unmount()
+    }
+  })
+
+  it('image-frame/loading: the shape shows until an image is loaded', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" />)
+    expect(frameOf(container).dataset.state).toBe('loading')
+    expect(part(container, 'shape')).toBeTruthy()
+    fireEvent.load(part(container, 'image') as HTMLElement)
+    expect(frameOf(container).dataset.state).toBe('loaded')
+    expect(part(container, 'shape')).toBeNull()
+  })
+
+  it('image-frame/loading: with no address, the frame waits in the loading state', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" />)
+    expect(frameOf(container).dataset.state).toBe('loading')
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('image-frame/thumbnail: the thumbnail replaces the shape, and the sharp image covers it', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" thumbnail="small.jpg" />)
+    fireEvent.load(part(container, 'thumbnail') as HTMLElement)
+    expect(part(container, 'shape')).toBeNull()
+    expect(part(container, 'image')?.hasAttribute('data-shown')).toBe(false)
+    fireEvent.load(part(container, 'image') as HTMLElement)
+    expect(part(container, 'image')?.hasAttribute('data-shown')).toBe(true)
+    expect(part(container, 'thumbnail')?.hasAttribute('data-covered')).toBe(true)
+    expect(part(container, 'image')?.className).toContain('duration-(--mono-duration-fast)')
+  })
+
+  it('image-frame/lazy: the first image loads immediately, the other images near the screen', () => {
+    const { container } = render(
+      <div>
+        <ImageFrame alt="Blue bag" src="1.jpg" first />
+        <ImageFrame alt="Red bag" src="2.jpg" />
+      </div>,
+    )
+    const [first, second] = [...container.querySelectorAll('img')]
+    expect(first?.getAttribute('loading')).toBe('eager')
+    expect(first?.getAttribute('fetchpriority')).toBe('high')
+    expect(second?.getAttribute('loading')).toBe('lazy')
+  })
+
+  it('image-frame/source: with more than one size, the browser gets the sizes and the width of the frame', () => {
+    const { container, rerender } = render(<ImageFrame alt="Blue bag" src="960.jpg" srcSet="480.jpg 480w, 960.jpg 960w" />)
+    const img = () => part(container, 'image') as HTMLImageElement
+    expect(img().getAttribute('srcset')).toBe('480.jpg 480w, 960.jpg 960w')
+    expect(img().getAttribute('sizes')).toBe('auto, 100vw')
+    rerender(<ImageFrame alt="Blue bag" src="960.jpg" srcSet="480.jpg 480w, 960.jpg 960w" sizes="50vw" />)
+    expect(img().getAttribute('sizes')).toBe('50vw')
+  })
+
+  it('image-frame/failed: a failed image shows the sign, the text, and the action', () => {
+    const onError = vi.fn()
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" onError={onError} />)
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(part(container, 'sign')).toBeTruthy()
+    expect(screen.getByText('Cannot show the image')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('image-frame/failed: the limit of a small frame is the geometry of the contract', () => {
+    const limit = `${contract.geometry['compact.below-width']?.value}px`
+    for (const cls of [frameWide, frameActionLabel]) expect(cls).toContain(`@max-[${limit}]`)
+    expect(frameActionIcon).toContain(`@min-[${limit}]`)
+  })
+
+  it('image-frame/failed: a thumbnail that fails does not stop the sharp image', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" thumbnail="small.jpg" />)
+    fireEvent.error(part(container, 'thumbnail') as HTMLElement)
+    expect(frameOf(container).dataset.state).toBe('loading')
+    expect(part(container, 'shape')).toBeTruthy()
+  })
+
+  it('image-frame/retry: Try again loads the image again, and the focus stays in the frame', async () => {
+    const onRetry = vi.fn()
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" onRetry={onRetry} />)
+    const before = part(container, 'image')
+    fireEvent.error(before as HTMLElement)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+    expect(frameOf(container).dataset.state).toBe('loading')
+    expect(part(container, 'image')).not.toBe(before)
+    expect(document.activeElement).toBe(frameOf(container))
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }))
+  })
+
+  it('image-frame/retry: a new address starts a new load', () => {
+    const { container, rerender } = render(<ImageFrame alt="Blue bag" src="1.jpg" />)
+    fireEvent.load(part(container, 'image') as HTMLElement)
+    rerender(<ImageFrame alt="Blue bag" src="2.jpg" />)
+    expect(frameOf(container).dataset.state).toBe('loading')
+  })
+
+  it('image-frame/processing: the frame shows the spinner and the text, and no image', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" processing />)
+    expect(frameOf(container).dataset.state).toBe('processing')
+    expect(screen.getByText('Processing')).toBeTruthy()
+    expect(container.querySelector('[data-part="spinner"]')).toBeTruthy()
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('image-frame/name: the alternative text is the name in each state', () => {
+    const { container, rerender } = render(<ImageFrame alt="Blue bag" src="bag.jpg" thumbnail="small.jpg" />)
+    expect(screen.getAllByRole('img')).toHaveLength(1)
+    expect(screen.getByRole('img', { name: 'Blue bag' })).toBeTruthy()
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    expect(screen.getByRole('group', { name: 'Blue bag' })).toBeTruthy()
+    rerender(<ImageFrame alt="Blue bag" processing />)
+    expect(screen.getByRole('group', { name: 'Blue bag' })).toBeTruthy()
+    rerender(<ImageFrame alt="" src="line.jpg" />)
+    expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  it('image-frame/name: axe finds no violation in the states', async () => {
+    const { container } = render(
+      <div>
+        <ImageFrame alt="Blue bag" src="1.jpg" thumbnail="s.jpg" />
+        <ImageFrame alt="Red bag" src="2.jpg" />
+        <ImageFrame alt="Green bag" processing />
+        <ImageFrame alt="" src="4.jpg" />
+      </div>,
+    )
+    fireEvent.error(container.querySelectorAll('[data-part="image"]')[1] as HTMLElement)
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('image-frame/motion: reduced motion removes the fade and the delay of the thumbnail', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" thumbnail="small.jpg" />)
+    const image = part(container, 'image')?.className ?? ''
+    expect(image).toContain('motion-reduce:transition-none')
+    expect(image).toContain('[[data-motion=reduced]_&]:transition-none')
+    expect(part(container, 'thumbnail')?.className).toContain('motion-reduce:data-[covered]:delay-0')
+  })
+
+  it('image-frame/density: the text has the caption size, and the action has the small control size', () => {
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" />)
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    expect(part(container, 'message')?.className).toContain('text-mono-caption')
+    expect(screen.getByRole('button').dataset.size).toBe('sm')
+  })
+
+  it('image-frame/no-direct-feedback: a failed image starts no vibration and no audio', () => {
+    const vibrate = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const AudioCtx = vi.fn()
+    vi.stubGlobal('AudioContext', AudioCtx)
+    const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" />)
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    expect(vibrate).not.toHaveBeenCalled()
+    expect(AudioCtx).not.toHaveBeenCalled()
+  })
+})

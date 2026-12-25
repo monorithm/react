@@ -2,7 +2,7 @@ import { defineConfig } from 'tsdown'
 
 // The library build: ESM with type declarations. React, React DOM, and Base UI stay external.
 export default defineConfig({
-  entry: ['src/index.ts'],
+  entry: { index: 'src/index.ts', icons: 'src/icons/index.ts', 'media': 'src/media.ts' },
   format: 'esm',
   dts: true,
   platform: 'neutral',
