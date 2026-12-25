@@ -123,7 +123,8 @@ const named = [{ ...columns[0], header: 'Document number of the supplier', sorta
  * slow computer, two frames can come before this render, but the page is idle only after it. The new layout can change the
  * size one more time.
  */
-const idle = window.requestIdleCallback ?? ((next) => setTimeout(next, 50))
+// A page on a computer with much work has no idle time, thus the wait has a limit.
+const idle = (next) => (window.requestIdleCallback ? window.requestIdleCallback(next, { timeout: 200 }) : setTimeout(next, 50))
 async function settled() {
   for (let i = 0; i < 3; i++) await new Promise((next) => requestAnimationFrame(() => idle(next)))
 }
