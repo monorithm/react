@@ -1,5 +1,6 @@
 // The check of a component that can be the trigger of an overlay. Tooltip, Popover, and Menu add their attributes, their
-// handlers, and their ref to the trigger. Each of them must arrive at the control.
+// handlers, and their ref to the trigger. Each of them must arrive at the control. A component with a tip of its own does not
+// show it when a Tooltip is around it: the attribute data-mono-tip tells this.
 import { fireEvent } from '@testing-library/react'
 import { createRef } from 'react'
 import { expect, vi } from 'vitest'
@@ -13,18 +14,22 @@ const ATTRIBUTES = {
   'aria-expanded': true,
   'aria-controls': 'surface',
   'aria-pressed': true,
+  'data-mono-tip': '',
 } as const
 
 /** The handlers that arrive in each state. */
 const ALWAYS = {
   onFocus: 'focus',
   onBlur: 'blur',
+  onPointerOver: 'pointerOver',
   onPointerEnter: 'pointerEnter',
   onPointerLeave: 'pointerLeave',
   onMouseEnter: 'mouseEnter',
   onMouseMove: 'mouseMove',
   onMouseLeave: 'mouseLeave',
   onTouchStart: 'touchStart',
+  onKeyDownCapture: 'keyDown',
+  onKeyUpCapture: 'keyUp',
 } as const
 
 /** The handlers of a press. A disabled control does not call them, thus it does not open the overlay. */
@@ -43,7 +48,9 @@ export function expectTrigger(control: HTMLElement, props: ReturnType<typeof tri
   expect(props.ref.current).toBe(control)
   for (const [name, value] of Object.entries(ATTRIBUTES)) expect([name, control.getAttribute(name)]).toEqual([name, String(value)])
   for (const [name, event] of Object.entries({ ...ALWAYS, ...PRESS })) {
+    const handler = props[name as Handler]
+    handler.mockClear()
     fireEvent[event](control)
-    expect([name, props[name as Handler].mock.calls.length]).toEqual([name, disabled && name in PRESS ? 0 : 1])
+    expect([name, handler.mock.calls.length]).toEqual([name, disabled && name in PRESS ? 0 : 1])
   }
 }

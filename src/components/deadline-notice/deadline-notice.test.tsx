@@ -335,7 +335,8 @@ describe('Deadline notice', () => {
       </main>
     )
     const { rerender } = render(page(true))
-    screen.getByRole('button', { name: 'Send evidence' }).focus()
+    // The user comes later than the first moment of the component.
+    await act(async () => screen.getByRole('button', { name: 'Send evidence' }).focus())
     rerender(page(false))
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tell the customer' })))
   })

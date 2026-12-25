@@ -265,7 +265,9 @@ describe('Composer in Chrome', () => {
     expect(await look()).toEqual(before)
     expect(await style(page, '#wait [data-part="icon"]', 'visibility')).toBe('hidden')
     const [spinner, b] = [await box(page, '#wait [data-shown] svg'), await box(page, button('wait'))]
-    expect([spinner.x + spinner.width / 2, spinner.y + spinner.height / 2]).toEqual([b.x + b.width / 2, b.y + b.height / 2])
+    // The browser rounds the position of a turning element, thus the two centers can differ by a very small part of 1 px.
+    expect(spinner.x + spinner.width / 2).toBeCloseTo(b.x + b.width / 2, 1)
+    expect(spinner.y + spinner.height / 2).toBeCloseTo(b.y + b.height / 2, 1)
     await page.click(input('wait'))
     await page.keyboard.type(' And red.')
     await page.keyboard.press('Backspace')

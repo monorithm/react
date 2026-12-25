@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 // The tests of the playground: each page loads, has a title and a group, and renders with no error. No element of a page
-// leaves its scroll box (see test/scroll-boxes.ts).
+// leaves its scroll box (see test/scroll-boxes.ts), and each control with only an icon has a tip (see test/icon-tips.ts).
 import { render } from '@testing-library/react'
+import { iconsWithNoTip } from '@monorithm/react/test/icon-tips'
 import { looseElements } from '@monorithm/react/test/scroll-boxes'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadPages, pageIds } from './pages'
@@ -22,6 +23,7 @@ describe('the playground', () => {
     const { container } = render(<Sample />)
     expect(container.childElementCount).toBeGreaterThan(0)
     expect(looseElements(document.body)).toEqual([])
+    expect(iconsWithNoTip(document.body)).toEqual([])
   })
 
   it('the settings go on the root element; the value system removes the attribute', () => {

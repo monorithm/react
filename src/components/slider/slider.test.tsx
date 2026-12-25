@@ -55,7 +55,7 @@ describe('Slider', () => {
       [
         'role', 'name', 'value', 'limits', 'help', 'range', 'keyboard', 'larger-step', 'pointer', 'target', 'look', 'density', 'focus',
         'direction', 'disabled', 'disabled-focus', 'form', 'reset', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv',
-        'watch', 'xr', 'one-finger',
+        'watch', 'xr', 'one-finger', 'forced-colors',
       ].map((id) => `slider/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
