@@ -75,14 +75,14 @@ export const cardActions = 'flex items-center gap-(--mono-card-actions-gap)'
 /** card/title: title-3 of the density, the strong weight, and the strong text color. */
 export const cardTitle = 'min-w-0 text-mono-title-3 font-mono-strong text-mono-fg-strong'
 
-/** card/stat: the label above the value. */
-export const cardStat = 'flex min-w-0 flex-col'
+/** card/stat: the label above the value, with the gap of the density. */
+export const cardStat = 'flex min-w-0 flex-col gap-(--mono-space-stat-gap)'
 /** card/stat: the label is the title of a stat card. It has the small size and the secondary text color. */
 export const cardStatLabel = 'text-mono-small text-mono-fg-2'
 /** card/stat-value: title-2 of the density, with tabular figures, the strong weight, and the strong text color. */
 export const cardStatValue = 'text-mono-title-2 font-mono-strong tabular-nums text-mono-fg-strong'
-/** card/stat-change: the change and its period, in the small size. The period has the muted text color. */
-export const cardStatChange = 'text-mono-small text-mono-fg'
+/** card/stat-change: the change and its period, in the caption size. The period has the muted text color. */
+export const cardStatChange = 'text-mono-caption text-mono-fg'
 export const cardStatPeriod = 'text-mono-fg-muted'
 
 /** card/chart: the frame of the chart. It has the inner radius (card/inner-radius). */

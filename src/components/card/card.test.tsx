@@ -2,7 +2,7 @@
 // (test/browser/card.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
+import { type AnchorHTMLAttributes, createRef, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
@@ -30,7 +30,7 @@ const photo = <img alt="A blue scarf" src="data:image/gif;base64,R0lGODlhAQABAIA
 
 interface OrderProps {
   href?: string
-  onPress?: () => void
+  onClick?: () => void
   disabled?: boolean
   disabledReason?: string
   loading?: boolean
@@ -63,7 +63,7 @@ describe('Card', () => {
     const tested = new Set([
       'card/role', 'card/link-or-button', 'card/name', 'card/static', 'card/heading-level', 'card/keyboard', 'card/one-target',
       'card/nested-control', 'card/nested-target', 'card/surface', 'card/no-shadow', 'card/density', 'card/padding',
-      'card/inner-radius', 'card/sections', 'card/gap', 'card/header', 'card/title', 'card/hover', 'card/press', 'card/focus',
+      'card/inner-radius', 'card/sections', 'card/gap', 'card/header', 'card/title', 'card/hover', 'card/press', 'card/focus', 'card/focus-stays',
       'card/state-sign', 'card/disabled', 'card/loading', 'card/direction', 'card/motion', 'card/moment', 'card/nested-moment',
       'card/no-direct-feedback', 'card/stat', 'card/stat-value', 'card/stat-change', 'card/chart', 'card/content',
       'card/content-counter', 'card/availability', 'card/large-text', 'card/tv-focus', 'card/tv-press', 'card/tv-title',
@@ -76,7 +76,7 @@ describe('Card', () => {
     render(
       <>
         <Order href="/orders/12" />
-        <Card variant="stat" onPress={() => {}}>
+        <Card variant="stat" onClick={() => {}}>
           <CardStat level={3} label="Total sales" value="1,240.00" />
         </Card>
       </>,
@@ -105,7 +105,7 @@ describe('Card', () => {
             <Button>Mark as shipped</Button>
           </CardFooter>
         </Order>
-        <Card onPress={() => {}} size="lg">
+        <Card onClick={() => {}} size="lg">
           <CardHeader level={3} title="Add a product" />
         </Card>
         <Card variant="stat" href="/sales">
@@ -122,27 +122,27 @@ describe('Card', () => {
             {photo}
           </CardMedia>
           <CardHeader level={3} title="Kente scarf" />
-          <CardBody>Northside Crafts · 120.00</CardBody>
+          <CardBody>{'Northside Crafts \u00b7 120.00'}</CardBody>
         </Card>
         <Order href="/orders/7" disabled disabledReason="The order is archived" />
-        <Order onPress={() => {}} disabled disabledReason="The order is archived" />
+        <Order onClick={() => {}} disabled disabledReason="The order is archived" />
         <Order href="/orders/9" loading />
       </main>,
     )
     expect(await violations(container)).toEqual([])
   })
 
-  it('card/link-or-button: href gives a link that opens the page; onPress gives a button of the type button', () => {
+  it('card/link-or-button: href gives a link that opens the page; onClick gives a button of the type button', () => {
     render(
       <>
         <Order href="/orders/12" />
-        <Order onPress={() => {}} />
+        <Order onClick={() => {}} />
       </>,
     )
     expect(screen.getByRole('link').getAttribute('href')).toBe('/orders/12')
     expect(screen.getByRole('button').getAttribute('type')).toBe('button')
     // @ts-expect-error card/link-or-button: a card is a link or a button, not the two.
-    const both = <Card href="/orders/12" onPress={() => {}}>Order</Card>
+    const both = <Card href="/orders/12" onClick={() => {}}>Order</Card>
     expect(both).toBeTruthy()
   })
 
@@ -217,30 +217,30 @@ describe('Card', () => {
   })
 
   it('card/keyboard: Tab moves the focus to a button card; Enter and Space press it', async () => {
-    const onPress = vi.fn()
-    render(<Order onPress={onPress} />)
+    const onClick = vi.fn()
+    render(<Order onClick={onClick} />)
     const user = userEvent.setup()
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Order 12' }))
     await user.keyboard('{Enter}')
     await user.keyboard(' ')
-    expect(onPress).toHaveBeenCalledTimes(2)
+    expect(onClick).toHaveBeenCalledTimes(2)
   })
 
   it('card/one-target: the card has one target, and its ::after covers the full card (measured in Chrome)', async () => {
-    const onPress = vi.fn()
-    const { container } = render(<Order onPress={onPress} />)
+    const onClick = vi.fn()
+    const { container } = render(<Order onClick={onClick} />)
     const targets = container.querySelectorAll('[data-part="target"]')
     expect(targets).toHaveLength(1)
     expect(targets[0]?.className).toContain('after:absolute after:inset-0')
     await userEvent.setup().click(screen.getByRole('button', { name: 'Order 12' }))
-    expect(onPress).toHaveBeenCalledTimes(1)
+    expect(onClick).toHaveBeenCalledTimes(1)
   })
 
   it('card/nested-control: a control in the card has its name and its focus stop after the card; a press on it does not press the card', async () => {
-    const onPress = vi.fn()
+    const onClick = vi.fn()
     const onMore = vi.fn()
-    render(<Order onPress={onPress} action={more(onMore)} />)
+    render(<Order onClick={onClick} action={more(onMore)} />)
     const user = userEvent.setup()
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Order 12' }))
@@ -249,7 +249,7 @@ describe('Card', () => {
     await user.click(screen.getByRole('button', { name: 'More options' }))
     await user.keyboard('{Enter}')
     expect(onMore).toHaveBeenCalledTimes(2)
-    expect(onPress).not.toHaveBeenCalled()
+    expect(onClick).not.toHaveBeenCalled()
     // The control is not inside the link or the button of the card.
     expect(screen.getByRole('button', { name: 'Order 12' }).contains(screen.getByRole('button', { name: 'More options' }))).toBe(false)
   })
@@ -394,8 +394,8 @@ describe('Card', () => {
   })
 
   it('card/disabled: a disabled button card stays in the focus order, does not act, and tells the cause', async () => {
-    const onPress = vi.fn()
-    render(<Order onPress={onPress} disabled disabledReason="The order is archived" />)
+    const onClick = vi.fn()
+    render(<Order onClick={onClick} disabled disabledReason="The order is archived" />)
     const button = screen.getByRole('button', { name: 'Order 12' })
     expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(button.hasAttribute('disabled')).toBe(false)
@@ -406,7 +406,7 @@ describe('Card', () => {
     await user.click(button)
     await user.keyboard('{Enter}')
     await user.keyboard(' ')
-    expect(onPress).not.toHaveBeenCalled()
+    expect(onClick).not.toHaveBeenCalled()
   })
 
   it('card/loading: the card is busy, and each part is a shape of the skeleton with the layout of the part (sizes in Chrome)', () => {
@@ -463,10 +463,10 @@ describe('Card', () => {
         <Card href="#order-1">
           <CardHeader level={3} title="Link" />
         </Card>
-        <Card onPress={() => {}}>
+        <Card onClick={() => {}}>
           <CardHeader level={3} title="Action" />
         </Card>
-        <Card onPress={() => {}} disabled>
+        <Card onClick={() => {}} disabled>
           <CardHeader level={3} title="Disabled" />
         </Card>
         <Card>
@@ -490,7 +490,7 @@ describe('Card', () => {
         <Card href="#order-1">
           <CardHeader level={3} title="Link" />
         </Card>
-        <Card onPress={() => {}}>
+        <Card onClick={() => {}}>
           <CardHeader level={3} title="Action" />
         </Card>
       </MomentProvider>,
@@ -513,7 +513,7 @@ describe('Card', () => {
     const onMoment = vi.fn<(e: MomentEvent) => void>()
     render(
       <MomentProvider onMoment={onMoment}>
-        <Order onPress={() => {}} action={more()}>
+        <Order onClick={() => {}} action={more()}>
           <CardFooter>
             <Button>Mark as shipped</Button>
           </CardFooter>
@@ -529,7 +529,7 @@ describe('Card', () => {
   it('card/no-direct-feedback: a press calls no vibration API', async () => {
     const vibrate = vi.fn()
     Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    render(<Order onPress={() => {}} />)
+    render(<Order onClick={() => {}} />)
     await userEvent.setup().click(screen.getByRole('button'))
     expect(vibrate).not.toHaveBeenCalled()
   })
@@ -599,13 +599,13 @@ describe('Card', () => {
           {photo}
         </CardMedia>
         <CardHeader level={3} title="Kente scarf" />
-        <CardBody>Northside Crafts · 120.00</CardBody>
+        <CardBody>{'Northside Crafts \u00b7 120.00'}</CardBody>
       </Card>,
     )
     expect(card(container).dataset.variant).toBe('content')
     expect(screen.getByRole('img', { name: 'A blue scarf' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Kente scarf' })).toBeTruthy()
-    expect(container.querySelector('[data-part="body"]')?.textContent).toBe('Northside Crafts · 120.00')
+    expect(container.querySelector('[data-part="body"]')?.textContent).toBe('Northside Crafts \u00b7 120.00')
     expect([...card(container).children].map((e) => e.getAttribute('data-part'))).toEqual(['media', 'header', 'body'])
   })
 
@@ -642,5 +642,88 @@ describe('Card', () => {
     expect(clause('card/car')?.classes).toEqual(['car'])
     expect(clause('card/watch')?.classes).toEqual(['watch'])
     expect(clause('card/xr')?.classes).toEqual(['xr'])
+  })
+
+  it('card/static: the ref gives the root, and the other attributes arrive at the card and at each part', () => {
+    const refs = Array.from({ length: 7 }, () => createRef<HTMLDivElement>())
+    const own = (i: number) => ({ ref: refs[i], id: `part-${i}`, className: 'own', 'aria-describedby': 'hint', 'data-testid': `part-${i}` })
+    render(
+      <Card {...own(0)}>
+        <CardMedia {...own(1)} counter="Photo 1 of 4" badge="In stock">
+          {photo}
+        </CardMedia>
+        <CardHeader {...own(2)} level={3} title="Order 12" />
+        <CardStat {...own(3)} level={3} label="Total sales" value="1,240.00" />
+        <CardChart {...own(4)} alternative="The values">
+          <svg />
+        </CardChart>
+        <CardBody {...own(5)}>Two items</CardBody>
+        <CardFooter {...own(6)}>Total</CardFooter>
+      </Card>,
+    )
+    const names = refs.map((ref, i) => {
+      const root = screen.getByTestId(`part-${i}`)
+      expect(ref.current).toBe(root)
+      expect([root.id, root.classList.contains('own'), root.getAttribute('aria-describedby')]).toEqual([`part-${i}`, true, 'hint'])
+      return root.dataset.mono ?? root.dataset.part
+    })
+    expect(names).toEqual(['card', 'media', 'header', 'stat', 'chart', 'body', 'footer'])
+  })
+
+  it('card/disabled: the description of the app goes to the target, together with the cause', () => {
+    const { container } = render(
+      <>
+        <span id="hint">Opens the order</span>
+        <Card onClick={() => {}} disabled disabledReason="Sign in first" aria-describedby="hint">
+          <CardHeader level={3} title="Order 12" />
+        </Card>
+      </>,
+    )
+    expect(screen.getByRole('button', { name: 'Order 12', description: 'Opens the order Sign in first' })).toBeTruthy()
+    expect(card(container).hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  /** A small stand-in for the link of a router: a different component, with its own path. */
+  const RouterLink = ({ to, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => <a {...rest} href={to} data-router="" />
+
+  it('card/link-or-button: the render prop gives the link of the router; the card stays one link, and a press emits press', async () => {
+    const onMoment = vi.fn<(e: MomentEvent) => void>()
+    const onClick = vi.fn((event: { preventDefault: () => void }) => event.preventDefault())
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <Card render={<RouterLink to="/orders/12" onClick={onClick} />}>
+          <CardHeader level={3} title="Order 12" />
+        </Card>
+      </MomentProvider>,
+    )
+    const link = screen.getByRole('link', { name: 'Order 12' })
+    expect([link.getAttribute('href'), link.hasAttribute('data-router'), link.dataset.part]).toEqual(['/orders/12', true, 'target'])
+    await userEvent.setup().click(link)
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(onMoment.mock.calls).toEqual([[{ moment: 'press', variant: undefined, source: 'card' }]])
+  })
+
+  it('card/disabled: a disabled card does not use the link of the router, thus it has no path', () => {
+    render(
+      <Card render={<RouterLink to="/orders/12" />} disabled disabledReason="Sign in first">
+        <CardHeader level={3} title="Order 12" />
+      </Card>,
+    )
+    const link = screen.getByRole('link', { name: 'Order 12', description: 'Sign in first' })
+    expect([link.hasAttribute('href'), link.getAttribute('aria-disabled'), link.tabIndex]).toEqual([false, 'true', 0])
+  })
+
+  it('card/focus-stays: the focus stays on the card when its link or its button changes', () => {
+    const at = (props: Partial<CardProps>) => (
+      <Card {...(props as CardProps)}>
+        <CardHeader level={3} title="Order 12" />
+      </Card>
+    )
+    const { rerender } = render(at({ render: <RouterLink to="/orders/12" /> }))
+    screen.getByRole('link').focus()
+    rerender(at({ render: <RouterLink to="/orders/12" />, disabled: true }))
+    expect(document.activeElement).toBe(screen.getByRole('link'))
+    rerender(at({ onClick: () => {} }))
+    expect(document.activeElement).toBe(screen.getByRole('button'))
   })
 })
