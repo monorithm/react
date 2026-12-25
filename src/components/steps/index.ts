@@ -1,2 +1,2 @@
-export { Steps, type StepsItem, type StepsProps, type StepsStateLabels } from './steps'
-export type { StepState } from './steps.variants'
+export { Steps, type StepsItem, type StepsProps } from './steps'
+export type { StepsState } from './steps.variants'
