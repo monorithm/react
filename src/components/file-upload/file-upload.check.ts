@@ -29,7 +29,11 @@ const kindOfType = (type: string): FileUploadKind => (type.startsWith('image/') 
 
 export const kindOf = (file: NameAndType): FileUploadKind => kindOfType(typeOf(file))
 
-const entries = (accept: string): string[] => accept.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+const entries = (accept: string): string[] => {
+  const types = accept.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+  // These two permit each type.
+  return types.some((t) => t === '*/*' || t === '*') ? [] : types
+}
 
 /** The kinds of files that the list of types has. An empty list has all of them. */
 export function kindsOf(accept: string): Set<FileUploadKind> {

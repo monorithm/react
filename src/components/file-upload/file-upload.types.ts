@@ -22,7 +22,10 @@ export interface FileUploadItem {
   seconds?: number
   /** The amount of the upload from 0 to 1. */
   progress?: number
-  /** The address of the picture. While the file is on this device, it is a local address. */
+  /**
+   * The address of the picture. For a video, it can also be the address of the video. While the file is on this device, it is a
+   * local address, which operates only while the component is on the page.
+   */
   preview?: string
   /** The message of a refused file: the name, the problem, and the limit. */
   message?: string

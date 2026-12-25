@@ -21,10 +21,14 @@ const Name = ({ children }: { children: string }) => (
 
 /** The picture of the file. A browser cannot show each type of image, thus an icon takes its place at an error. */
 function Picture({ item: { kind, name, preview } }: { item: FileUploadItem }) {
-  const [broken, setBroken] = useState<string>()
-  if (preview && broken !== preview && kind !== 'file') {
-    const props = { className: look.picture, onError: () => setBroken(preview) }
-    return kind === 'image' ? (
+  const [broken, setBroken] = useState({ address: '', times: 0 })
+  const times = broken.address === preview ? broken.times : 0
+  // A local video shows its first frame. The app can give the picture of a video or the video.
+  const ways = !preview || kind === 'file' ? [] : kind === 'image' ? ['picture'] : preview.startsWith('blob:') ? ['video'] : ['picture', 'video']
+  const way = ways[times]
+  if (preview && way) {
+    const props = { className: look.picture, onError: () => setBroken({ address: preview, times: times + 1 }) }
+    return way === 'picture' ? (
       <img src={preview} alt="" draggable={false} data-part="picture" {...props} />
     ) : (
       // The first frame of the video. A time of 0 shows no frame in some browsers.
@@ -118,10 +122,16 @@ export function Tile({ item, messages, position, count, cover, held, lifted, dis
       {state === 'failed' ? (
         <span data-part="message" className={cx(look.content, look.contentProblem, look.contentFailed)}>
           {/* The touch density has a larger action, and then the tile has no space for the sign. The text tells the state. */}
-          <span aria-hidden="true" className={cx(look.sign, look.onlyPointer)}>
-            <IconError />
-          </span>
-          <span aria-hidden="true" className={cx(look.failedTop, look.onlyTouch)} />
+          {cover ? (
+            <span aria-hidden="true" className={look.failedCover} />
+          ) : (
+            <>
+              <span aria-hidden="true" className={cx(look.sign, look.onlyPointer)}>
+                <IconError />
+              </span>
+              <span aria-hidden="true" className={cx(look.failedTop, look.onlyTouch)} />
+            </>
+          )}
           {messages.failed}
           {/* The tile has no picture, thus the name tells which file it is. */}
           <Name>{name}</Name>

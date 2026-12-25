@@ -74,6 +74,36 @@ export class UploadQueue {
     )
   }
 
+  /**
+   * The component comes, or it comes back: a form with steps gives the saved items, and React can also hide a part of the page
+   * and show it again. The local addresses of the pictures are not valid now, and the uploads stopped. Each item that has its
+   * file gets a new address, and an upload that was in progress starts again.
+   */
+  start(): void {
+    const again: string[] = []
+    const items = this.state.items.map((item) => {
+      const { id, file, kind, preview } = item
+      if (!(file instanceof File) || isRefused(item)) return item
+      const change: Partial<FileUploadItem> = {}
+      if (kind !== 'file' && !this.addresses.has(id) && (!preview || preview.startsWith('blob:'))) change.preview = this.address(id, file, kind)
+      if (isPending(item) && !this.runs.has(id) && !this.waiting.includes(id)) {
+        again.push(id)
+        change.state = 'uploading'
+        change.progress = 0
+      }
+      return Object.keys(change).length ? { ...item, ...change } : item
+    })
+    if (items.some((item, i) => item !== this.state.items[i])) this.write(items, { notice: this.state.notice })
+    for (const id of again) void this.prepare(id)
+  }
+
+  /** An id that no item has. A file that the app saved in an earlier visit can have an id of the same form. */
+  private freeId(): string {
+    do serial += 1
+    while (this.find(`local-${serial}`))
+    return `local-${serial}`
+  }
+
   /** file-upload/refuse: the checks come first. A file that has a problem gets a tile with the problem, and no upload. */
   add(files: readonly File[]): void {
     if (!files.length) return
@@ -83,8 +113,7 @@ export class UploadQueue {
     const spoken: string[] = []
     let extra = 0
     for (const file of files) {
-      serial += 1
-      const item: FileUploadItem = { id: `local-${serial}`, name: file.name, size: file.size, kind: kindOf(file), state: 'uploading', progress: 0, file }
+      const item: FileUploadItem = { id: this.freeId(), name: file.name, size: file.size, kind: kindOf(file), state: 'uploading', progress: 0, file }
       const problem = checkFile(file, accept, limits)
       if (problem) {
         const refused = this.refused(item, problem)
@@ -182,9 +211,11 @@ export class UploadQueue {
 
   /** file-upload/progress: at the full amount, the server did not confirm the file. The tile shows Processing. */
   private progress(id: string, signal: AbortSignal, fraction: number): void {
-    if (signal.aborted || this.find(id)?.state !== 'uploading') return
+    // An upload that failed can tell an amount later. It is not for the next upload of the file.
+    if (this.runs.get(id)?.signal !== signal || this.find(id)?.state !== 'uploading') return
     if (fraction >= 1) this.patch(id, { state: 'processing', progress: undefined })
-    else this.patch(id, { progress: Math.max(0, fraction) }, true)
+    // An app that divides by a length of 0 gives NaN.
+    else this.patch(id, { progress: fraction > 0 ? fraction : 0 }, true)
   }
 
   /** file-upload/failed: the file goes back to the end of the queue. Its position does not change. */
@@ -226,7 +257,8 @@ export class UploadQueue {
   reset(items: FileUploadItem[]): void {
     this.stop()
     const first = inOrder(items)
-    if (first.length === this.state.items.length && first.every((item, i) => item === this.state.items[i])) return
-    this.write(first)
+    const same = first.length === this.state.items.length && first.every((item, i) => item === this.state.items[i])
+    if (!same || this.state.notice) this.write(first, { quiet: same })
+    this.start()
   }
 }

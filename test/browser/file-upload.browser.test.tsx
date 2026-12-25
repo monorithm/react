@@ -8,6 +8,7 @@ import { axeFindings, giveImage, live, type Live, type LiveOptions, ROOT, SHOW, 
 
 const ENTRY = `import { createElement as h } from 'react'
 import { MomentProvider } from '${ROOT}/src/contexts/moment-context'
+import { BottomSheet } from '${ROOT}/src/components/bottom-sheet'
 import { FileUpload } from '${ROOT}/src/components/file-upload'
 ${SHOW}
 const items = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id + '.jpg', kind: 'image', state: 'ready', preview: '/' + id + '.svg' }))
@@ -15,26 +16,29 @@ const items = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id + '.jpg', ki
 const long = {
   defaultValue: [{ id: 'f', name: 'x'.repeat(60) + '-2026.pdf', kind: 'file', state: 'failed', file: new File(['x'], 'f.pdf') }, items[0]],
   help: 'y'.repeat(60),
-  messages: { failed: 'Hochladen fehlgeschlagen', retry: 'Erneut versuchen' },
+  messages: { failed: 'Hochladen fehlgeschlagen', retry: 'Erneut versuchen', cover: 'Titelbild' },
 }
+// The same file as a photo: the first photo has the label Cover.
+const photo = { ...long, defaultValue: [{ ...long.defaultValue[0], name: 'IMG_2026.jpg', kind: 'image' }] }
 window.moments = []
 window.sequence = 'abcde'
 window.runs = []
+const upload = (props, count) => h(FileUpload, {
+  label: 'Photos', defaultValue: items.slice(0, count), locale: 'en',
+  onUpload: (file, controls) => new Promise((resolve) => window.runs.push({ name: file.name, resolve, ...controls })),
+  onValueChange: (list) => { window.sequence = list.map((i) => i.id).join('') },
+  ...props,
+})
 window.mount = (props = {}, count = 5) => show(
   h(MomentProvider, { onMoment: (m) => window.moments.push(m.moment) },
-    h(FileUpload, {
-      label: 'Photos', defaultValue: items.slice(0, count), locale: 'en',
-      onUpload: (file, controls) => new Promise((resolve) => window.runs.push({ name: file.name, resolve, ...controls })),
-      onValueChange: (list) => { window.sequence = list.map((i) => i.id).join('') },
-      ...(props === 'long' ? long : props),
-    })))`
+    props === 'sheet' ? h(BottomSheet, { title: 'Photos', defaultOpen: true }, upload({}, count)) : upload({ long, photo }[props] ?? props, count)))`
 
 const files = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((id, i) => [`/${id}.svg`, giveImage(['#a33', '#3a3', '#33a', '#aa3', '#3aa'][i] ?? '#aaa')]))
 let env: Live
 let page: Page
 
 /** Opens the page with five files in 420 px: three tiles in the first row. */
-const open = async (options: LiveOptions = {}, attrs: Record<string, string> = {}, count = 5, props: object | 'long' = {}) => {
+const open = async (options: LiveOptions = {}, attrs: Record<string, string> = {}, count = 5, props: object | 'long' | 'photo' | 'sheet' = {}) => {
   page = await env.open(options, files)
   await page.evaluate(
     ([a, n, p]) => {
@@ -108,6 +112,19 @@ describe('FileUpload in Chrome', () => {
     await settle()
     await page.mouse.up()
     expect([await order(), await at('b'), await at('d')]).toEqual(['abcde', { x: 152, y: 20 }, { x: 20, y: 152 }])
+    // The upload is in a box that scrolls: the file stays at the pointer.
+    const box = page.locator('#app')
+    await box.evaluate((el) => Object.assign((el as HTMLElement).style, { height: '200px', overflow: 'auto' }))
+    await page.mouse.move(60, 80)
+    await page.mouse.down()
+    await page.mouse.move(70, 80)
+    await page.mouse.move(70, 100)
+    await page.mouse.wheel(0, 40)
+    await expect.poll(() => box.evaluate((el) => el.scrollTop)).toBe(40)
+    await expect.poll(() => at('a')).toEqual({ x: 20, y: 40 })
+    expect(await at('b')).toEqual({ x: 152, y: -20 })
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
   })
 
   it('file-upload/drag: on a touch screen, a hold starts the drag, and a movement before it scrolls the page', async () => {
@@ -129,6 +146,39 @@ describe('FileUpload in Chrome', () => {
     await touch('touchEnd')
     await settle()
     expect([await order(), await page.evaluate(() => scrollY)]).toEqual(['bacde', 0])
+
+    // A sheet does not follow the finger that drags a file, and a second finger does not stop the drag.
+    await open({ touch: true, viewport: { width: 424, height: 700 } }, { 'data-density': 'touch' }, 5, 'sheet')
+    await settle()
+    const top = async () => (await page.getByRole('dialog').boundingBox())?.y
+    const [sheet, from] = [await top(), await at('a')]
+    const [x, y] = [from.x + 60, from.y + 60]
+    const second = await page.context().newCDPSession(page)
+    const touches = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [number, number][]) =>
+      second.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([px, py], id) => ({ x: px, y: py, id })) })
+    await touches('touchStart', [x, y])
+    await page.locator('[data-held]').waitFor()
+    for (const move of [30, 60, 90, 120]) await touches('touchMove', [x, y + move])
+    await touches('touchStart', [x, y + 120], [x + 132, y])
+    expect([await top(), (await at('a')).y - from.y]).toEqual([sheet, 120])
+    await touches('touchEnd')
+    await settle()
+    expect([await top(), await read('sequence')]).toEqual([sheet, 'bcdae'])
+    // The same with a mouse, also after Escape puts the file back.
+    await open({ viewport: { width: 424, height: 700 } }, {}, 5, 'sheet')
+    await settle()
+    const [place, file] = [await top(), await at('a')]
+    await page.mouse.move(file.x + 40, file.y + 40)
+    await page.mouse.down()
+    for (const down of [20, 90, 150]) {
+      await page.mouse.move(file.x + 40, file.y + 40 + down)
+      expect(await top()).toBe(place)
+    }
+    await page.keyboard.press('Escape')
+    await page.mouse.move(file.x + 40, file.y + 191)
+    await page.mouse.up()
+    await settle()
+    expect([await top(), await read('sequence')]).toEqual([place, 'abcde'])
   })
 
   it('file-upload/tap: two taps give a new sequence', async () => {
@@ -184,7 +234,9 @@ describe('FileUpload in Chrome', () => {
     expect([await at('a'), await at('b')]).toEqual([{ x: 152, y: 40 }, { x: 20, y: 20 }])
     expect(await tile('a').evaluate((el) => getComputedStyle(el).scale)).toBe('1')
     await page.mouse.up()
-    await expect.poll(order).toBe('bacde')
+    // The app gets the new sequence at the release, thus a form that the user sends has it.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)))
+    expect(await read('sequence')).toBe('bacde')
     expect([await at('a'), await page.evaluate(() => document.getAnimations().length)]).toEqual([{ x: 152, y: 20 }, 0])
   })
 
@@ -271,6 +323,16 @@ describe('FileUpload in Chrome', () => {
       // With a text size of 200 %, the tile is larger, and no text is cut.
       await textSize(page, 200)
       expect([(await tile('f').boundingBox())?.width, await misfits(page, '[data-mono="file-upload"]')]).toEqual([134, []])
+      // No text of a photo is below its label or below the remove button.
+      await open({ viewport: { width: 320, height: 700 } }, { 'data-density': density }, 0, 'photo')
+      const covered = await tile('f').evaluate((el) => {
+        const marks = ['cover', 'remove'].map((part) => (el.querySelector(`[data-part="${part}"]`) as HTMLElement).getBoundingClientRect())
+        const content = document.createRange()
+        content.selectNodeContents(el.querySelector('[data-part="message"]') as Node)
+        const over = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+        return [marks.length, [...content.getClientRects()].filter((line) => line.width > 0 && marks.some((mark) => over(line, mark))).length]
+      })
+      expect(covered).toEqual([2, 0])
     }
   })
 
