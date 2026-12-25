@@ -40,7 +40,7 @@ const cells = {
   pointer: one(), touch: one({ native: false }), light: one(), reduced: one(), bottom: one(), english: one(),
   rtl: one({ locale: 'ar-EG' }), persian: one({ locale: 'fa-IR', calendar: 'persian' }),
   limits: one({ min: '2026-10-05', max: '2026-10-30' }), system: one({ native: undefined, defaultValue: undefined }), press: one({ defaultValue: undefined }),
-  refused: <form onSubmit={sent}><DatePicker label="Delivery date" name="day" locale="en-GB" native max="2026-10-30" /><button type="submit">Send</button></form>,
+  refused: <form onSubmit={sent}><DatePicker label="Delivery date" name="day" locale="en-GB" native max="2026-10-30" /><button type="submit">Send</button><button type="reset">Reset</button></form>,
 }
 `,
   )
@@ -258,12 +258,21 @@ describe.concurrent('Date picker in Chrome', () => {
     // The browser examines the limits of a native date input. A refused date is out of the form.
     const send = async (day: string) => {
       await page.fill('#refused input[type="date"]', day)
-      await page.click('#refused button')
+      await page.click('#refused [type="submit"]')
       return page.evaluate(() => [document.querySelector('form')?.dataset.sent, document.activeElement?.tagName, document.querySelector('form')?.checkValidity()])
     }
     expect(await send('2026-10-31')).toEqual([undefined, 'INPUT', true])
     expect(await page.textContent('#refused [data-part="error"]')).toBe('Select 30 Oct 2026 or an earlier date')
     expect(await send('2026-10-30')).toEqual(['day=2026-10-30', 'BUTTON', true])
+    // date-picker/reset: a part of a date is only in the browser. A reset removes it, and the form can send again.
+    const hasPart = (part: boolean) => page.waitForFunction((bad) => document.querySelector<HTMLInputElement>('#refused input[type="date"]')?.validity.badInput === bad, part)
+    await page.focus('#refused input[type="date"]')
+    await page.keyboard.press('Backspace')
+    await hasPart(true)
+    await page.click('#refused [type="reset"]')
+    await hasPart(false)
+    await page.click('#refused [type="submit"]')
+    expect(await page.$eval('#refused form', (form) => (form as HTMLFormElement).dataset.sent)).toBe('day=')
   })
 
   it('date-picker/system-picker: on a touch device, a native date input with the look of the field', async () => {

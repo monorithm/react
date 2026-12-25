@@ -1,7 +1,9 @@
 // The look of the date picker (contract: ir/contracts/date-picker.json). The box has the shared look of a field
 // (../text-field/text-field.variants). The date range picker uses the same calendar and the same popup. Each size comes
 // from --mono-date-picker-* (components.css), thus the calendar has the attribute data-mono="date-picker".
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
+import { boxFocus } from '../combobox/combobox.variants'
 import { fieldBox } from '../text-field/text-field.variants'
 
 /** The local custom properties of the shared look of a field, from the geometry of the contract. */
@@ -13,6 +15,7 @@ export const datePickerVars = [
 /** The box: the calendar icon, the input, and the open button (date-picker/field, date-picker/density). */
 export const datePickerBox = [
   fieldBox,
+  boxFocus,
   'relative flex min-h-(--mono-size-control-md) min-w-0 items-center gap-(--mono-date-picker-field-icon-gap)',
   'ps-(--mono-date-picker-field-padding) pe-(--mono-date-picker-field-end)',
   'not-data-[disabled]:cursor-text data-[disabled]:cursor-not-allowed',
@@ -29,7 +32,7 @@ export const textOfLocale = '[text-align:-webkit-match-parent] supports-[text-al
 
 /** The input: no box of its own. The box shows the focus (date-picker/focus). */
 export const datePickerInput = [
-  'min-w-0 flex-1 self-stretch bg-transparent text-mono-body text-mono-fg tabular-nums outline-none',
+  'w-full min-w-0 flex-1 self-stretch bg-transparent text-mono-body text-mono-fg tabular-nums outline-none',
   textOfLocale,
   'placeholder:text-mono-fg-muted disabled:cursor-not-allowed',
 ].join(' ')
@@ -79,6 +82,7 @@ export const popupSurface = [
   'motion-reduce:[--dp-still-scale:1] motion-reduce:[--dp-still-move:0px]',
   '[[data-motion=reduced]_&]:[--dp-still-scale:1] [[data-motion=reduced]_&]:[--dp-still-move:0px]',
   FOCUS,
+  EDGE,
 ].join(' ')
 
 /**
@@ -110,7 +114,7 @@ export const calendarGrid = [
 ].join(' ')
 export const calendarWeek = 'grid grid-cols-[repeat(7,minmax(0,1fr))]'
 export const calendarWeekday =
-  'flex h-(--mono-date-picker-weekday-height) items-center justify-center text-mono-caption text-mono-fg-muted'
+  'flex min-h-(--mono-date-picker-weekday-height) items-center justify-center text-mono-caption text-mono-fg-muted'
 
 /** The cell of a day. The band of a range fills the cell: all of it, or the half on the side of the range. */
 export const calendarCell = [
@@ -119,6 +123,8 @@ export const calendarCell = [
   'data-[band=middle]:before:inset-x-0',
   'data-[band=start]:before:start-1/2 data-[band=start]:before:end-0',
   'data-[band=end]:before:start-0 data-[band=end]:before:end-1/2',
+  // date-range-picker/forced-colors: the browser removes the fill of the band. Two lines then show it.
+  'forced-colors:data-[band]:before:border-y-2 forced-colors:data-[band]:before:border-[Highlight]',
 ].join(' ')
 
 /** A day (date-picker/day-sign, date-picker/limits). */
@@ -129,6 +135,12 @@ export const calendarDay = [
   'not-data-[selected]:not-data-[disabled]:hover:bg-mono-hover not-data-[selected]:not-data-[disabled]:active:bg-mono-pressed',
   'data-[selected]:bg-mono-accent data-[selected]:font-mono-strong data-[selected]:text-mono-accent-fg',
   'data-[today]:shadow-[inset_0_0_0_var(--mono-date-picker-day-line)_var(--mono-color-role-fg-muted)]',
+  // date-picker/forced-colors: the browser removes each fill and each shadow. The system colors then show the selected day, a
+  // day that is not permitted, and the current day.
+  'forced-colors:data-[selected]:forced-color-adjust-none forced-colors:data-[selected]:bg-[Highlight] forced-colors:data-[selected]:text-[HighlightText]',
+  'forced-colors:data-[selected]:focus-visible:outline-[CanvasText] forced-colors:not-data-[selected]:data-[disabled]:text-[GrayText]',
+  'forced-colors:data-[today]:not-focus-visible:outline-solid forced-colors:data-[today]:not-focus-visible:outline-1',
+  'forced-colors:data-[today]:not-focus-visible:-outline-offset-1 forced-colors:data-[today]:not-focus-visible:outline-[CanvasText]',
   // The focus ring is above the days next to it.
   'focus-visible:z-1',
   FOCUS,

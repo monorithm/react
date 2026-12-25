@@ -3,19 +3,19 @@
 // phone and on a tablet, the field opens the date picker of the system (date-picker.native.tsx).
 import { Field } from '@base-ui/react/field'
 import { Popover as Base } from '@base-ui/react/popover'
-import { type KeyboardEvent, useId, useRef, useState } from 'react'
+import { type ComponentProps, useId, useRef, useState } from 'react'
 import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconCalendar, IconChevron } from '@monorithm/react/icons'
-import { dataOf, useFieldFocus, useOpenList } from '../combobox/combobox.control'
+import { composes, dataOf, hasFocus, useEarlyText, useFieldFocus, useOpenList } from '../combobox/combobox.control'
 import { useTextError } from '../combobox/combobox.error'
 import { type ComboboxFieldProps, ComboboxFrame } from '../combobox/combobox.field'
 import { axesOf, NO_AXES } from '../combobox/combobox.popup'
 import { useSystemPicker } from '../select/select.native'
 import { Calendar, viewOf } from './date-picker.calendar'
-import { clampDay, currentDay } from './date-picker.iso'
+import { clampDay, currentDay, isWhole } from './date-picker.iso'
 import type { DatePickerWeekday } from './date-picker.locale'
-import { DatePickerNative } from './date-picker.native'
+import { SystemMarks, useSystemInput } from './date-picker.native'
 import { CalendarPopup } from './date-picker.popup'
 import { type DatePickerMessages, useDatePicker } from './date-picker.state'
 import { calendarPadding, datePickerBox, datePickerButton, datePickerIcon, datePickerInput, datePickerVars } from './date-picker.variants'
@@ -33,7 +33,10 @@ export interface DatePickerProps extends ComboboxFieldProps {
   max?: string
   /** Tells that a day is not available, for example a day with no delivery (date-picker/limits). */
   isDateUnavailable?: (date: string) => boolean
-  /** The locale of the names, the digits, and the sequence. The default is the locale of the runtime (date-picker/locale). */
+  /**
+   * The locale of the names, the digits, and the sequence (date-picker/locale). The default is the locale of the runtime.
+   * Always give it when a server renders the page: the locale of the server can be different.
+   */
   locale?: Intl.LocalesArgument
   /** The calendar of Intl, for example "persian". The default is the Gregorian calendar (date-picker/other-calendar). */
   calendar?: string
@@ -54,13 +57,12 @@ export interface DatePickerProps extends ComboboxFieldProps {
   messages?: Partial<DatePickerMessages>
 }
 
-export function DatePicker({ native, ...props }: DatePickerProps) {
-  const system = useSystemPicker()
-  return (native ?? system) ? <DatePickerNative {...props} /> : <DatePickerField {...props} />
-}
-
-function DatePickerField(props: DatePickerProps) {
+export function DatePicker(props: DatePickerProps) {
   const { disabled, name, form } = props
+  // The device can change while the field is in the page: a tablet gets a mouse. One component has the two inputs, thus the
+  // date, the text, and the focus stay (date-picker/system-picker).
+  const system = useSystemPicker()
+  const native = props.native ?? system
   const emit = useMoment('date-picker')
   const labelId = useId()
   const triggerId = useId()
@@ -68,62 +70,77 @@ function DatePickerField(props: DatePickerProps) {
   const input = useRef<HTMLElement>(null)
   const setInput = useControlRef(input, props.ref)
   const focus = useFieldFocus({ ...props, control: input })
-  const { formats, messages, limits, selected, commit, problem, placeholder } = useDatePicker(props, focus.root, () => {
-    setText(null)
-    textError.clear()
-  })
-
-  // The typed text. null: the field shows the date with the month as a word (date-picker/format).
-  const [text, setText] = useState<string | null>(null)
-  const typed = (value: string) => {
-    const iso = formats.parse(value)
-    return value.trim() !== '' && problem(iso) === undefined ? iso : null
-  }
-  // A new date from the app replaces the typed text. The date of the typed text is not a new date.
-  const [seen, setSeen] = useState(selected)
-  if (seen !== selected) {
-    setSeen(selected)
-    if (text !== null && typed(text) !== selected) setText(null)
-  }
-  // date-picker/not-permitted: the text has no date. The error shows after the user moves away, and when the form sends.
-  const wrong = !disabled && text !== null && text.trim() !== '' && typed(text) === null
+  const state = useDatePicker(props, focus.root)
+  const { formats, messages, limits, selected, typed, wrong } = state
+  // date-picker/not-permitted: the error shows after the user moves away, and when the form sends. A date from the picker of
+  // the system is complete: its error shows immediately.
   const textError = useTextError({ root: focus.root, input, wrong, form })
+  const shows = textError.shown || (native && isWhole(typed?.iso))
   // The error of the app is about the date that it got. It is not about a text with no date.
-  const error = disabled ? undefined : textError.shown ? problem(formats.parse(text ?? '')) : wrong ? undefined : props.error
+  const error = disabled ? undefined : wrong ? (shows ? state.problem(typed?.iso ?? null) : undefined) : props.error
   /** The user ends the typing: a date shows with the month as a word, and a wrong text stays with its error. */
   const settle = () => {
     // A text that is not a date stays while the field is disabled.
     if (disabled) return
     if (wrong) textError.examine()
-    else setText(null)
+    else state.settle()
   }
 
   const [axes, setAxes] = useState(NO_AXES)
   const [today, setToday] = useState('')
   const [view, setView] = useState('')
-  const [open, change] = useOpenList(disabled, (next) => {
-    if (next) {
-      const now = props.today ?? currentDay()
-      setAxes(axesOf(box.current, input.current))
-      setToday(now)
-      setView(viewOf(formats, selected ?? clampDay(now, limits), 1))
-    }
-    // date-picker/moment: open at the first frame of the entrance, close at the first frame of the exit.
-    emit(next ? 'open' : 'close')
+  const [open, change] = useOpenList({
+    disabled: disabled || native,
+    focus,
+    onChange: (next) => {
+      if (next) {
+        const now = props.today ?? currentDay()
+        setAxes(axesOf(box.current, input.current))
+        setToday(now)
+        setView(viewOf(formats, selected ?? clampDay(now, limits), 1))
+      }
+      // date-picker/moment: open at the first frame of the entrance, close at the first frame of the exit.
+      emit(next ? 'open' : 'close')
+    },
   })
   const select = (day: string) => {
     emit('select')
-    commit(day)
-    setText(null)
+    state.select(day)
     textError.clear()
     change(false)
   }
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') settle()
-    // date-picker/escape: the down arrow opens the calendar.
-    if (event.key !== 'ArrowDown') return
-    event.preventDefault()
-    change(true)
+  const systemInput = useSystemInput(props, state, input, focus, textError)
+  const shown = selected ? formats.date(selected) : ''
+  useEarlyText(input, native ? (selected ?? '') : shown, (early) => {
+    const iso = native ? early.value || null : formats.parse(early.value)
+    const complete = iso === null ? native : state.problem(iso) === undefined
+    // While the user types, the text stays as the user typed it.
+    if (complete && (native || !hasFocus(early))) state.select(iso)
+    else state.write(native && isWhole(iso) ? formats.date(iso) : early.value, iso)
+  })
+  const textInput: ComponentProps<typeof Field.Control> = {
+    type: 'text',
+    placeholder: state.placeholder,
+    lang: formats.lang,
+    dir: formats.dir,
+    value: typed ? typed.text : shown,
+    onChange: (event) => {
+      const text = event.currentTarget.value
+      textError.clear()
+      // date-picker/value: the date is always the date of the text. A text that is not a date gives no date.
+      state.write(text, formats.parse(text))
+    },
+    onBlur: settle,
+    onKeyDown: (event) => {
+      // In an input method, Enter and the arrows select the characters.
+      if (composes(event)) return
+      if (event.key === 'Enter') settle()
+      // date-picker/escape: the down arrow opens the calendar.
+      if (event.key !== 'ArrowDown') return
+      event.preventDefault()
+      change(true)
+    },
+    className: datePickerInput,
   }
 
   return (
@@ -136,7 +153,7 @@ function DatePickerField(props: DatePickerProps) {
         className={datePickerBox}
         // A press on the icon or on the padding gives the focus to the input.
         onMouseDown={(event) => {
-          if (event.target !== event.currentTarget || disabled) return
+          if (event.target !== event.currentTarget || disabled || native) return
           event.preventDefault()
           input.current?.focus()
         }}
@@ -147,7 +164,6 @@ function DatePickerField(props: DatePickerProps) {
         <Field.Control
           {...dataOf(props)}
           ref={setInput}
-          type="text"
           id={props.id}
           data-part="input"
           readOnly={focus.held}
@@ -155,43 +171,35 @@ function DatePickerField(props: DatePickerProps) {
           aria-describedby={props['aria-describedby']}
           aria-required={props.required || undefined}
           autoComplete={props.autoComplete ?? 'off'}
-          placeholder={placeholder}
-          lang={formats.lang}
-          dir={formats.dir}
-          value={text ?? (selected ? formats.date(selected) : '')}
-          onChange={(event) => {
-            const next = event.currentTarget.value
-            setText(next)
-            textError.clear()
-            // date-picker/value: the date is always the date of the text. A text that is not a date gives no date.
-            commit(typed(next))
-          }}
-          onBlur={settle}
-          onKeyDown={onKeyDown}
-          className={datePickerInput}
+          {...(native ? systemInput : textInput)}
         />
-        <Base.Root open={open} onOpenChange={change} triggerId={triggerId}>
-          <Base.Trigger id={triggerId} disabled={focus.off} aria-disabled={focus.held || undefined} data-part="open" aria-label={messages.open} className={datePickerButton}>
-            <IconChevron />
-          </Base.Trigger>
-          <CalendarPopup axes={axes} focus={focus} anchor={box} labelledBy={labelId}>
-            <Calendar
-              formats={formats}
-              dir={props.locale === undefined ? axes.dir : formats.dir}
-              start={selected}
-              end={selected}
-              today={today}
-              limits={limits}
-              view={view}
-              onViewChange={setView}
-              onSelect={select}
-              messages={messages}
-              className={calendarPadding}
-            />
-          </CalendarPopup>
-        </Base.Root>
+        {native ? (
+          <SystemMarks placeholder={typed || selected ? undefined : state.placeholder} />
+        ) : (
+          <Base.Root open={open} onOpenChange={change} triggerId={triggerId}>
+            <Base.Trigger id={triggerId} disabled={focus.off} aria-disabled={focus.held || undefined} data-part="open" aria-label={messages.open} className={datePickerButton}>
+              <IconChevron />
+            </Base.Trigger>
+            <CalendarPopup axes={axes} focus={focus} anchor={box} labelledBy={labelId}>
+              <Calendar
+                formats={formats}
+                dir={props.locale === undefined ? axes.dir : formats.dir}
+                start={selected}
+                end={selected}
+                today={today}
+                limits={limits}
+                view={view}
+                onViewChange={setView}
+                onSelect={select}
+                messages={messages}
+                className={calendarPadding}
+              />
+            </CalendarPopup>
+          </Base.Root>
+        )}
       </div>
-      {name ? <input type="hidden" name={name} form={form} value={selected ?? ''} disabled={disabled} /> : null}
+      {/* The native input sends its date, but not a wrong one. */}
+      {name && (!native || wrong) ? <input type="hidden" name={name} form={form} value={selected ?? ''} disabled={disabled} /> : null}
     </ComboboxFrame>
   )
 }
