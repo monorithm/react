@@ -21,16 +21,20 @@ beforeAll(async () => {
       light: wide(900, 'data-density="pointer" data-theme="light"'),
       loading: wide(900),
       reduced: wide(900, 'data-density="pointer" data-motion="reduced"'),
+      long: wide(440),
+      removes: wide(900),
+      code: wide(900),
       list: 'data-density="touch"',
     },
     `
+import { useState } from 'react'
 import { DataTable } from '@monorithm/react/components/data-table/data-table'
 const rows = Array.from({ length: 60 }, (_, i) => ({ id: 'INV-' + (100 + i), client: ['Harbor Office', 'Garden Studio', 'Green Field School'][i % 3], date: Date.UTC(2026, 0, 1 + i), status: ['paid', 'late'][i % 2], total: { minor: 1000 + i * 950, currency: 'EUR' } }))
 const columns = [
   { id: 'number', header: 'Invoice', type: 'text', value: (r) => r.id, href: (r) => '#' + r.id },
   { id: 'client', header: 'Client', type: 'text', value: (r) => r.client, width: '220px' },
   { id: 'date', header: 'Date', type: 'date', value: (r) => r.date, sortable: true, optional: true },
-  { id: 'status', header: 'Status', type: 'status', value: (r) => r.status, statuses: [{ value: 'paid', label: 'Paid', variant: 'success' }, { value: 'late', label: 'Late', variant: 'warning' }] },
+  { id: 'status', header: 'Status', type: 'status', value: (r) => r.status, statuses: [{ value: 'paid', label: 'Paid', tone: 'success' }, { value: 'late', label: 'Late', tone: 'warning' }] },
   { id: 'total', header: 'Total', type: 'amount', value: (r) => r.total, sortable: true },
 ]
 const table = (props) => (
@@ -38,9 +42,19 @@ const table = (props) => (
     defaultView={{ sort: { column: 'date', direction: 'descending' } }} bulkActions={[{ label: 'Export selected', onSelect() {} }]}
     rowActions={() => ({ items: [{ label: 'Copy', onSelect() {} }] })} {...props} />
 )
+// The names of files are long identifiers. The last one is short.
+const files = rows.slice(0, 5).map((r, i) => ({ ...r, id: i === 0 ? 'Note.txt' : 'Report ' + i + ' of the regional office with the notes of the team and the plan for the next year, final version.pdf' }))
+// The first action of a row removes the row at once.
+const Removes = () => {
+  const [left, setLeft] = useState(rows.slice(0, 6))
+  return table({ rows: left, footer: true, rowActions: (r) => ({ items: [{ label: 'Remove', onSelect: () => setLeft(left.filter((o) => o !== r)) }, { label: 'Copy', onSelect() {} }] }) })
+}
+const coded = [{ ...columns[0], code: true }, ...columns.slice(1)]
+const three = ['Export selected', 'Change the status', 'Delete'].map((label) => ({ label, onSelect() {} }))
 const cells = {
+  long: table({ rows: files }), removes: <Removes />, code: table({ rows: rows.slice(0, 3), columns: coded, footer: false }),
   pointer: table(), narrow: table(), rtl: table(), touch: table(), light: table(),
-  loading: table({ state: 'loading' }), reduced: table(), list: table(),
+  loading: table({ state: 'loading' }), reduced: table(), list: table({ bulkActions: three }),
 }
 `,
   )
@@ -85,6 +99,69 @@ describe.concurrent('DataTable in Chrome', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
 
+  it('data-table/header: a long identifier wraps, and the user can scroll to each other column', async () => {
+    const page = await client.open()
+    await page.locator('#long').scrollIntoViewIfNeeded()
+    const look = (width: number) =>
+      page.locator('#long').evaluate(async (cell, w) => {
+        const frame = () => new Promise(requestAnimationFrame)
+        cell.style.width = `${w}px`
+        for (let i = 0; i < 3; i++) await frame()
+        const view = cell.querySelector('[data-part="viewport"]') as HTMLElement
+        const all = [...cell.querySelectorAll<HTMLTableRowElement>('[data-part="row"]')]
+        const [short, long] = [/Note/, /Report 4/].map((name) => all.find((row) => name.test(row.textContent)))
+        const seen = new Set<number>()
+        for (let x = 0; x <= view.scrollWidth - view.clientWidth + 20; x += 20) {
+          view.scrollLeft = x
+          await frame()
+          for (const [i, td] of [...long!.cells].entries()) {
+            const b = (td.querySelector('bdi, button, [data-mono="badge"]') ?? td).getBoundingClientRect()
+            if (td.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) seen.add(i)
+          }
+        }
+        view.scrollLeft = 0
+        const name = long!.cells[1]!
+        const [column, text] = [name, name.querySelector('bdi')!].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect]
+        return { seen: seen.size, share: text.width / view.clientWidth, inside: text.left >= column.left && text.right <= column.right && text.height < column.height, short: short!.offsetHeight, long: long!.offsetHeight }
+      }, width)
+    const width = await page.locator('#long').evaluate((cell) => (cell as HTMLElement).offsetWidth)
+    for (const w of [width, 800, 1240]) {
+      const now = await look(w)
+      expect(now, `${w} px`).toMatchObject({ seen: 7, inside: true, short: 44 })
+      expect(now.share, `${w} px`).toBeLessThanOrEqual(0.4)
+      expect(now.long, `${w} px`).toBeGreaterThan(44)
+    }
+  })
+
+  it('data-table/focus-stays: the menu of a row removes the row, and the rows have the focus, in the table and in the list', async () => {
+    for (const width of [1280, 390]) {
+      const page = await client.open({ width })
+      const active = (s: string) => document.activeElement === document.querySelector(s)
+      /** The focus goes to the table, and it is still there after the menu is away. */
+      const focusArrives = async () => {
+        await page.waitForFunction(active, `#removes ${VIEW}`)
+        await page.waitForTimeout(400)
+        expect(await page.evaluate(active, `#removes ${VIEW}`)).toBe(true)
+      }
+      const open = (id: string) => page.locator(`#removes [data-row="${id}"] [data-part="actions"] button`)
+      const remove = page.locator('[data-trigger]').getByText('Remove', { exact: true })
+      await open('INV-104').focus()
+      await page.keyboard.press('Enter')
+      await remove.waitFor()
+      await page.waitForFunction(() => document.activeElement?.closest('[data-trigger]'))
+      if (width === 390) await page.locator('[data-trigger] button', { hasText: 'Remove' }).focus()
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => !document.querySelector('#removes [data-row="INV-104"]'))
+      await focusArrives()
+      // With a mouse, the trigger does not get the focus in each browser.
+      await open('INV-103').evaluate((b) => b.addEventListener('mousedown', (event) => event.preventDefault()))
+      await open('INV-103').click()
+      await remove.click()
+      await page.waitForFunction(() => !document.querySelector('#removes [data-row="INV-103"]'))
+      await focusArrives()
+    }
+  })
+
   it('data-table/values: text aligns to the start side, and amounts align to the end side with their header', async () => {
     const page = await client.open()
     const amounts = await page.locator(`#pointer ${ROW} td:nth-child(6) bdi`).evaluateAll((els) => els.slice(0, 5).map((e) => e.getBoundingClientRect().right))
@@ -98,6 +175,21 @@ describe.concurrent('DataTable in Chrome', () => {
     expect(Math.abs(label - (amounts[0] ?? 0))).toBeLessThanOrEqual(1)
     expect(await style(page, `#pointer ${ROW} td:nth-child(6) span`, 'font-variant-numeric')).toBe('tabular-nums')
     expect(await style(page, `#pointer ${ROW} td:nth-child(3)`, 'text-align')).toBe('start')
+    // A code has the font of the code, also as the link of the row. The row keeps its height.
+    const code = `#code ${ROW} a [data-part="code"]`
+    expect([await style(page, code, 'font-size'), await style(page, code, 'font-weight'), await style(page, code, 'color')]).toEqual(['12px', '400', await token(page, 'code', 'fg')])
+    expect(await style(page, code, 'font-family')).not.toBe(await style(page, `#pointer ${ROW} a`, 'font-family'))
+    expect((await box(page, `#code ${ROW}`)).height).toBe(44)
+    // The smaller text is on the baseline of the other texts of the row.
+    const baseline = (selector: string) =>
+      page.locator(selector).first().evaluate((e) => {
+        const probe = e.insertBefore(document.createElement('i'), e.firstChild)
+        probe.style.display = 'inline-block'
+        const { bottom } = probe.getBoundingClientRect()
+        probe.remove()
+        return bottom
+      })
+    expect(await baseline(code)).toBeCloseTo(await baseline(`#code ${ROW} td:nth-child(3) bdi`), 0)
   })
 
   it('data-table/row: a row is 44 px high, and a selected row has the accent tint in the two themes', async () => {
@@ -109,11 +201,17 @@ describe.concurrent('DataTable in Chrome', () => {
       await page.click(`${row} [role="checkbox"]`)
       await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, row)
       expect(await style(page, row, 'background-color')).toBe(await token(page, id, 'accent-soft'))
+      // A soft badge has the surface below its own fill. Thus its text keeps its contrast in a selected row.
+      expect(await style(page, `${row} [data-mono="badge"]`, 'background-color')).toBe(await token(page, id, 'surface'))
     }
     // The checkbox, the link, and the menu are separate targets that do not touch.
     const [check, link, more] = await Promise.all(['[role="checkbox"]', 'a', '[data-part="actions"] button'].map((s) => box(page, `#pointer [data-row="INV-159"] ${s}`)))
     expect(end(check as { x: number; width: number })).toBeLessThan((link as { x: number }).x)
     expect(end(link as { x: number; width: number })).toBeLessThan((more as { x: number }).x)
+    expect(more).toMatchObject({ width: 32, height: 32 })
+    // data-table/states: a skeleton row has the height of a real row.
+    expect((await box(page, '#loading [data-part="skeleton"]')).height).toBe(44)
+    expect((await box(page, '#loading thead')).height).toBe((await box(page, '#pointer thead')).height)
   })
 
   it('data-table/bulk: the rows do not move when the bulk bar replaces the toolbar', async () => {
@@ -125,12 +223,29 @@ describe.concurrent('DataTable in Chrome', () => {
     expect(bar).toEqual(toolbar)
     expect((await box(page, `#pointer ${VIEW}`)).y).toBe(before.y)
     expect(await style(page, '#pointer [data-part="toolbar"]', 'visibility')).toBe('hidden')
-  })
-
-  it('data-table/states: a skeleton row has the height of a real row', async () => {
-    const page = await client.open()
-    expect((await box(page, '#loading [data-part="skeleton"]')).height).toBe(44)
-    expect((await box(page, '#loading thead')).height).toBe((await box(page, '#pointer thead')).height)
+    // In the list layout, the bar has one row and does not cover the chips. Only its actions scroll.
+    for (const width of [390, 320]) {
+      const phone = await client.open({ width, hasTouch: true })
+      await phone.locator('#list').getByRole('button', { name: 'Select', exact: true }).click()
+      await phone.locator('#list [data-part="item"]').first().click()
+      const [list, under, chips] = await Promise.all(['bulk-bar', 'toolbar', 'chips'].map((p) => box(phone, `#list [data-part="${p}"]`)))
+      expect(list?.height).toBeLessThanOrEqual(under?.height ?? 0)
+      expect((list?.y ?? 0) + (list?.height ?? 0)).toBeLessThanOrEqual(chips?.y ?? 0)
+      const inside = () =>
+        phone.locator('#list [data-part="bulk-bar"]').evaluate((b) => {
+          const edge = b.getBoundingClientRect()
+          const actions = b.querySelector('[data-part="bulk-actions"]') as HTMLElement
+          const last = actions.lastElementChild as HTMLElement
+          const shows = (e: Element) => {
+            const r = e.getBoundingClientRect()
+            return r.left >= edge.left && r.right <= edge.right && [r.left + 2, r.right - 2].every((x) => e.contains(document.elementFromPoint(x, r.top + r.height / 2)))
+          }
+          return { ends: [b.firstElementChild, b.lastElementChild].every((e) => e && shows(e)), last: shows(last), scrolls: actions.scrollWidth > actions.clientWidth }
+        })
+      expect(await inside()).toEqual({ ends: true, last: false, scrolls: true })
+      await phone.locator('#list [data-part="bulk-actions"] button').last().focus()
+      expect(await inside()).toEqual({ ends: true, last: true, scrolls: true })
+    }
   })
 
   it('data-table/list: less than 768 px wide, each row is an item, the page does not scroll horizontally, and the chips scroll', async () => {
@@ -167,6 +282,22 @@ describe.concurrent('DataTable in Chrome', () => {
     await page.waitForSelector('#list [data-row="INV-158"][data-selected]')
   })
 
+  it('data-table/pages: with no footer, the container has the only line below the last row', async () => {
+    const page = await client.open()
+    const none = 'rgba(0, 0, 0, 0)'
+    /** The color of the line of each row, in the cell of the date. */
+    const lines = (id: string) => page.locator(`#${id} ${ROW} td:nth-child(4)`).evaluateAll((all) => all.map((e) => getComputedStyle(e).boxShadow.match(/rgba?\([^)]*\)/g)?.at(-1)))
+    const subtle = await token(page, 'code', 'line-subtle')
+    expect(await lines('code')).toEqual([subtle, subtle, none])
+    expect(await lines('removes')).toEqual(Array.from({ length: 6 }, () => subtle))
+    // The fill of a selected row then goes to the line of the container, also in the cells that stay at the start side.
+    const gap = (row: number) => page.locator(`#code ${ROW} [data-part="identifier"], #code ${ROW}[data-part="identifier"]`).nth(row).evaluate((e) => getComputedStyle(e, '::before').bottom)
+    expect([await gap(1), await gap(2)]).toEqual(['1px', '0px'])
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.waitForSelector('#code [data-layout="list"]')
+    expect(await page.locator('#code [data-part="item"]').evaluateAll((all) => all.map((e) => getComputedStyle(e).borderBottomColor))).toEqual([subtle, subtle, none])
+  })
+
   it('data-table/direction: right-to-left, the first column stays at the right, amounts align left, and the arrows mirror', async () => {
     const page = await client.open()
     const cell = '#rtl [data-row="INV-159"] [data-part="identifier"]'
@@ -200,11 +331,21 @@ describe.concurrent('DataTable in Chrome', () => {
           const px = (v: string) => Number.parseFloat(v) || 0
           return [Math.max(own.width, px(after.width), label?.width ?? 0), Math.max(own.height, px(after.height), label?.height ?? 0)]
         }
-        return [...table.querySelectorAll('button, [role="checkbox"], input[type="search"]')]
+        return [...table.querySelectorAll('button, a[href], [role="checkbox"], input[type="search"]')]
           .filter((e) => e.closest('[data-covered]') === null)
           .flatMap((e) => (of(e).some((v) => v < size - 0.5) ? [`${e.getAttribute('aria-label') ?? e.textContent}: ${of(e).join(' x ')}`] : []))
       }, min)
       expect(small).toEqual([])
+      // The target of a link is not only its text: count each px of the height of the cell that opens the record.
+      const first = page.locator(`#${id} ${ROW} a`).first()
+      await first.scrollIntoViewIfNeeded()
+      const hits = await first.evaluate((a) => {
+        const cell = (a.closest('th') as Element).getBoundingClientRect()
+        const x = a.getBoundingClientRect().left + 5
+        return Array.from({ length: cell.height }, (_, y) => a.contains(document.elementFromPoint(x, cell.top + y + 0.5))).filter(Boolean).length
+      })
+      // The place of the cell can be between two px.
+      expect(hits).toBeGreaterThanOrEqual(min - 1)
     }
   })
 

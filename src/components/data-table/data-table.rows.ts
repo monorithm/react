@@ -1,7 +1,7 @@
 // What the table and the list need to show the rows: the props that the two layouts share.
 import type { MouseEvent } from 'react'
 import type { MenuGroup, MenuItem } from '../menu/menu.item'
-import type { DataTableLabels } from './data-table.labels'
+import type { DataTableMessages } from './data-table.messages'
 import type { DataTableColumn, DataTableSort } from './data-table.types'
 
 /** The actions of a row: the items of its menu, and the item that removes data (data-table/row). */
@@ -18,8 +18,8 @@ export interface RowsProps<Row> {
   rows: readonly Row[]
   rowId: (row: Row) => string
   rowName: (row: Row) => string
-  locale?: string
-  text: DataTableLabels
+  locale?: Intl.LocalesArgument
+  text: DataTableMessages
   sort: DataTableSort | null
   /** The number of skeleton rows, while the data loads. */
   skeletons: number

@@ -1,8 +1,8 @@
 // The texts of the Data table that do not come from the columns: the English default. An app gives its own texts with the
-// prop labels. A text with a number is a function: each language has its own plural forms.
+// prop messages. A text with a number is a function: each language has its own plural forms.
 import type { DataTableDirection } from './data-table.types'
 
-export interface DataTableLabels {
+export interface DataTableMessages {
   /** The name of the search field: "Search orders". */
   search: string
   /** The chip of all the rows. */
@@ -48,7 +48,7 @@ export interface DataTableLabels {
 }
 
 /** The English texts. The numbers have the format of the locale. */
-export function englishLabels(number: (value: number) => string): DataTableLabels {
+export function englishMessages(number: (value: number) => string): DataTableMessages {
   return {
     search: 'Search',
     all: 'All',

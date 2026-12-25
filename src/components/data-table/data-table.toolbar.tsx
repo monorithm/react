@@ -1,14 +1,15 @@
 // The toolbar and the bulk bar of the Data table (data-table/filter, data-table/search, data-table/bulk).
 import type { ReactNode } from 'react'
-import { IconSearch } from '@monorithm/react/icons'
+import { IconClose, IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { Button } from '../button/button'
 import { Chip } from '../chip/chip'
 import { ChipGroup } from '../chip/chip.group'
+import { IconButton } from '../icon-button/icon-button'
 import { fieldBox, textFieldGroup, textFieldIcon, textFieldInput, textFieldInputEnd, textFieldInputStart, textFieldVars } from '../text-field/text-field.variants'
-import type { DataTableLabels } from './data-table.labels'
+import type { DataTableMessages } from './data-table.messages'
 import type { DataTableBulkAction, DataTableStatus } from './data-table.types'
-import { bulkBar, bulkCount, chipCount, chipSet, search, spacer } from './data-table.variants'
+import { bulkActions, bulkBar, bulkCount, chipCount, chipSet, search, spacer } from './data-table.variants'
 
 export type DataTableLayout = 'table' | 'list'
 
@@ -81,7 +82,7 @@ export function StatusFilter({ label, all, statuses, value, onChange, counts, fo
 }
 
 interface BulkBarProps {
-  text: DataTableLabels
+  text: DataTableMessages
   selected: readonly string[]
   actions: readonly DataTableBulkAction[]
   onClear: () => void
@@ -93,20 +94,27 @@ export function BulkBar({ text, selected, actions, onClear, layout }: BulkBarPro
   return (
     <div role="region" aria-label={text.bulkActions} data-part="bulk-bar" className={bulkBar[layout]}>
       <bdi className={bulkCount}>{text.selected(selected.length)}</bdi>
-      <span className={spacer} />
-      {actions.map((action) => (
-        <Button
-          key={action.label}
-          variant={action.destructive ? 'destructive' : 'secondary'}
-          startIcon={action.icon}
-          onClick={() => action.onSelect(selected)}
-        >
-          {action.label}
+      {layout === 'table' ? <span className={spacer} /> : null}
+      <div data-part="bulk-actions" className={bulkActions[layout]}>
+        {actions.map((action) => (
+          <Button
+            key={action.label}
+            variant={action.destructive ? 'destructive' : 'secondary'}
+            startIcon={action.icon}
+            onClick={() => action.onSelect(selected)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+      {layout === 'table' ? (
+        <Button variant="ghost" onClick={onClear}>
+          {text.clearSelection}
         </Button>
-      ))}
-      <Button variant="ghost" onClick={onClear}>
-        {text.clearSelection}
-      </Button>
+      ) : (
+        // One row has no space for this text on a phone: the actions would have less than 50 px at a width of 320 px.
+        <IconButton label={text.clearSelection} icon={<IconClose />} onClick={onClear} />
+      )}
     </div>
   )
 }

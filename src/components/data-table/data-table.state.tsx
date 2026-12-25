@@ -1,9 +1,9 @@
 // The message that replaces the rows of the Data table: no rows, no result, or an error (data-table/states).
 import { Button } from '../button/button'
-import type { DataTableMessage } from './data-table.types'
+import type { DataTableEmpty } from './data-table.types'
 import { state, stateIcon, stateText, stateTitle } from './data-table.variants'
 
-export function TableMessage({ message, kind }: { message: DataTableMessage; kind: 'empty' | 'no-result' | 'error' }) {
+export function TableMessage({ message, kind }: { message: DataTableEmpty; kind: 'empty' | 'no-result' | 'error' }) {
   const { title, text, icon, action } = message
   return (
     <div data-part="state" data-kind={kind} className={state}>

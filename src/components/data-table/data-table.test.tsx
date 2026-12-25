@@ -3,13 +3,15 @@
 import fs from 'node:fs'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, type MouseEvent, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
-import { type Amount, DataTable, type DataTableColumn, type DataTableProps, dataTableParams, dataTableView } from '.'
+import { DataTable, type DataTableAmount, type DataTableColumn, type DataTableProps, dataTableParams, dataTableView } from '.'
 import { formatAmount, formatDate } from './data-table.format'
 import { sortRows } from './data-table.model'
 
@@ -24,7 +26,7 @@ interface Invoice {
   date: string | null
   status: string
   items: number | null
-  total: Amount | null
+  total: DataTableAmount | null
 }
 
 const CLIENTS = ['Harbor Office', 'Caf\u00e9 Central', 'Garden Studio', 'Lake Hotel']
@@ -51,9 +53,9 @@ const columns: DataTableColumn<Invoice>[] = [
     type: 'status',
     value: (r) => r.status,
     statuses: [
-      { value: 'paid', label: 'Paid', variant: 'success' },
-      { value: 'sent', label: 'Sent', variant: 'highlight' },
-      { value: 'open', label: 'Open', variant: 'info' },
+      { value: 'paid', label: 'Paid', tone: 'success' },
+      { value: 'sent', label: 'Sent', tone: 'highlight' },
+      { value: 'open', label: 'Open', tone: 'info' },
     ],
   },
   { id: 'items', header: 'Items', type: 'number', value: (r) => r.items, optional: true },
@@ -110,11 +112,30 @@ describe('DataTable', () => {
     expect(await violations(container)).toEqual([])
   })
 
+  it('data-table/role: the caption tells the sort also when the user hides the sorted column', async () => {
+    const user = userEvent.setup()
+    render(<Invoices rows={invoices(3)} />)
+    await user.click(button('Columns'))
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Date' }))
+    expect(document.querySelector('caption')?.textContent).toBe('Invoices. Sorted by Date, descending')
+    expect(document.querySelectorAll('thead th')).toHaveLength(5)
+    expect(keys()).toEqual(['INV-102', 'INV-101', 'INV-100'])
+  })
+
   it('data-table/role: the list layout is a list, and each value has its name', async () => {
     const { container } = render(<Invoices rows={invoices(3)} layout="list" />)
     expect(screen.queryByRole('table')).toBeNull()
     const items = within(screen.getByRole('list', { name: 'Invoices' })).getAllByRole('listitem')
     expect(items.map((i) => i.textContent)).toContain('INV-101Status: SentClient: Caf\u00e9 Central \u00b7 Date: 2 Jan 2026 \u00b7 Items: 7Total: \u20ac19.50')
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('data-table/role: a header that does not show still has its name, and its column can align to the end side', async () => {
+    const step: DataTableColumn<Invoice> = { id: 'step', header: 'Next step', hideHeader: true, align: 'end', type: 'custom', cell: () => <button type="button">Send</button> }
+    const { container } = render(<Invoices rows={invoices(1)} columns={[...columns, step]} />)
+    const header = screen.getByRole('columnheader', { name: 'Next step' })
+    expect([header.className.includes('text-end'), header.querySelector('.sr-only')?.textContent]).toEqual([true, 'Next step'])
+    expect(button(/Send/).closest('td')?.className).toContain('text-end')
     expect(await violations(container)).toEqual([])
   })
 
@@ -178,6 +199,66 @@ describe('DataTable', () => {
     expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' }))
   })
 
+  it.each(['table', 'list'] as const)('data-table/focus-stays: in the %s layout, the menu of a row removes the row or itself, and the rows have the focus', async (layout) => {
+    const user = userEvent.setup()
+    const App = () => {
+      const [rows, setRows] = useState(invoices(4))
+      const [done, setDone] = useState<string[]>([])
+      const remove = (row: Invoice) => setRows(rows.filter((r) => r !== row))
+      const items = (row: Invoice) => [
+        { label: 'Close', onSelect: () => setDone([...done, row.id]) },
+        { label: 'Remove', onSelect: () => remove(row) },
+      ]
+      return <Invoices rows={rows} layout={layout} rowActions={(row) => (done.includes(row.id) ? null : { items: items(row) })} />
+    }
+    render(<App />)
+    /** Opens the menu of a row and starts an item, with the keyboard only. */
+    const choose = async (row: string, name: string) => {
+      button(`Actions for ${row}`).focus()
+      await user.keyboard('{Enter}')
+      const items = await screen.findAllByRole('menuitem')
+      await waitFor(() => expect(document.activeElement).toBe(items[0]))
+      while (document.activeElement?.textContent !== name) await user.keyboard('{ArrowDown}')
+      await user.keyboard('{Enter}')
+    }
+    await choose('INV-102', 'Remove')
+    expect(keys()).toEqual(['INV-103', 'INV-101', 'INV-100'])
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' })))
+    await choose('INV-101', 'Close')
+    expect(screen.queryByRole('button', { name: 'Actions for INV-101' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' })))
+    // A menu that closes with no change gives the focus back to its trigger.
+    button('Actions for INV-100').focus()
+    await user.keyboard('{Enter}')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(button('Actions for INV-100')))
+  })
+
+  it('data-table/focus-stays: a popup of the app in a cell removes its row, and the rows have the focus', async () => {
+    const user = userEvent.setup()
+    const Close = ({ id, onClose }: { id: string; onClose: () => void }) => {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>{`Close ${id}`}</button>
+          {open ? createPortal(<button type="button" autoFocus onClick={onClose}>Yes</button>, document.body) : null}
+        </>
+      )
+    }
+    const App = () => {
+      const [rows, setRows] = useState(invoices(3))
+      const close = (row: Invoice) => <Close id={row.id} onClose={() => setRows(rows.filter((r) => r !== row))} />
+      return <Invoices rows={rows} columns={[...columns.slice(0, 1), { id: 'close', header: 'Close', type: 'custom', cell: close }]} />
+    }
+    render(<App />)
+    button('Close INV-101').focus()
+    await user.keyboard('{Enter}')
+    expect(document.activeElement).toBe(button('Yes'))
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('button', { name: 'Close INV-101' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' }))
+  })
+
   it('data-table/sort: the first press sorts down, the second one up, and only the sorted column tells its direction', async () => {
     const user = userEvent.setup()
     render(<Invoices rows={invoices(3)} defaultView={{}} />)
@@ -235,6 +316,12 @@ describe('DataTable', () => {
     expect(keys()).toHaveLength(3)
   })
 
+  it('data-table/filter: the app can show no chips, and the badges stay', () => {
+    render(<Invoices rows={invoices(3)} filterable={false} />)
+    expect(screen.queryByRole('group', { name: 'Status' })).toBeNull()
+    expect(column(3)).toEqual(['Open', 'Sent', 'Paid'])
+  })
+
   it('data-table/search: the search ignores the case and the accents', async () => {
     const user = userEvent.setup()
     render(<Invoices rows={invoices(4)} />)
@@ -264,7 +351,8 @@ describe('DataTable', () => {
     expect(range()).toBe('1-50 of 60')
     await user.click(button('Next page'))
     await user.click(chip(/Paid/))
-    expect(range()).toBe('1-20 of 20')
+    // All these rows are on one page, thus the table has no footer.
+    expect(announced()?.replace('\u2013', '-')).toBe('1-20 of 20')
   })
 
   it('data-table/selection: the header selects the page, it can be mixed, and the selection stays across the views', async () => {
@@ -357,6 +445,14 @@ describe('DataTable', () => {
     expect(column(5)).toEqual(['\u2013No value'])
   })
 
+  it('data-table/values: the locale can be a list or a Locale object', () => {
+    const { rerender } = render(<Invoices rows={invoices(1)} locale={['de-DE', 'en']} />)
+    const total = () => column(5)[0]?.replace(/\s/g, ' ')
+    expect(total()).toBe('10,00 \u20ac')
+    rerender(<Invoices rows={invoices(1)} locale={new Intl.Locale('en-GB')} />)
+    expect(total()).toBe('\u20ac10.00')
+  })
+
   it('data-table/pages: the table has pages with 25, 50, or 100 rows, and the list has Load more', async () => {
     const user = userEvent.setup()
     const { unmount } = render(<Invoices />)
@@ -378,6 +474,24 @@ describe('DataTable', () => {
     await user.click(button('Load more'))
     expect(keys()).toHaveLength(60)
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
+  it('data-table/pages: a table with all its rows on one page has no footer, unless the app asks for it', () => {
+    const { rerender } = render(<Invoices rows={invoices(3)} />)
+    expect(part('footer')).toBeNull()
+    // The announcer tells the range also with no footer.
+    expect(announced()?.replace('\u2013', '-')).toBe('1-3 of 3')
+    rerender(<Invoices rows={invoices(3)} layout="list" />)
+    expect(part('footer')).toBeNull()
+    rerender(<Invoices rows={invoices(3)} footer />)
+    expect(range()).toBe('1-3 of 3')
+    // During the first load, the number of the rows is not known.
+    rerender(<Invoices rows={[]} state="loading" />)
+    expect(part('footer')).not.toBeNull()
+    rerender(<Invoices rows={[]} state="loading" footer={false} />)
+    expect(part('footer')).toBeNull()
+    rerender(<Invoices rows={invoices(26)} footer={false} />)
+    expect(range()).toBe('1-25 of 26')
   })
 
   it('data-table/pages: with remote, the server gives the rows of the page and the total', async () => {
@@ -476,6 +590,19 @@ describe('DataTable', () => {
     expect(announced()).toBe('No rows match the filters')
   })
 
+  it('data-table/moment: an item of the Sort menu emits select one time', async () => {
+    const user = userEvent.setup()
+    const events: MomentEvent[] = []
+    render(
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Invoices layout="list" />
+      </MomentProvider>,
+    )
+    await user.click(button('Sort'))
+    await user.click(await screen.findByRole('menuitem', { name: /^Date, desc/ }))
+    expect(events.filter((e) => e.moment === 'select').map((e) => e.source)).toEqual(['menu'])
+  })
+
   it('data-table/moment: the sort emits select, a column and a long press emit toggle, and the menu opens and closes', async () => {
     const user = userEvent.setup()
     const events: MomentEvent[] = []
@@ -505,14 +632,30 @@ describe('DataTable', () => {
     expect(own()).toEqual(['toggle on'])
   })
 
-  it('data-table/no-direct-feedback: a sort, a selection, and a long press call no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    const user = userEvent.setup()
-    render(<Invoices bulkActions={bulkActions} />)
-    await user.click(button('Date'))
-    await user.click(checkbox('Select INV-100'))
-    expect(vibrate).not.toHaveBeenCalled()
+  it('data-table/no-direct-feedback: a sort, a selection, and a long press start no haptic and no sound', async () => {
+    const feedback = watchFeedback()
+    render(<Invoices bulkActions={[{ label: 'Export selected', onSelect: () => undefined }]} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Total/ }))
+    await userEvent.click(screen.getAllByRole('checkbox')[1] as HTMLElement)
+    feedback.expectNone()
+  })
+
+  it('the attributes, the class, and the ref of the app arrive at the root', () => {
+    const ref = createRef<HTMLDivElement>()
+    render(<Invoices ref={ref} id="invoices" data-testid="table" aria-describedby="note" className="mt-4" />)
+    const root = screen.getByTestId('table')
+    expect(ref.current).toBe(root)
+    expect([root.id, root.getAttribute('aria-describedby'), root.classList.contains('mt-4'), root.dataset.mono]).toEqual(['invoices', 'note', true, 'data-table'])
+  })
+
+  it('a column can give the link of a router, and the app can stop the default action of the link', async () => {
+    const opened = vi.fn((_: Invoice, event: MouseEvent) => event.preventDefault())
+    const link = (row: Invoice) => <a href={`/invoices/${row.id}`} data-router="" />
+    render(<Invoices columns={[{ id: 'number', header: 'Invoice', type: 'text', value: (r) => r.id, render: link }]} onRowOpen={opened} />)
+    const first = screen.getAllByRole('link')[0] as HTMLElement
+    expect([first.getAttribute('href')?.startsWith('/invoices/INV-'), first.dataset.router]).toEqual([true, ''])
+    await userEvent.click(first)
+    expect(opened).toHaveBeenCalledTimes(1)
   })
 
   it('data-table/same-view: the address keeps the view, and an unknown part of an address has no effect', () => {
