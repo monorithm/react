@@ -6,6 +6,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { box, style } from './harness'
+import { forceColors } from './navigation'
 
 let client: Client
 
@@ -125,7 +126,7 @@ describe.concurrent('Slider in Chrome', () => {
     expect(limits.y - middle).toBeCloseTo(20, 0)
   })
 
-  it('slider/look: the colors of the two themes, the white thumb with its shadow, and the parts in forced colors', async () => {
+  it('slider/look and slider/forced-colors: the colors of the two themes, the white thumb with its shadow, and the parts in forced colors', async () => {
     const page = await client.open()
     const colors = async (id: string) => Promise.all([TRACK, FILL, THUMB].map((s) => style(page, `#${id} ${s}`, 'background-color')))
     expect(await colors('pointer')).toEqual(['rgb(46, 46, 46)', 'rgb(92, 163, 255)', 'rgb(255, 255, 255)'])
@@ -134,9 +135,8 @@ describe.concurrent('Slider in Chrome', () => {
     // The ring has the field line color of each theme: 3:1 or more on the light surface.
     expect(await style(page, `#pointer ${THUMB}`, 'box-shadow')).toContain('rgb(107, 107, 107) 0px 0px 0px 1px')
     expect(await style(page, `#light ${THUMB}`, 'box-shadow')).toContain('rgb(138, 138, 138) 0px 0px 0px 1px')
-    await page.emulateMedia({ forcedColors: 'active' })
-    const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    for (const color of await colors('pointer')) expect(color).not.toBe(ground)
+    const { GrayText, Highlight, ButtonText } = await forceColors(page)
+    expect(await colors('pointer')).toEqual([GrayText, Highlight, ButtonText])
   })
 
   it('slider/look and slider/direction: the fill goes from the start edge to the thumb, also from the right', async () => {

@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { emit, IR_DIR, iconName, type Scripts, scaledLine, springAt, springLinear, verifyIr } from './emit.ts'
+import { emit, IR_DIR, iconName, numberName, type Scripts, scaledLine, springAt, springLinear, verifyIr } from './emit.ts'
 
 const file = (name: string): string => emit().get(name) as string
 
@@ -23,6 +23,23 @@ describe('the emitter', () => {
     const text = file('src/icons/index.ts')
     expect(text.match(/\/\* @__PURE__ \*\/ createIcon\(/g)).toHaveLength(icons.length)
     for (const { name } of icons) expect(text).toContain(`export const ${iconName(name)} = `)
+  })
+
+  it('a constant for the code has the name of its token, and the plain number of its value', () => {
+    expect(['duration.tooltip-delay', 'space.1-5', 'space.12', 'easing.in-out', 'timing.expressive-factor'].map(numberName)).toEqual(['durationTooltipDelay', 'space1_5', 'space12', 'easingInOut', 'timingExpressiveFactor'])
+    const text = file('src/tokens/numbers.ts')
+    const lines = ['durationTooltipDelay = 500', 'space1 = 4', 'breakpointTablet = 768', 'timingExpressiveFactor = 1.35', 'easingOut = [0.3,0.7,0.2,1] as const']
+    for (const line of lines) expect(text).toContain(`export const ${line}\n`)
+    expect(text).toMatch(/export const springSheet = \{"stiffness":\d+,"damping":\d+,"mass":1\} as const\n/)
+  })
+
+  it('each token of these groups with one value has one constant; a value of a density has none', () => {
+    const canonical = JSON.parse(fs.readFileSync(path.join(IR_DIR, 'canonical.json'), 'utf8')) as Record<string, { value?: unknown }>
+    const groups = Object.entries(canonical).filter(([name]) => /^(breakpoint|duration|easing|space|spring|timing)\./.test(name))
+    const names = [...file('src/tokens/numbers.ts').matchAll(/^export const (\w+) = /gm)].map(([, name]) => name)
+    expect(names).toEqual(groups.flatMap(([name, entry]) => (entry.value === undefined ? [] : [numberName(name)])))
+    expect(new Set(names).size).toBe(names.length)
+    expect([names.length > 40, names.includes('spacePageMargin')]).toEqual([true, false])
   })
 
   it('the feedback table has the web patterns with all their cycles, and no notes', () => {

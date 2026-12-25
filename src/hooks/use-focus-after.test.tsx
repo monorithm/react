@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
-import { StrictMode, useRef } from 'react'
+import { StrictMode, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useFocusAfter, useFocusReturn } from './use-focus-after'
@@ -17,6 +17,7 @@ function Notice({ name, near }: { name: string; near?: typeof previous }) {
   )
 }
 const button = (name: string) => screen.getByRole('button', { name })
+const before = () => button('Before')
 
 /** Puts the focus on the notice, then removes it. The result is the element with the focus. */
 async function removed(page: (notice: boolean) => React.ReactNode, before?: () => void) {
@@ -56,6 +57,33 @@ describe('useFocusAfter', () => {
     expect(await removed((notice) => page(notice, false))).toBe(button('Near'))
     document.body.replaceChildren()
     expect(await removed((notice) => page(notice, true))).toBe(button('After'))
+  })
+
+  it('in the strict mode of React, a new component that gets the focus keeps it', async () => {
+    // The page is not new, thus its effect runs one time: it gives the focus to the new component.
+    function Page({ notice }: { notice: boolean }) {
+      const place = useRef<HTMLDivElement>(null)
+      useLayoutEffect(() => {
+        if (notice) place.current?.querySelector('button')?.focus()
+      }, [notice])
+      return (
+        <>
+          <button type="button">Before</button>
+          <div ref={place}>{notice ? <Notice name="Notice" near={before} /> : null}</div>
+        </>
+      )
+    }
+    const page = (notice: boolean) => (
+      <StrictMode>
+        <Page notice={notice} />
+      </StrictMode>
+    )
+    const { rerender } = render(page(false))
+    await act(async () => rerender(page(true)))
+    expect(document.activeElement).toBe(button('Notice'))
+    // The next removal is a real one.
+    await act(async () => rerender(page(false)))
+    expect(document.activeElement).toBe(button('Before'))
   })
 
   it('new content in the place of the component comes first, also when the box around the component goes away', async () => {

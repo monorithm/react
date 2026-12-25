@@ -9,6 +9,7 @@ import { createRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { dragAt } from '@monorithm/react/test/drag'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
@@ -711,10 +712,7 @@ describe('Dialog', () => {
   /** A drag down of 200 px on the title, with a sheet of 300 px. */
   function dragDown() {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
-    const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 100, bubbles: true }
-    fireEvent.pointerDown(dialog().querySelector('[data-part="title"]') as HTMLElement, { ...pointer, clientY: 500 })
-    for (const clientY of [520, 600, 700]) act(() => void window.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientY })))
-    act(() => void window.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientY: 700 })))
+    dragAt(dialog().querySelector('[data-part="title"]') as HTMLElement, [500, 520, 600, 700])
   }
 
   it('dialog/phone-close and dialog/moment: a drag down closes the dialog with no change; the moment close comes at the release', async () => {
