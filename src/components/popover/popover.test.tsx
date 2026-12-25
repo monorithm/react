@@ -93,6 +93,24 @@ describe('Popover', () => {
     expect(trigger().getAttribute('aria-controls')).toBe(popover()?.id)
   })
 
+  it('popover/trigger-state: a component of the app keeps the disabled state that it sets in itself', async () => {
+    const user = userEvent.setup()
+    const Locked = (props: object) => (
+      <Button disabled {...props}>
+        Share
+      </Button>
+    )
+    render(
+      <Popover trigger={<Locked />} title="Share the list">
+        <p>Text</p>
+      </Popover>,
+    )
+    const button = screen.getByRole('button', { name: 'Share' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    await user.click(button)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('popover/trigger-state: a tooltip can be on the trigger of a popover', async () => {
     render(
       <Popover trigger={<Tooltip label="Share a link"><Button>Share</Button></Tooltip>} title="Share the list">
@@ -190,9 +208,14 @@ describe('Popover', () => {
   it('popover/close-action: after a dialog that an action of the content opens, the focus goes to the trigger', async () => {
     function Remove({ container }: { container: PopoverContainer }) {
       const [ask, setAsk] = useState(false)
+      const own = (
+        <Tooltip label="A link">
+          <Button id="own">Share</Button>
+        </Tooltip>
+      )
       return (
         <>
-          <Share container={container}>
+          <Share container={container} {...(container === 'popover' && { trigger: own })}>
             {({ close }) => (
               <button
                 type="button"
@@ -214,10 +237,29 @@ describe('Popover', () => {
       const { unmount } = render(<Remove container={container} />)
       await user.click(trigger())
       await user.click(await screen.findByRole('button', { name: 'Remove' }))
-      await screen.findByRole('alertdialog', { name: 'Remove the list?' })
-      await waitFor(() => expect(popover()).toBeNull())
+      const dialog = await screen.findByRole('alertdialog', { name: 'Remove the list?' })
+      // The focus is on the trigger for one frame, and its tip shows. Escape closes the tip first (tooltip/escape).
+      await waitFor(() => expect([popover(), document.querySelector('[role="tooltip"]'), dialog.contains(document.activeElement)]).toEqual([null, null, true]))
       await user.keyboard('{Escape}')
       await waitFor(() => expect([screen.queryByRole('alertdialog'), document.activeElement]).toEqual([null, trigger()]))
+      unmount()
+    }
+  })
+
+  it('popover/close-action: after a dialog that opens from the open popover, the focus goes back to the control in the popover', async () => {
+    const user = userEvent.setup()
+    for (const container of CONTAINERS) {
+      const { unmount } = render(
+        <Share container={container}>
+          <Dialog title="Reset the link?" description="You cannot get it back." confirmLabel="Reset" cancelLabel="Keep" trigger={<Button>Reset</Button>} />
+        </Share>,
+      )
+      await user.click(trigger())
+      await user.click(await screen.findByRole('button', { name: 'Reset' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reset the link?' })
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect([screen.queryByRole('alertdialog'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'Reset' })]))
       unmount()
     }
   })
