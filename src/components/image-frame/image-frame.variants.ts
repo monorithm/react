@@ -44,6 +44,8 @@ const fill = 'absolute inset-0 block size-full object-cover'
 export const frameImage = [
   fill,
   'opacity-0 data-[shown]:opacity-100',
+  // Some browsers draw the alternative text while the image loads. The shape of the skeleton shows at that time.
+  'text-transparent',
   'transition-opacity duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   // image-frame/motion: with reduced motion, the image shows with no fade.
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',

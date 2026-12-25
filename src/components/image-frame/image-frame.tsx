@@ -92,13 +92,21 @@ export function ImageFrame({
   const actionRef = useRef<HTMLButtonElement>(null)
   const [phase, settle] = useImagePhase(imageRef, `${src} ${srcSet} ${attempt}`, (result) => (result === 'loaded' ? onLoad?.() : onError?.()))
   const [small, settleSmall] = useImagePhase(thumbnailRef, thumbnail ?? '')
+  // image-frame/processing: an image that failed before the processing can be ready after it. Thus the frame asks for it again.
+  const [wasProcessing, setWasProcessing] = useState(processing)
+  if (wasProcessing !== processing) {
+    setWasProcessing(processing)
+    if (!processing && phase === 'failed') setAttempt((n) => n + 1)
+  }
   const state = processing ? 'processing' : phase
   const available = Boolean(src || srcSet)
   useImperativeHandle(ref, () => frameRef.current as HTMLDivElement, [])
 
   // image-frame/retry: after Try again, the action goes away, thus the frame holds the focus. It is not a stop of the Tab
   // key: a script can focus it only after this. If the image fails again, the action gets the focus back.
+  const [holdsFocus, setHoldsFocus] = useState(false)
   useKeptFocus(frameRef, () => {
+    setHoldsFocus(true)
     if (frameRef.current) frameRef.current.tabIndex = -1
     return frameRef.current
   })
@@ -108,6 +116,7 @@ export function ImageFrame({
 
   const retry = () => {
     onRetry?.()
+    setHoldsFocus(true)
     setAttempt((n) => n + 1)
   }
 
@@ -117,7 +126,7 @@ export function ImageFrame({
   const hasImage = available && (state === 'loading' || state === 'loaded')
   // image-frame/name: the frame has the alternative text as its name when no image element is there. After Try again, the
   // frame has the focus, thus it keeps the name.
-  const named = alt !== '' && (!hasImage || attempt > 0)
+  const named = alt !== '' && (!hasImage || holdsFocus)
   return (
     <div
       {...data}
@@ -156,13 +165,15 @@ export function ImageFrame({
       ) : null}
       {hasImage ? (
         <img
-          // A new element for each attempt: the browser asks for the image again.
-          key={attempt}
+          // A new element for each attempt: the browser asks for the image again. Also for a new address: an element keeps its
+          // old picture until the new one is there.
+          key={`${attempt} ${src} ${srcSet}`}
           ref={imageRef}
           alt={alt}
           aria-describedby={description}
           data-part="image"
-          data-shown={state === 'loaded' ? '' : undefined}
+          // image-frame/lazy: the first image shows as soon as the browser has it. A page from the server has no script at that time.
+          data-shown={state === 'loaded' || (first && !thumbnail) ? '' : undefined}
           loading={loading}
           fetchPriority={first ? 'high' : undefined}
           decoding={first ? undefined : 'async'}
