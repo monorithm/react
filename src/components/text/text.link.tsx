@@ -5,14 +5,11 @@ import type { AnchorHTMLAttributes, MouseEvent, ReactElement, ReactNode, Ref } f
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
 import { FOCUS } from '@monorithm/react/lib/row'
-import { textLink, textLinkColors, textLinkPlaces, textSizes, type TextVariant } from './text.variants'
+import { textLink, textLinkColors, textLinkPlaces, textLinkWords, textSizes, type TextVariant } from './text.variants'
 
 interface CommonProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'children' | 'className' | 'color' | 'href' | 'onClick' | 'style'> {
   /** The text of the link: the page that it opens, for example "Privacy policy". Not "here". */
   children: ReactNode
-  href?: string
-  /** The link of the router, for example `<NextLink href="/terms" />`. */
-  render?: ReactElement
   /** Called at the press on the link. The moment press comes first (text/moment). */
   onClick?: (event: MouseEvent<HTMLElement>) => void
   /** The style of the type scale. A link in a text takes the style of the text. The default of a standalone link is body. */
@@ -21,8 +18,17 @@ interface CommonProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'chi
   ref?: Ref<HTMLElement>
 }
 
+/** The page that the link opens. With no page, it is not a link: for an action on the same screen, use a Button. */
+type PageProps =
+  | { href: string; render?: ReactElement }
+  | {
+      href?: string
+      /** The link of the router, for example `<NextLink href="/terms" />`. */
+      render: ReactElement
+    }
+
 type PlaceProps =
-  | { standalone?: false; color?: undefined }
+  | { standalone?: boolean; color?: undefined }
   | {
       /** A link alone on its line, for example "View all": a target of the minimum size, with no underline (text/link-target). */
       standalone: true
@@ -30,7 +36,7 @@ type PlaceProps =
       color?: 'accent' | 'secondary'
     }
 
-export type TextLinkProps = CommonProps & PlaceProps
+export type TextLinkProps = CommonProps & PageProps & PlaceProps
 
 export function TextLink({ children, href, render, onClick, standalone = false, color = 'accent', variant, className, ref, ...native }: TextLinkProps) {
   const emit = useMoment('text')
@@ -50,7 +56,7 @@ export function TextLink({ children, href, render, onClick, standalone = false, 
         emit('press')
         onClick?.(event)
       },
-      children,
+      children: standalone ? <span className={textLinkWords}>{children}</span> : children,
     },
   })
 }

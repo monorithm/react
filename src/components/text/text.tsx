@@ -28,10 +28,22 @@ export interface TextProps extends Omit<HTMLAttributes<HTMLElement>, 'children' 
   numeric?: boolean
   /** The edge that the lines align with (text/direction). The default is the start edge. */
   align?: TextAlign
-  /** The maximum number of lines. A longer text ends with an ellipsis (text/lines). */
+  /**
+   * The maximum number of lines. A longer text ends with an ellipsis (text/lines). In a flex row, a text with a limit can
+   * become very narrow. Give no limit to a price or to a short label, or give it `shrink-0`.
+   */
   lines?: number
   /** A part of a line, not a paragraph: a span. */
   inline?: boolean
+  /**
+   * In a flex row, a grid, and a table, a text is not narrower than its longest word (text/web-row). When the text can
+   * contain a very long word, for example an address, let it become narrower:
+   * - in a flex row: `min-w-0` on the text, and on each box between the text and the row;
+   * - in a grid with one column: `grid-cols-1` on the grid, or `min-w-0` on the text;
+   * - in a cell of a table: `wrap-anywhere` on the text.
+   *
+   * The maximum width of a text is its box. For a label that can be wider, for example below an avatar, give `max-w-none`.
+   */
   className?: string
   ref?: Ref<HTMLElement>
 }
@@ -61,7 +73,7 @@ export function Text({ children, variant, color, strong, numeric, align, lines, 
         paint && textColors[paint],
         numeric && 'tabular-nums',
         align && textAligns[align],
-        lines !== undefined && textLines,
+        lines !== undefined && textLines[inline ? 'inline' : 'block'],
         className,
       )}
     >
