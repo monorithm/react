@@ -44,9 +44,9 @@ const tilesOf = (list: HTMLElement): HTMLElement[] => [...list.querySelectorAll<
 
 export const tileOf = (list: HTMLElement | null, id: string): HTMLElement | undefined => (list ? tilesOf(list).find((tile) => tile.dataset.tile === id) : undefined)
 
-/** Puts a tile at a distance from its place with no motion. */
+/** Puts a tile at a distance from its place with no motion. The scale and the shadow of the lift keep their motion. */
 function put(tile: HTMLElement, x: number, y: number): void {
-  tile.style.transition = 'none'
+  tile.style.transitionDuration = '0s, var(--mono-duration-fast), var(--mono-duration-fast)'
   tile.style.translate = x || y ? `${x}px ${y}px` : ''
 }
 
@@ -111,7 +111,7 @@ class Drag {
     if (!tile) return 0
     const { x, y } = this.distance(at, this.from)
     tile.dataset.release = ''
-    tile.style.transition = ''
+    tile.style.transitionDuration = ''
     const time = Number.parseFloat(getComputedStyle(tile).transitionDuration) * 1000
     tile.style.translate = x || y ? `${x}px ${y}px` : '0px'
     return Number.isFinite(time) ? time : 0
@@ -126,7 +126,7 @@ class Drag {
     change()
     // The browser must read the positions before the CSS gets the motion back, or the tiles would move again.
     void list.offsetWidth
-    for (const tile of this.tiles) tile.style.transition = ''
+    for (const tile of this.tiles) tile.style.transitionDuration = ''
   }
 }
 
@@ -183,12 +183,12 @@ export function useMove(listRef: RefObject<HTMLUListElement | null>, host: MoveH
     for (const [tile, old, now] of steps) if (old) put(tile, old.x - now.x, old.y - now.y)
     void list.offsetWidth
     for (const tile of tiles) {
-      tile.style.transition = ''
+      tile.style.transitionDuration = ''
       tile.style.translate = ''
     }
   }
 
-  // The user leaves the list: the file stays in the position that shows (file-upload/keyboard).
+  // The user leaves the list: the file stays in the position that shows (file-upload/tap).
   const picked = held !== null && !held.drag
   useEffect(() => {
     if (!picked) return

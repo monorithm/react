@@ -5,12 +5,19 @@ import { cx } from '@monorithm/react/lib/cx'
 import { formatTime } from '../audio-player/audio-player.time'
 import { Button } from '../button/button'
 import { fileType as typeOf, formatPercent } from '../document-row/document-row.format'
-import { FileName } from '../document-row/document-row.name'
+import { FileName, TextScale } from '../document-row/document-row.name'
 import { MediaButton, mediaPill } from '../image-frame/image-frame.on-media'
 import { Spinner } from '../progress/progress.spinner'
 import type { FileUploadMessages } from './file-upload.messages'
 import type { FileUploadItem } from './file-upload.types'
 import * as look from './file-upload.variants'
+
+/** The name of a file that has no picture: one line that is cut in the middle, and more lines with a larger text. */
+const Name = ({ children }: { children: string }) => (
+  <TextScale className={look.namePlace} contentClass={look.nameCenter}>
+    <FileName name={children} className={look.fileName} />
+  </TextScale>
+)
 
 /** The picture of the file. A browser cannot show each type of image, thus an icon takes its place at an error. */
 function Picture({ item: { kind, name, preview } }: { item: FileUploadItem }) {
@@ -27,7 +34,7 @@ function Picture({ item: { kind, name, preview } }: { item: FileUploadItem }) {
   return (
     <span aria-hidden="true" data-part="page" className={cx(look.content, look.contentMuted)}>
       {kind === 'file' ? <span className={look.fileType}>{typeOf(name)}</span> : <span className={look.sign}>{kind === 'image' ? <IconImage /> : <IconVideo />}</span>}
-      <FileName name={name} className={look.fileName} />
+      <Name>{name}</Name>
     </span>
   )
 }
@@ -58,13 +65,16 @@ export function Tile({ item, messages, position, count, cover, held, lifted, dis
   const label = messages.item(name, position, count)
   const percent = formatPercent(progress, locale)
   return (
-    <li data-part="tile" data-tile={id} data-state={state} data-held={held || undefined} data-lifted={lifted || undefined} className={look.tile}>
+    // The title shows the full name to the pointer: the name in the tile can be cut, and it takes no pointer.
+    <li title={name} data-part="tile" data-tile={id} data-state={state} data-held={held || undefined} data-lifted={lifted || undefined} className={look.tile}>
       {state === 'ready' || state === 'uploading' ? <Picture item={item} /> : null}
       {state === 'uploading' ? <span aria-hidden="true" className={look.shade} /> : null}
       {count > 1 && !disabled ? (
         // file-upload/tap: the tile is a button, thus a pointer, a keyboard, and a switch can select it.
         <button
           type="button"
+          // Safari goes past a native control that does not have this value.
+          tabIndex={0}
           data-part="handle"
           aria-label={label}
           aria-pressed={held}
@@ -111,9 +121,10 @@ export function Tile({ item, messages, position, count, cover, held, lifted, dis
           <span aria-hidden="true" className={cx(look.sign, look.onlyPointer)}>
             <IconError />
           </span>
+          <span aria-hidden="true" className={cx(look.failedTop, look.onlyTouch)} />
           {messages.failed}
           {/* The tile has no picture, thus the name tells which file it is. */}
-          <FileName name={name} className={look.fileName} />
+          <Name>{name}</Name>
           {item.file && !disabled ? (
             <Button size="sm" variant="ghost" aria-label={messages.retryName(name)} onClick={() => onRetry(id)}>
               {messages.retry}
