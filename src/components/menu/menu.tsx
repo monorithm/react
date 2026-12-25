@@ -6,13 +6,14 @@ import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Menu as Base } from '@base-ui/react/menu'
 import { Fragment, type MouseEvent, type ReactElement, type ReactNode, type Ref, type RefObject, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
+import { useFocusReturn } from '@monorithm/react/hooks/use-focus-after'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
 import type { Moment } from '@monorithm/react/lib/moments'
 import type { ButtonNativeProps } from '../button/button'
 import type { Size } from '../button/button.variants'
-import { axesOf, NO_AXES } from './menu.axes'
+import { NO_AXES, useMenuAxes } from './menu.axes'
 import { actionOf, entriesOf, isChoice, type MenuChoiceGroup, type MenuEntry, type MenuGroup, type MenuItem, MenuItemContent, MenuItemReason } from './menu.item'
 import { MenuSheet } from './menu.sheet'
 import { menuTriggerProps } from './menu.trigger'
@@ -191,11 +192,9 @@ interface PopoverProps {
 }
 
 function MenuPopover({ trigger, triggerRef, groups, destructive, open, setOpen, emit }: PopoverProps) {
-  const [axes, setAxes] = useState(NO_AXES)
-  // The menu in the portal gets the axes of the trigger before the first frame.
-  useLayoutEffect(() => {
-    if (open) setAxes(axesOf(triggerRef.current))
-  }, [open, triggerRef])
+  const axes = useMenuAxes(open, triggerRef)
+  // menu/escape: the focus goes back to the trigger. If the action removes the trigger, it goes to the next control.
+  const finalFocus = useFocusReturn(open, triggerRef)
   return (
     <Base.Root open={open} onOpenChange={(next) => setOpen(next)} triggerId={trigger.id}>
       <Base.Trigger {...trigger} />
@@ -219,7 +218,7 @@ function MenuPopover({ trigger, triggerRef, groups, destructive, open, setOpen, 
             collisionAvoidance={{ side: 'flip', align: 'flip', fallbackAxisSide: 'none' }}
             className={cx(menuPositioner, axes.layer)}
           >
-            <Base.Popup data-part="menu" data-trigger={trigger.id} className={menuPopup}>
+            <Base.Popup data-part="menu" data-trigger={axes.trigger} finalFocus={finalFocus} className={menuPopup}>
               {groups.map((group, g) => (
                 <Fragment key={g}>
                   {g > 0 ? <Base.Separator data-part="separator" className={menuSeparator} /> : null}
