@@ -72,6 +72,7 @@ describe('DocumentRow', () => {
     expect([0, 1, 999, 18_000, 1_440_000, 15_000_000, 2_000_000_000].map((b) => formatFileSize(b, { locale: 'en' }))).toEqual([
       '0 KB', '1 KB', '1 KB', '18 KB', '1.4 MB', '15 MB', '2 GB',
     ])
+    expect([999_499, 999_999, 999_999_999].map((b) => formatFileSize(b, { locale: 'en' }))).toEqual(['999 KB', '1 MB', '1 GB'])
     expect(formatFileSize(1_440_000, { locale: 'fr' })).toMatch(/^1,4.Mo$/)
     expect(formatFileSize(15_040_000, { locale: 'en', up: true })).toBe('15.1 MB')
     expect(fileType('photo.final.jpeg')).toBe('JPEG')
@@ -81,7 +82,7 @@ describe('DocumentRow', () => {
   it('document-row/name-cut: a copy of the name gives the full name one time', () => {
     const name = 'payout-statement-october-2026.pdf'
     render(<DocumentRow name={name} size={240_000} locale="en" />)
-    const [start, kept, extension] = [...(part('name')?.querySelectorAll('[aria-hidden]') ?? [])].map((el) => el.firstChild as Text) as [Text, Text, Text]
+    const [start, kept, extension] = [...(part('name')?.querySelectorAll('[aria-hidden]') ?? [])].map((el) => (el.querySelector('span') ?? el).firstChild as Text) as [Text, Text, Text]
     const details = part('details')?.querySelector('bdi')?.firstChild as Text
     /** The text that the row puts in the copy. With null, the browser copies the selection. */
     const copy = (from: Text, at: number, to: Text, end: number) => {
@@ -109,6 +110,23 @@ describe('DocumentRow', () => {
     expect(parts('re\u0301sume\u0301-04.pdf')).toEqual(['re\u0301sum', 'e\u0301-04', '.pdf', true])
     // A name with no space for a start: the three dots come before the extension. A name of five letters is not cut.
     expect([parts('photo12.pdf'), parts('clips.mp4')]).toEqual([['photo12', '', '.pdf', true], ['clips', '', '.mp4', false]])
+  })
+
+  it('document-row/name-cut: the letters of an Arabic word stay joined at the place of the cut', () => {
+    const joined = (name: string) => {
+      const { start, kept } = splitFileName(name)
+      return [start.endsWith('\u200d'), kept.startsWith('\u200d')]
+    }
+    const [meem, dal, heh] = ['\u0645', '\u062f', '\u0647']
+    expect(joined(`${meem.repeat(6)}${heh}${meem.repeat(3)}.pdf`)).toEqual([true, true])
+    // A sign on the letter does not change the letter.
+    expect(joined(`${meem.repeat(6)}\u064e${heh}${meem.repeat(3)}.pdf`)).toEqual([true, true])
+    // This letter does not join the letter after it.
+    expect(joined(`${meem.repeat(5)}${dal}${heh}${meem.repeat(3)}.pdf`)).toEqual([false, false])
+    expect(joined('statement-2026.pdf')).toEqual([false, false])
+    // The writer can end the join, for example in a Persian word, or can make it longer.
+    expect(joined(`${meem.repeat(6)}\u200c${heh}${meem.repeat(3)}.pdf`)).toEqual([false, false])
+    expect(joined(`${meem.repeat(6)}\u0640${meem.repeat(4)}.pdf`)).toEqual([true, true])
   })
 
   it('document-row/name-cut: assistive technology reads the full name one time', () => {
@@ -140,6 +158,16 @@ describe('DocumentRow', () => {
     rerender(<DocumentRow name="orders.csv" onView={() => {}} onDownload={() => {}} />)
     expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Download orders.csv'])
     expect(['PDF', 'JPG', 'PNG', 'DOCX', 'SVG'].map(isViewable)).toEqual([true, true, true, false, false])
+  })
+
+  it('document-row/view: with a type in words, the extension of the name also gives the action', () => {
+    const views = (name: string, type: string) => {
+      const { unmount } = render(<DocumentRow name={name} type={type} onView={() => {}} onDownload={() => {}} />)
+      const count = screen.queryAllByRole('button', { name: `View ${name}` }).length
+      unmount()
+      return count
+    }
+    expect([views('photo.jpg', 'Image'), views('contract.pdf', 'Vertrag'), views('scan', 'pdf'), views('logo.svg', 'Image')]).toEqual([1, 1, 1, 0])
   })
 
   it('document-row/action-name: each action has the verb and the file name, and calls the app', async () => {
@@ -209,9 +237,14 @@ describe('DocumentRow', () => {
     expect(region.getAttribute('role')).toBe('status')
   })
 
-  it('document-row/announce: a file that is ready from the start is not a live region', () => {
-    render(<DocumentRow name="scan.pdf" size={10} />)
+  it('document-row/announce: a file that is ready from the start is not a live region, until the user replaces it', () => {
+    const { rerender } = render(<DocumentRow name="scan.pdf" size={10} />)
     expect(screen.queryByRole('status')).toBeNull()
+    rerender(<DocumentRow name="scan.pdf" size={10} state="uploading" uploaded={1} />)
+    rerender(<DocumentRow name="scan.pdf" state="refused" error="Use PDF, JPG, or PNG." />)
+    expect(screen.getByRole('status').textContent).toContain('Use PDF, JPG, or PNG.')
+    rerender(<DocumentRow name="scan.pdf" size={10} />)
+    expect(screen.getByRole('status')).toBe(part('text'))
   })
 
   it('document-row/focus: at a new state, the focus goes to the first action of the row, or to the row', () => {
@@ -265,7 +298,7 @@ describe('DocumentRow', () => {
     expect(screen.getByRole('button').className).toContain('h-(--mono-size-control-md)')
   })
 
-  it('the texts start at the start side, also in a parent that centers its text', () => {
+  it('document-row/direction: the texts start at the start side, also in a parent that centers its text', () => {
     const { container } = render(<DocumentRow name="report.pdf" />)
     expect(container.querySelector('[data-mono="document-row"]')?.className).toContain('text-start')
   })
