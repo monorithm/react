@@ -10,9 +10,9 @@ export default function KeyValueListPage() {
     <div className="flex max-w-90 flex-col gap-6">
       <KeyValueList
         items={[
-          { label: 'Customer', value: 'Ama Mensah' },
+          { label: 'Customer', value: 'Alex Kim' },
           { label: 'Delivery', value: 'Courier' },
-          { label: 'Status', value: <Badge variant="highlight">Shipped</Badge> },
+          { label: 'Status', value: <Badge tone="highlight">Shipped</Badge> },
           { label: 'Note' },
           { label: 'Address', value: '12 Long Street, the second floor, the door on the left side' },
           { label: 'Total', value: '120.00', numeric: true, strong: true },

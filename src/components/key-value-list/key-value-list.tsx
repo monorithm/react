@@ -1,10 +1,11 @@
 // The Key-value list of the language (contract: ir/contracts/key-value-list.json): the details of one record. A
 // description list connects each name with its value (key-value-list/role).
-import type { ReactNode, Ref } from 'react'
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
+import { isEmpty } from '@monorithm/react/lib/is-empty'
 import { key as keyClass, keyShrink, list, row, value as valueClass, valueNumber, valueText, valueTones } from './key-value-list.variants'
 
-export interface KeyValueItem {
+export interface KeyValueListItem {
   /** The name of the value, for example "Delivery". */
   label: ReactNode
   /** The value. With no value, the row shows the empty text (key-value-list/empty-value). */
@@ -17,23 +18,21 @@ export interface KeyValueItem {
   id?: string
 }
 
-export interface KeyValueListProps {
+/** The other attributes, for example data-testid, go to the root. */
+export interface KeyValueListProps extends Omit<HTMLAttributes<HTMLDListElement>, 'children'> {
   /** The rows, in the same sequence for each record of the same type (key-value-list/sequence). */
-  items: readonly KeyValueItem[]
+  items: readonly KeyValueListItem[]
   /** The text of a row with no value (key-value-list/empty-value). The default is "Not set". */
-  emptyText?: string
-  id?: string
+  emptyLabel?: string
   className?: string
   ref?: Ref<HTMLDListElement>
 }
 
-/** A value that shows nothing on the screen. The number 0 is a value. */
-const isEmpty = (v: ReactNode) => v === undefined || v === null || v === '' || typeof v === 'boolean'
-
-export function KeyValueList({ items, emptyText = 'Not set', id, className, ref }: KeyValueListProps) {
+export function KeyValueList({ items, emptyLabel = 'Not set', className, ref, ...native }: KeyValueListProps) {
   return (
-    <dl ref={ref} id={id} data-mono="key-value-list" className={cx(list, className)}>
+    <dl {...native} ref={ref} data-mono="key-value-list" className={cx(list, className)}>
       {items.map((item, index) => {
+        // key-value-list/empty-value: the number 0 is a value.
         const empty = isEmpty(item.value)
         const numeric = item.numeric === true && !empty
         return (
@@ -46,7 +45,7 @@ export function KeyValueList({ items, emptyText = 'Not set', id, className, ref 
               data-empty={empty || undefined}
               className={cx(valueClass, valueTones[empty ? 'empty' : item.strong ? 'strong' : 'default'], numeric ? valueNumber : valueText)}
             >
-              <bdi>{empty ? emptyText : item.value}</bdi>
+              <bdi>{empty ? emptyLabel : item.value}</bdi>
             </dd>
           </div>
         )
