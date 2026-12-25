@@ -118,7 +118,10 @@ describe('FeedbackProvider in Chrome', () => {
       return { late: at - now, length, rate, hash: hash() }
     })
     const expected = hash('success', source.rate)
-    expect(source).toEqual({ late: 0, rate: source.rate, ...expected })
+    // The sound starts at the time of the press, never later. The audio clock can move a small time before the start.
+    expect(source.late).toBeLessThanOrEqual(0)
+    expect(source.late).toBeGreaterThan(-0.05)
+    expect(source).toEqual({ late: source.late, rate: source.rate, ...expected })
     await page.close()
   }, 40_000)
 
