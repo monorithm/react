@@ -73,10 +73,12 @@ describe('Identity line in Chrome', () => {
     expect(await style(page, part('light', 'link', 'name'), 'color')).toBe('rgb(30, 30, 30)')
   })
 
-  it('identity-line/long: the handle becomes shorter before the name, and nothing goes out of the container', async () => {
+  it('identity-line/long: the handle becomes shorter before the name, and a long name goes to a second line', async () => {
     expect(await cut('#long [data-part="name"]')).toBe(false)
     expect(await cut('#long [data-part="handle"]')).toBe(true)
-    expect(await cut('#longer [data-part="name"]')).toBe(true)
+    expect(await cut('#longer [data-part="name"]')).toBe(false)
+    const line = Number.parseFloat(await style(page, '#longer [data-part="name"]', 'line-height'))
+    expect((await box(page, '#longer [data-part="name"]')).height).toBeGreaterThanOrEqual(2 * line)
     expect(await style(page, '#long [data-part="handle"]', 'text-overflow')).toBe('ellipsis')
     for (const id of ['long', 'longer']) expect((await box(page, `#${id} [data-mono="identity-line"]`)).width).toBeLessThanOrEqual(304)
   })

@@ -57,6 +57,12 @@ describe('Identity line', () => {
     expect([link.getAttribute('href'), link.dataset.router, link.dataset.mono]).toEqual(['#route', 'yes', 'identity-line'])
   })
 
+  it('identity-line/link: the link has the attributes that the app gives', () => {
+    render(<IdentityLine name="Sam Rivera" href="https://people.example/sam" target="_blank" rel="noreferrer" />)
+    const link = screen.getByRole<HTMLAnchorElement>('link')
+    expect([link.target, link.rel]).toEqual(['_blank', 'noreferrer'])
+  })
+
   it('identity-line/static: with no link, the line gets no focus', async () => {
     const { container } = render(<IdentityLine name="Alex Kim" />)
     expect(container.firstElementChild?.tagName).toBe('SPAN')

@@ -18,8 +18,8 @@ export const texts: Record<IdentityLineVariant, string> = {
   stacked: 'flex min-w-0 flex-col items-start gap-(--mono-identity-line-text-gap)',
 }
 
-/** identity-line/long: one line with an ellipsis. In a row, the handle becomes shorter before the name. */
-export const name = 'max-w-full truncate text-mono-small font-mono-strong text-mono-fg'
+/** identity-line/long: in a row, the handle becomes shorter before the name. The name goes to a second line, and it is never cut. */
+export const name = 'max-w-full wrap-break-word text-mono-small font-mono-strong text-mono-fg'
 export const nameShrink: Record<IdentityLineVariant, string> = { inline: 'min-w-0 shrink', stacked: '' }
 /** identity-line/link: at hover, the name has an underline. Tailwind puts hover: in @media (hover: hover). */
 export const nameLink = 'underline-offset-3 group-hover/identity:underline'
