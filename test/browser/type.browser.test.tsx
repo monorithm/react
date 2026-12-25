@@ -335,7 +335,7 @@ describe('The type scale in Chrome', () => {
       // In Latin, the line height of the contract stays: 1.45 times the text.
       expect(Number.parseFloat(await style(page, `#parts-${d} textarea`, 'line-height'))).toBeCloseTo(d === 'pointer' ? 20.3 : 23.2, 1)
       expect(await style(page, `#arabic-${d} [data-mono=switch] [data-part=help]`, 'line-height')).toBe(d === 'pointer' ? '20px' : '24px')
-      expect(await style(page, `#parts-${d} [data-mono=switch] [data-part=help]`, 'line-height')).toBe('20px')
+      expect(await style(page, `#parts-${d} [data-mono=switch] [data-part=help]`, 'line-height')).toBe(d === 'pointer' ? '16px' : '20px')
     }
   })
 

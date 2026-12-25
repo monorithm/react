@@ -125,15 +125,17 @@ describe('the start of the sound', () => {
 })
 
 describe('the policy of the sounds', () => {
-  it('the level alerts has no ticks, and the short sounds are ready first', async () => {
+  it('the level alerts has no ticks', async () => {
     await running('alerts')
     for (const id of ['toggle', 'select', 'success'] as const) player.play(id)
     expect(ids()).toEqual(['success'])
-    const prepared = engine.prepare.mock.lastCall?.[0] as SoundId[]
-    expect(prepared).toHaveLength(7)
-    expect(prepared.at(-1)).toBe('ring')
+  })
+
+  it('the engine makes the answers to an act first, then the ring, then the others from short to long', async () => {
+    await running('alerts')
+    expect(engine.prepare.mock.lastCall?.[0]).toEqual(['success', 'error', 'ring', 'send', 'warning', 'notify', 'signature'])
     player.setLevel('all')
-    expect((engine.prepare.mock.lastCall?.[0] as SoundId[]).slice(0, 2).sort()).toEqual(['select', 'toggle'])
+    expect(engine.prepare.mock.lastCall?.[0]).toEqual(['success', 'error', 'ring', 'select', 'toggle', 'send', 'warning', 'notify', 'signature'])
   })
 
   it('a lower priority is dropped in the time of the notes, and it plays in the tail', async () => {

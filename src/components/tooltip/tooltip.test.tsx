@@ -136,7 +136,7 @@ describe('Tooltip', () => {
     expect(layer()).toContain('z-(--mono-layer-popover)')
     unmount()
     render(
-      <BottomSheet defaultOpen title="Filters">
+      <BottomSheet defaultOpen history={false} title="Filters">
         <Sidebar defaultOpen />
       </BottomSheet>,
     )
@@ -172,6 +172,31 @@ describe('Tooltip', () => {
     expect(document.activeElement).toBe(button())
   })
 
+  it('tooltip/escape: Escape hides only the tip, also when the focus is in a field of a dialog', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    render(
+      <BottomSheet defaultOpen history={false} title="Filters">
+        <input aria-label="Name" />
+        <Sidebar defaultOpen onOpenChange={onOpenChange} />
+      </BottomSheet>,
+    )
+    const name = screen.getByLabelText('Name')
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body))
+    act(() => name.focus())
+    await user.keyboard('Bicycle')
+    expect(tip()).toBeTruthy()
+    // The key stops the composition of an input method. It is not for the tip.
+    fireEvent.keyDown(name, { key: 'Escape', isComposing: true })
+    expect(tip()).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect([tip(), onOpenChange.mock.calls, document.activeElement, (name as HTMLInputElement).value]).toEqual([null, [[false]], name, 'Bicycle'])
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy()
+    // The next Escape is for the dialog.
+    await user.keyboard('{Escape}')
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull())
+  })
+
   it('tooltip/press: a press starts the action and hides the tip', async () => {
     const onClick = vi.fn()
     const user = userEvent.setup()
@@ -192,6 +217,19 @@ describe('Tooltip', () => {
     unmount()
     render(<Sidebar defaultOpen keys={undefined} />)
     expect(tip()?.textContent).toBe('Toggle the sidebar')
+  })
+
+  it('tooltip/keys: the key is in the description also when the label is the reason of a disabled trigger', async () => {
+    render(
+      <Tooltip label="Add an item first" keys="Ctrl S">
+        <Button disabled disabledReason="Add an item first">
+          Save
+        </Button>
+      </Tooltip>,
+    )
+    await userEvent.tab()
+    const ids = document.activeElement?.getAttribute('aria-describedby')?.split(' ') ?? []
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(['Ctrl S', 'Add an item first'])
   })
 
   it('tooltip/look and tooltip/density: the inverse colors and the caption size', () => {

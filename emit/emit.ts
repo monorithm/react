@@ -116,6 +116,26 @@ export const scaledLine = (lineHeight: number, scale: number, round: number): nu
 const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'system-ui', 'ui-monospace', 'ui-sans-serif'])
 
 /** The CSS form of a plain value. A spring gives two properties: the curve and its duration. */
+const round6 = (n: number): string => String(Number(n.toFixed(6)))
+const ratio = (name: string): number => (ir('canonical.json') as unknown as Record<string, { value: number }>)[`ratio.${name}`]?.value as number
+
+/**
+ * A length of the text: a font size or a line height. It follows the text size that the user sets in the browser, thus it is in
+ * rem: 1 rem is 16 px at 100 %. A title follows only a part of the change (ratio.title-growth), and it is never smaller than the
+ * body text. The label of a bar with a fixed place stops at a maximum (ratio.bar-text-max). A space and a radius stay in px.
+ */
+export function textLength(p: string, px: number | string): string {
+  const style = p.split('.').slice(1).join('.')
+  const growth = /^(title-\d+|display)$/.test(style) ? ratio('title-growth') : 1
+  const times = (n: number, unit: string): string => (typeof px === 'number' ? `${round6(px * n)}${unit}` : `${px} * ${round6(n)}${unit}`)
+  if (style === 'tab-label') return typeof px === 'number' ? `min(${times(1 / 16, 'rem')}, ${times(ratio('bar-text-max'), 'px')})` : `calc(${px} * min(${round6(1 / 16)}rem, ${ratio('bar-text-max')}px))`
+  if (growth < 1) {
+    const own = typeof px === 'number' ? `${times(1 - growth, 'px')} + ${times(growth / 16, 'rem')}` : `${px} * (${round6(1 - growth)}px + ${round6(growth / 16)}rem)`
+    return `max(${own}, var(${cssName(`${p.split('.')[0]}.body`)}))`
+  }
+  return typeof px === 'number' ? times(1 / 16, 'rem') : `calc(${times(1 / 16, 'rem')})`
+}
+
 function css(p: string, e: Entry, value: Json): [string, string][] {
   switch (e.type) {
     case 'color': {
@@ -127,7 +147,7 @@ function css(p: string, e: Entry, value: Json): [string, string][] {
     case 'dimension':
     case 'duration': {
       const d = value as { value: number; unit: string }
-      return [[cssName(p), `${d.value}${d.unit}`]]
+      return [[cssName(p), p.startsWith('font-size.') ? textLength(p, d.value) : `${d.value}${d.unit}`]]
     }
     case 'number':
       // DTCG has no em: the letter spacing is a number, a multiple of the font size.
@@ -226,14 +246,13 @@ function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string,
   for (const s of scripts.filter(({ font, lineHeight }) => font !== latin.font || lineHeight.scale !== 1))
     out += `/* ${s.name} */\n${block(lines(scriptSelectors({ ...s, codes: [s.code] })), [...family(s.font), ...numbers(s.lineHeight.scale), ['--mono-lang-font', 'var(--mono-font-family-text)']])}`
 
-  const line = (px: number): string =>
-    [`${px}px`, ...[...scales].map(([scale, name]) => `${scaledLine(px, scale, round) - px}px * var(${name})`)].join(' + ')
+  const line = (px: number): string => [`${px}`, ...[...scales].map(([scale, name]) => `${scaledLine(px, scale, round) - px} * var(${name})`)].join(' + ')
   out += '\n/* The line height of each style, from the density and the script of the element. */\n'
   out += block(
     ':root, [lang], [data-density]',
     entries('line-height').map(([p, e]) => {
       const at = (density: string): number => ((e.values?.[`density=${density}`] ?? e.value) as { value: number }).value
-      return [cssName(p), `calc((1 - var(${TOUCH})) * (${line(at('pointer'))}) + var(${TOUCH}) * (${line(at('touch'))}))`]
+      return [cssName(p), textLength(p, `((1 - var(${TOUCH})) * (${line(at('pointer'))}) + var(${TOUCH}) * (${line(at('touch'))}))`)]
     }),
   )
   // A part of a text, for example a span with a lang attribute, has no text style of its own. It gets no letter spacing
@@ -250,6 +269,18 @@ function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string,
 const MEDIA: Record<string, Record<string, string>> = {
   theme: { light: '(prefers-color-scheme: light)' },
   density: { touch: '(pointer: coarse)' },
+}
+
+/**
+ * The utility mono-grid: the columns and the gutter of the page in each window width (grid.columns, grid.gutter). A child takes
+ * its columns with the utilities of Tailwind, for example col-span-4.
+ */
+function gridCss(canonical: Record<string, Entry>): string {
+  const widths = ['phone', 'tablet', 'desktop'].filter((w) => canonical[`grid.columns.${w}`])
+  if (!widths.length) return ''
+  const rules = (w: string) => [`grid-template-columns: repeat(var(${cssName(`grid.columns.${w}`)}), minmax(0, 1fr));`, `gap: var(${cssName(`grid.gutter.${w}`)});`]
+  const lines = widths.flatMap((w) => (w === 'phone' ? rules(w).map((r) => `  ${r}`) : [`  @variant mono-${w} {`, ...rules(w).map((r) => `    ${r}`), '  }']))
+  return `\n/* The page grid: the columns and the gutter of each window width. */\n@utility mono-grid {\n  display: grid;\n${lines.join('\n')}\n}\n`
 }
 
 export function emit(): Map<string, string> {
@@ -291,6 +322,14 @@ export function emit(): Map<string, string> {
     }
   }
 
+  // The roles with a stronger color for a user who asks the system for more contrast. A token color.contrast.<role> changes with
+  // the theme, and here it takes the place of color.role.<role>. The second selector is as strong as the rule of the system theme.
+  const stronger = Object.keys(canonical)
+    .filter((p) => p.startsWith('color.contrast.'))
+    .map((p): [string, string] => [cssName(p.replace('color.contrast.', 'color.role.')), `var(${cssName(p)})`])
+  if (stronger.length)
+    tokens += `\n/* More contrast: the option of the system. */\n@media (prefers-contrast: more) {\n${block(':root, :root:not([data-theme]), [data-theme]', stronger, '  ')}}\n`
+
   tokens += scriptCss(ir('scripts.json') as unknown as Scripts, canonical)
 
   // theme.css: the Tailwind 4 theme. A color role becomes --color-mono-<name>, a radius --radius-mono-<name>, a font size
@@ -299,7 +338,7 @@ export function emit(): Map<string, string> {
   for (const p of Object.keys(canonical)) {
     const e = canonical[p] as Entry
     const parts = p.split('.')
-    if (e.type === 'color' && parts[0] === 'color') theme.push([`--color-mono-${parts.slice(parts[1] === 'role' ? 2 : 1).join('-')}`, `var(${cssName(p)})`])
+    if (e.type === 'color' && parts[0] === 'color' && parts[1] !== 'contrast') theme.push([`--color-mono-${parts.slice(parts[1] === 'role' ? 2 : 1).join('-')}`, `var(${cssName(p)})`])
     if (parts[0] === 'radius') theme.push([`--radius-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
     if (e.type === 'shadow') theme.push([`--shadow-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
     if (parts[0] === 'font-size') theme.push([`--text-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
@@ -317,7 +356,8 @@ export function emit(): Map<string, string> {
     .map(([p, e]) => [`--breakpoint-mono-${p.split('.').slice(1).join('-')}`, `${(e.value as { value: number }).value}px`])
   const themeCss =
     `${head('The Tailwind 4 theme. Import it after tailwindcss.')}@theme inline {\n${theme.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}\n` +
-    (breakpoints.length ? `\n@theme {\n${breakpoints.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}\n` : '')
+    (breakpoints.length ? `\n@theme {\n${breakpoints.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}\n` : '') +
+    gridCss(canonical)
 
   // values.ts
   const values = `${head('The plain values.')}\nexport const language = ${JSON.stringify(manifest.language)} as const\n\nexport const tokens = ${JSON.stringify(canonical, null, 2)} as const\n`

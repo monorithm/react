@@ -104,6 +104,7 @@ export function App() {
           {(Object.keys(axes) as (keyof Settings)[]).map((axis) => (
             <SegmentedControl
               key={axis}
+              block={false}
               label={names[axis]}
               value={settings[axis]}
               onValueChange={(value) => set(axis, value as never)}

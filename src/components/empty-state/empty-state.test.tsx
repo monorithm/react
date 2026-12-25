@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef } from 'react'
+import { createRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -15,6 +15,8 @@ import { EmptyState } from '.'
 const contract = loadContract('empty-state')
 const sources = ['src/components/empty-state/empty-state.test.tsx', 'test/browser/empty-state.browser.test.tsx'].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
 const base = { title: 'No orders at this time', text: 'When a customer orders an item, the order shows here.' }
+
+const button = (name: string) => screen.getByRole('button', { name })
 
 describe('Empty state', () => {
   it('the tests cover each MUST and NEVER clause of the contract', () => {
@@ -75,6 +77,53 @@ describe('Empty state', () => {
     render(<EmptyState {...base} action={{ label: 'Add an item' }} />)
     await userEvent.click(screen.getByRole('button'))
     feedback.expectNone()
+  })
+
+  /** A list with a search that finds nothing. The action removes the empty state. */
+  function Orders({ onClear }: { onClear?: () => void }) {
+    const [empty, setEmpty] = useState(true)
+    return (
+      <main>
+        <button type="button">Filter</button>
+        {empty ? (
+          <EmptyState
+            {...base}
+            action={{
+              label: 'Clear the search',
+              onClick: () => {
+                setEmpty(false)
+                onClear?.()
+              },
+            }}
+          />
+        ) : null}
+        <button type="button">Help</button>
+      </main>
+    )
+  }
+
+  it('empty-state/focus-stays: after a key, the nearest control gets the focus, and the app can select a better place', async () => {
+    const { unmount } = render(<Orders />)
+    button('Clear the search').focus()
+    await userEvent.keyboard('{Enter}')
+    expect([screen.queryByRole('heading'), document.activeElement]).toEqual([null, button('Help')])
+    unmount()
+    render(<Orders onClear={() => button('Filter').focus()} />)
+    button('Clear the search').focus()
+    await userEvent.keyboard('{Enter}')
+    expect([screen.queryByRole('heading'), document.activeElement]).toEqual([null, button('Filter')])
+  })
+
+  it('empty-state/focus-stays: after a press with a pointer, the part of the page around it gets the focus', async () => {
+    render(<Orders />)
+    const matches = Element.prototype.matches
+    // The browser does not show the focus ring after a press with a pointer.
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector !== ':focus-visible' && matches.call(this, selector)
+    })
+    await userEvent.click(button('Clear the search'))
+    spy.mockRestore()
+    expect([screen.queryByRole('heading'), document.activeElement]).toEqual([null, screen.getByRole('main')])
   })
 
   it('the id, the class, the description, and the other attributes are on the root', () => {

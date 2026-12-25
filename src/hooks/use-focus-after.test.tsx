@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import { StrictMode, useRef } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useFocusAfter } from './use-focus-after'
 
 const previous = (element: HTMLElement) => element.previousElementSibling as HTMLElement | null
@@ -68,24 +68,126 @@ describe('useFocusAfter', () => {
     expect(await removed(page, () => button('Before').focus())).toBe(button('Before'))
   })
 
-  it('after a press with a pointer, a text field does not get the focus: it opens the keyboard of a phone', async () => {
-    const page = (field: React.ReactNode) => (notice: boolean) => (
-      <>
-        {notice ? <Notice name="Notice" /> : null}
-        {field}
-      </>
-    )
+  /** The browser does not show the focus ring after a press with a pointer. */
+  function usePointer() {
     const matches = Element.prototype.matches
-    // The browser does not show the focus ring after a press with a pointer.
-    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+    return vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
       return selector === ':focus-visible' ? false : matches.call(this, selector)
     })
-    expect(await removed(page(<input aria-label="Search" />))).toBe(document.body)
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it('after a press with a pointer, the focus goes to the box around the element, and not to a control', async () => {
+    const page = (notice: boolean) => (
+      <main style={{ color: 'red' }}>
+        {notice ? (
+          <section>
+            <Notice name="Notice" />
+          </section>
+        ) : null}
+        <button type="button">Pay now</button>
+        <input aria-label="Search" />
+      </main>
+    )
+    usePointer()
+    expect(await removed(page)).toBe(screen.getByRole('main'))
+    const box = screen.getByRole('main')
+    expect([box.getAttribute('tabindex'), box.style.outlineStyle]).toEqual(['-1', 'none'])
+    // The box is not a stop of the page after that: a press on an empty place of it does nothing.
+    box.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    expect([box.hasAttribute('tabindex'), box.getAttribute('style')]).toEqual([false, 'color: red;'])
+  })
+
+  it('the box keeps the focus while the user is in a different window, and loses its tabindex when the focus goes to a control', async () => {
+    const page = (notice: boolean) => (
+      <main>
+        {notice ? <Notice name="Notice" /> : null}
+        <button type="button">After</button>
+      </main>
+    )
+    usePointer()
+    await removed(page)
+    const box = screen.getByRole('main')
+    const window = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    box.dispatchEvent(new FocusEvent('blur'))
+    expect(box.getAttribute('tabindex')).toBe('-1')
+    window.mockReturnValue(true)
+    button('After').focus()
+    expect([box.hasAttribute('tabindex'), box.hasAttribute('style')]).toEqual([false, false])
+  })
+
+  it('a control that cannot get the focus, or that does not show in the window, is not the next one', async () => {
+    const page = (notice: boolean, far = false) => (
+      <main>
+        <button type="button">Before</button>
+        {notice ? <Notice name="Notice" /> : null}
+        {notice ? <button type="button">Goes away too</button> : null}
+        <fieldset disabled>
+          <button type="button">Off</button>
+        </fieldset>
+        <div inert>
+          <button type="button">Inert</button>
+        </div>
+        <button type="button" data-far={far || undefined}>
+          After
+        </button>
+      </main>
+    )
+    expect(await removed((notice) => page(notice))).toBe(button('After'))
     document.body.replaceChildren()
-    expect(await removed(page(<input type="checkbox" aria-label="All" />))).toBe(screen.getByRole('checkbox'))
+    const rect = Element.prototype.getBoundingClientRect
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.matches('[data-far]') ? new DOMRect(0, 2440, 80, 32) : rect.call(this)
+    })
+    expect(await removed((notice) => page(notice, true))).toBe(button('Before'))
     document.body.replaceChildren()
-    spy.mockRestore()
-    // With the keyboard, the field is the next stop.
-    expect(await removed(page(<input aria-label="Search" />))).toBe(screen.getByRole('textbox'))
+    // No control shows: the box, and the page does not move.
+    const alone = (notice: boolean) => (
+      <main>
+        {notice ? <Notice name="Notice" /> : null}
+        <button type="button" data-far>
+          After
+        </button>
+      </main>
+    )
+    expect(await removed(alone)).toBe(screen.getByRole('main'))
+  })
+
+  it('in an overlay, the focus stays in the overlay, also when the overlay has no other control', async () => {
+    const page = (close: boolean) => (notice: boolean) => (
+      <>
+        <button type="button">Before</button>
+        <div role="dialog" aria-label="Share">
+          {close ? <button type="button">Close</button> : null}
+          <div data-testid="content">{notice ? <Notice name="Notice" /> : null}</div>
+        </div>
+        <button type="button">After</button>
+      </>
+    )
+    expect(await removed(page(true))).toBe(button('Close'))
+    document.body.replaceChildren()
+    expect(await removed(page(false))).toBe(screen.getByTestId('content'))
+  })
+
+  it('a key that the user holds down does not press the next control', async () => {
+    const pressed = vi.fn()
+    const page = (notice: boolean) => (
+      <>
+        {notice ? <Notice name="Notice" /> : null}
+        <button type="button" onKeyDown={pressed}>
+          Pay now
+        </button>
+      </>
+    )
+    expect(await removed(page)).toBe(button('Pay now'))
+    const key = (type: string, repeat = false) => {
+      const event = new KeyboardEvent(type, { key: 'Enter', repeat, bubbles: true, cancelable: true })
+      act(() => void button('Pay now').dispatchEvent(event))
+      return event.defaultPrevented
+    }
+    expect([key('keydown', true), key('keydown', true), pressed.mock.calls.length]).toEqual([true, true, 0])
+    key('keyup')
+    // A new key operates, and it can repeat.
+    expect([key('keydown'), key('keydown', true), pressed.mock.calls.length]).toEqual([false, false, 2])
   })
 })

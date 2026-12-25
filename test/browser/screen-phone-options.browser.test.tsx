@@ -1,10 +1,10 @@
 // @vitest-environment node
 // The options screen in a real Chrome: the sheet with the size, the quantity, and the delivery on top of the page of a
-// product, the two themes, a narrow window, the right-to-left layout, and the full task with the keyboard only.
+// product, the two themes, a narrow window, a wide window, the right-to-left layout, and the full task with the keyboard only.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { box } from './harness'
-import { axeViolations, horizontalOverflow, openScreen, overlaps, type ScreenClient, settled } from './screen'
+import { axeViolations, focusIn, horizontalOverflow, openScreen, overlaps, type ScreenClient, settled } from './screen'
 
 let screen: ScreenClient
 beforeAll(async () => {
@@ -62,7 +62,7 @@ describe('Screen phone options in Chrome', () => {
     }
   }, 30_000)
 
-  it('phone options: at 320 px, nothing scrolls horizontally, and each option fits in the sheet', async () => {
+  it('phone options: at 320 px, also with a text of 200 %, nothing scrolls horizontally, and each option fits in the sheet', async () => {
     const { page } = await screen.open({ width: 320, height: 568 })
     expect(await horizontalOverflow(page)).toBe(0)
     const edges = await page.getByRole('radio').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right))
@@ -71,6 +71,10 @@ describe('Screen phone options in Chrome', () => {
     await page.locator('[data-mono="list-row"]').scrollIntoViewIfNeeded()
     const row = await box(page, '[data-mono="list-row"]')
     expect(row.y + row.height).toBeLessThanOrEqual((await box(page, `${sheet} [data-part="footer"]`)).y)
+    const large = await screen.open({ width: 320, height: 568, textSize: 2 })
+    await settled(large.page)
+    expect(await horizontalOverflow(large.page)).toBe(0)
+    for (const part of ['[data-part="header"]', '[data-part="content"] > div', '[data-part="footer"]']) expect(await overlaps(large.page, `${sheet} ${part}`)).toEqual([])
   })
 
   it('phone options: in a right-to-left layout, no parts overlap, and the sheet mirrors', async () => {
@@ -82,6 +86,19 @@ describe('Screen phone options in Chrome', () => {
       const first = await box(page, '[role="radio"]')
       expect(first.x + first.width).toBe(width - 16)
       expect((await box(page, '[data-mono="stepper"] [data-part="control"]')).x).toBe(16)
+      // The time of a delivery keeps its sequence: the first character is at the left of the last one.
+      await page.getByRole('button', { name: 'Delivery to your address' }).click()
+      await focusIn(page, 'Delivery')
+      const time = page.getByRole('dialog', { name: 'Delivery' }).getByText('1 to 2 days', { exact: true })
+      const [one, last] = await time.evaluate((element) =>
+        [0, 10].map((at) => {
+          const range = document.createRange()
+          range.setStart(element.firstChild as Text, at)
+          range.setEnd(element.firstChild as Text, at + 1)
+          return range.getBoundingClientRect().x
+        }),
+      )
+      expect(one).toBeLessThan(last as number)
     }
   })
 
@@ -95,7 +112,7 @@ describe('Screen phone options in Chrome', () => {
     await page.keyboard.press('Space')
     await tabTo(page, 'Delivery to your address')
     await page.keyboard.press('Enter')
-    await page.getByRole('radiogroup', { name: 'Select a delivery method' }).waitFor()
+    await focusIn(page, 'Delivery')
     const onRadio = () => page.evaluate(() => document.activeElement?.getAttribute('role') === 'radio')
     for (let i = 0; i < 6 && !(await onRadio()); i += 1) await page.keyboard.press('Tab')
     expect(await onRadio()).toBe(true)
@@ -128,13 +145,49 @@ describe('Screen phone options in Chrome', () => {
     expect(await page.getByRole('radio', { name: 'Extra large' }).getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('phone options: after Add to cart, the page shows the result, and its button opens the sheet again', async () => {
+  it('phone options: in a wide window, the sheet is next to the page, and the page continues to operate', async () => {
+    for (const width of [768, 1440]) {
+      const { page, errors } = await screen.open({ width, height: 900, density: 'pointer' })
+      await settled(page)
+      const edge = (await box(page, sheet)).x
+      expect(edge).toBe(width - 400)
+      const ends = await page.locator('header button, main button, main img').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right))
+      expect(Math.max(...ends)).toBeLessThan(edge)
+      if (width < 1440) continue
+      // An action of the page changes its own name, and the sheet stays open.
+      for (const name of ['Follow the shop', 'Stop following the shop', 'Follow the shop', 'Add to your list', 'Remove from your list']) {
+        await page.getByRole('button', { name: 'More actions' }).click()
+        await page.getByRole('menuitem', { name, exact: true }).click()
+        await page.getByRole('menuitem').first().waitFor({ state: 'detached' })
+      }
+      // The browser refuses the copy here, because the page has no secure address: the screen tells the true result.
+      await page.getByRole('button', { name: 'Share' }).click()
+      await page.getByText('The link was not copied', { exact: true }).waitFor()
+      expect(await page.locator(sheet).count()).toBe(1)
+      // Back goes to the page before the product. The entries of the two open sheets in the history do not stop it.
+      await page.keyboard.press('Escape')
+      await page.locator(sheet).waitFor({ state: 'detached' })
+      await page.waitForFunction(() => history.state === null)
+      await page.evaluate(() => history.pushState(null, '', '#product'))
+      await page.getByRole('button', { name: 'Select the options' }).click()
+      await page.getByRole('button', { name: 'Delivery to your address' }).click()
+      await focusIn(page, 'Delivery')
+      await page.getByRole('button', { name: 'Back to the shop' }).click()
+      await page.waitForFunction(() => location.hash === '')
+      expect(errors).toEqual([])
+    }
+  })
+
+  it('phone options: after Add to cart, the page shows the result, and its button opens the sheet again with all the options', async () => {
     const { page } = await screen.open()
     await page.getByRole('button', { name: 'Add to cart' }).click()
     await page.getByText('Added to the cart', { exact: true }).waitFor()
     await page.locator(sheet).first().waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'Select the options' }).click()
-    await buy(page).waitFor()
-    expect((await box(page, sheet)).y).toBe(16)
+    await focusIn(page, 'Cotton bag')
+    await settled(page)
+    expect(await page.locator(`${sheet} [data-part="content"]`).evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    const row = await box(page, '[data-mono="list-row"]')
+    expect(row.y + row.height).toBeLessThanOrEqual((await box(page, `${sheet} [data-part="footer"]`)).y)
   })
 })

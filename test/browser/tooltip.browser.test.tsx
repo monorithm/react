@@ -96,7 +96,7 @@ describe.concurrent('Tooltip in Chrome', () => {
     expect(tip.x + tip.width).toBeLessThanOrEqual(1280)
   })
 
-  it('tooltip/layer: a tip that opens from a bottom sheet is above the sheet, in its two layouts', async () => {
+  it('tooltip/layer and tooltip/escape: a tip that opens from a bottom sheet is above the sheet, and Escape hides only the tip', async () => {
     const tops = await Promise.all(
       ['side', 'sheet'].map(async (id) => {
         const page = await client.open()
@@ -107,10 +107,17 @@ describe.concurrent('Tooltip in Chrome', () => {
         await page.waitForSelector(TIP)
         await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, TIP)
         const tip = await box(page, TIP)
-        return page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-mono]')?.getAttribute('data-mono'), [tip.x + tip.width / 2, tip.y + tip.height / 2])
+        const top = await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-mono]')?.getAttribute('data-mono'), [tip.x + tip.width / 2, tip.y + tip.height / 2])
+        // The focus is on the sheet. The tip does not come again while the pointer moves on its trigger.
+        await page.keyboard.press('Escape')
+        await page.waitForFunction((s) => !document.querySelector(s), TIP)
+        const trigger = await box(page, '[data-mono="bottom-sheet"] [data-part="content"] button')
+        await page.mouse.move(trigger.x + 6, trigger.y + 6, { steps: 4 })
+        await page.waitForTimeout(800)
+        return [top, await page.locator(TIP).count(), await page.locator('[role="dialog"]').count()]
       }),
     )
-    expect(tops).toEqual(['tooltip', 'tooltip'])
+    expect(tops).toEqual([['tooltip', 0, 1], ['tooltip', 0, 1]])
   })
 
   it('tooltip/look and tooltip/density: the padding, the radius, and the text size of the two densities', async () => {

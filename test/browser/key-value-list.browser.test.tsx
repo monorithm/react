@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { KeyValueList } from '@monorithm/react/components/key-value-list'
 import { box, cell, openPage, style } from './harness'
+import { asShown } from './text'
 
 let browser: Browser
 let page: Page
@@ -20,6 +21,19 @@ const html = renderToStaticMarkup(
     ]}
   />,
 )
+const long = 'The total of the delivery costs and the taxes of this order'
+/** An empty box on the base line of its text. */
+const base = <i style={{ display: 'inline-block' }} />
+const words = renderToStaticMarkup(
+  <KeyValueList
+    items={[
+      { label: long, value: '1,234,567,890,123.00 EUR', numeric: true },
+      { label: long, value: 'Courier' },
+      { label: 'Weight, 2 parcels.', value: '2 x 1.5 kg.' },
+      { label: <>Total{base}</>, value: <span style={{ fontSize: 24 }}>120.00{base}</span> },
+    ]}
+  />,
+)
 
 beforeAll(async () => {
   ;({ browser, page } = await openPage(
@@ -29,6 +43,8 @@ beforeAll(async () => {
       cell('rtl', 'data-density="pointer" dir="rtl"', html),
       cell('light', 'data-theme="light"', html),
       cell('dark', 'data-theme="dark"', html),
+      cell('words', 'data-density="pointer"', words),
+      cell('rtl-words', 'data-density="pointer" dir="rtl"', words),
     ].join(''),
   ))
 }, 60_000)
@@ -47,6 +63,9 @@ describe('Key-value list in Chrome', () => {
     expect(value.x + value.width).toBeCloseTo(list.x + list.width, 0)
     const [a, b] = [await box(page, row('pointer', 4)), await box(page, row('pointer', 5))]
     expect(b.y - (a.y + a.height)).toBe(8)
+    // The key and the value are on one base line, also when the value has a different size.
+    const bases = await page.locator(`${row('words', 4)} i`).evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().bottom)))
+    expect(bases[0]).toBe(bases[1])
   })
 
   it('key-value-list/style: the small size of the density and the colors of each theme', async () => {
@@ -67,11 +86,22 @@ describe('Key-value list in Chrome', () => {
     expect(await page.locator('#pointer dl').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   })
 
+  it('key-value-list/wrap: a long key has half of the width or less, and it gives its space to a long number', async () => {
+    const list = await box(page, '#words dl')
+    const [byNumber, byText] = [await box(page, `${row('words', 1)} dt`), await box(page, `${row('words', 2)} dt`)]
+    expect(byText.width).toBeCloseTo(list.width / 2, 0)
+    expect(byNumber.width).toBeLessThan(byText.width)
+    const number = await box(page, `${row('words', 1)} dd`)
+    expect(number.x + number.width).toBeCloseTo(list.x + list.width, 0)
+  })
+
   it('key-value-list/direction: in right-to-left, the key is at the right and the value is at the left', async () => {
     const list = await box(page, '#rtl dl')
     const key = await box(page, `${row('rtl', 1)} dt`)
     const value = await box(page, `${row('rtl', 1)} dd`)
     expect(key.x + key.width).toBeCloseTo(list.x + list.width, 0)
     expect(value.x).toBeCloseTo(list.x, 0)
+    // A key and a value keep their direction.
+    expect([await asShown(page, `${row('rtl-words', 3)} dt`), await asShown(page, `${row('rtl-words', 3)} dd`)]).toEqual(['Weight, 2 parcels.', '2 x 1.5 kg.'])
   })
 })

@@ -8,21 +8,22 @@ import { IconClose } from '@monorithm/react/icons'
 import { toneIcons } from './alert.icons'
 import {
   type AlertBannerTone,
+  type AlertLayout,
   type AlertMotion,
   type AlertTone,
   type AlertVariant,
-  alertActionBelow,
-  alertActions,
+  alertAction,
   alertBody,
-  alertColumn,
   alertClip,
   alertClose,
+  alertCloseGaps,
   alertContainer,
+  alertContents,
   alertFills,
   alertIconBox,
   alertIconColors,
   alertIconLine,
-  alertMessage,
+  alertMessages,
   alertMotions,
   alertRoot,
   alertSecondLine,
@@ -31,7 +32,8 @@ import {
   alertTitle,
 } from './alert.variants'
 import { cx } from '@monorithm/react/lib/cx'
-import { useFocusAfter } from '@monorithm/react/hooks/use-focus-after'
+import { focusBox, useFocusAfter } from '@monorithm/react/hooks/use-focus-after'
+import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import type { Moment } from '@monorithm/react/lib/moments'
 
@@ -85,6 +87,9 @@ type BannerCloseProps =
       /**
        * Called when the banner closes: after the press on the close button and the exit motion (alert/close). The focus
        * then goes to the nearest control of the page. For a different element, move the focus here (alert/focus-stays).
+       *
+       * The banner stays closed for its message. When the app gives a different title or text, the banner shows again. If they
+       * are not strings, give each message its own `key`.
        */
       onDismiss: () => void
       /** The accessible name of the close button: the action, for example "Close" (alert/close-name). */
@@ -110,10 +115,17 @@ const toneMoments: Partial<Record<AlertBannerTone, Moment>> = { success: 'succes
 const motionOf = (variant: AlertVariant, tone: AlertBannerTone): AlertMotion =>
   variant === 'banner' || tone === 'warning' ? 'expand' : tone === 'danger' ? 'fade' : 'none'
 
+/** The words of a message. An element is a different one at each render, thus it does not tell if the message is new. */
+const wordsOf = ({ title, text }: AlertProps) => [title, text].map((node) => (typeof node === 'string' ? node : '')).join('\n')
+
 export function Alert(props: AlertProps) {
-  const [closed, setClosed] = useState(false)
+  const words = wordsOf(props)
+  // alert/time: the message that the user closed. One alert can show the messages of a queue, one after the other.
+  const [closed, setClosed] = useState<{ words: string | null; count: number }>({ words: null, count: 0 })
+  if (closed.words !== null && closed.words !== words) setClosed({ ...closed, words: null })
+  if (closed.words === words) return null
   // The box is a component of its own: its hooks see that it goes away (alert/focus-stays).
-  return closed ? null : <AlertBox {...props} onClosed={() => setClosed(true)} />
+  return <AlertBox key={closed.count} {...props} onClosed={() => setClosed({ words, count: closed.count + 1 })} />
 }
 
 function AlertBox({
@@ -140,8 +152,12 @@ function AlertBox({
   const emit = useMoment('alert')
   const root = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
-  // alert/focus-stays: the user closed the banner, or the app removed the alert after a press on its action.
+  // alert/focus-stays: the user closed the banner, or the app removed the alert, or only its action, after a press on the action.
   useFocusAfter(root)
+  useKeptFocus(root, () => {
+    if (root.current) focusBox(root.current)
+    return null
+  })
   const entered = useRef(false)
   const [ending, setEnding] = useState(false)
 
@@ -153,6 +169,14 @@ function AlertBox({
     const moment = toneMoments[tone]
     if (moment) emit(moment)
   }, [emit, tone])
+
+  // alert/motion: two frames after the entrance starts, the first style of the entrance has no effect.
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => root.current?.setAttribute('data-entered', ''))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   // alert/close and alert/motion: the banner goes back, then it closes. The exit motion is a transition of the root
   // (data-ending-style). With no running transition (for example in jsdom), the banner closes immediately.
@@ -175,42 +199,7 @@ function AlertBox({
   }, [ending])
 
   const Icon = tone === 'neutral' ? null : toneIcons[tone]
-  // alert/role and alert/announce: the region has the title and the text, not the buttons. A danger alert is an alert
-  // (assertive: it stops the current speech). The others are a status (polite: they wait). The two roles are atomic, so
-  // the screen reader speaks the title and the text one time, together.
-  const message = (
-    <div role={tone === 'danger' ? 'alert' : 'status'} aria-describedby={description} data-part="message" className={cx(alertMessage, !actionBelow && 'flex-1')}>
-      <span aria-hidden="true" data-part="icon" className={cx(alertIconLine, alertIconColors[tone])}>
-        <span className={alertIconBox}>{Icon ? <Icon /> : icon}</span>
-      </span>
-      <div data-part="body" className={alertBody}>
-        <div data-part="title" className={alertTitle}>
-          {title}
-        </div>
-        <div data-part="text" className={alertTexts[variant]}>
-          {text}
-        </div>
-        {banner && secondLine ? (
-          <div data-part="second-line" className={alertSecondLine}>
-            {secondLine}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  )
-  // alert/action: one small button, with a fill in a banner. alert/press: it scales to 0.97 at pointer down (the Button).
-  const actionButton = action ? (
-    <Button size="sm" variant={banner ? 'secondary' : 'outline'} disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.onClick}>
-      {action.label}
-    </Button>
-  ) : null
-  // alert/close: a small ghost icon button at the end side. alert/press: it scales to 0.96 at pointer down.
-  const closeButton = dismissible ? (
-    <span data-part="close" className={alertClose}>
-      <IconButton size="sm" variant="ghost" label={dismissLabel ?? ''} icon={<IconClose />} onClick={() => setEnding(true)} />
-    </span>
-  ) : null
-  const container = cx(alertContainer, alertShapes[variant], alertFills[tone])
+  const layout: AlertLayout = actionBelow ? 'below' : 'beside'
 
   return (
     <div
@@ -223,34 +212,46 @@ function AlertBox({
       className={cx(alertRoot, alertMotions[motionOf(variant, tone)], className)}
     >
       <div className={alertClip}>
-        {actionBelow ? (
-          // alert/phone: the action goes below the text. The close button stays at the end side.
-          <div data-part="container" className={container}>
-            <div className={alertColumn}>
-              {message}
-              {actionButton ? (
-                <span data-part="action" className={alertActionBelow}>
-                  {actionButton}
-                </span>
-              ) : null}
-            </div>
-            {closeButton}
-          </div>
-        ) : (
-          <div data-part="container" className={container}>
-            {message}
-            {actionButton || closeButton ? (
-              <div data-part="actions" className={alertActions}>
-                {actionButton ? (
-                  <span data-part="action" className="inline-flex">
-                    {actionButton}
-                  </span>
+        <div data-part="container" className={cx(alertContainer, alertShapes[variant], alertFills[tone])}>
+          <span aria-hidden="true" data-part="icon" className={cx(alertIconLine, alertIconColors[tone])}>
+            <span className={alertIconBox}>{Icon ? <Icon /> : icon}</span>
+          </span>
+          <div data-part="content" className={alertContents[layout]}>
+            {/* alert/role and alert/announce: the region has the title and the text, not the buttons. A danger alert is an
+                alert (assertive: it stops the current speech). The others are a status (polite: they wait). The two roles are
+                atomic, so the screen reader speaks the title and the text one time, together. */}
+            <div role={tone === 'danger' ? 'alert' : 'status'} aria-describedby={description} data-part="message" className={alertMessages[layout]}>
+              <div data-part="body" className={alertBody}>
+                <div data-part="title" className={alertTitle}>
+                  {title}
+                </div>
+                <div data-part="text" className={alertTexts[variant]}>
+                  {text}
+                </div>
+                {banner && secondLine ? (
+                  <div data-part="second-line" className={alertSecondLine}>
+                    {secondLine}
+                  </div>
                 ) : null}
-                {closeButton}
+              </div>
+            </div>
+            {/* alert/action: one small button, with a fill in a banner. alert/press: it scales to 0.97 at pointer down (the
+                Button). alert/phone: the action goes below the text. */}
+            {action ? (
+              <div data-part="action" className={alertAction}>
+                <Button size="sm" variant={banner ? 'secondary' : 'outline'} disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.onClick}>
+                  {action.label}
+                </Button>
               </div>
             ) : null}
           </div>
-        )}
+          {/* alert/close: a small ghost icon button at the end side. alert/press: it scales to 0.96 at pointer down. */}
+          {dismissible ? (
+            <div data-part="close" className={cx(alertClose, alertCloseGaps[action && !actionBelow ? 'action' : 'text'])}>
+              <IconButton size="sm" variant="ghost" label={dismissLabel ?? ''} icon={<IconClose />} onClick={() => setEnding(true)} />
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   )

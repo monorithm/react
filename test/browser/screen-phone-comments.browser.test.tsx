@@ -1,10 +1,10 @@
 // @vitest-environment node
 // The comments screen in a real Chrome: the sheet with the comments on top of a video, at Half and at Full, the drag, the
-// two themes, a narrow window, the right-to-left layout, and the full task with the keyboard only.
+// two themes, a narrow window, a wide window, the right-to-left layout, and the full task with the keyboard only.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { box } from './harness'
-import { axeViolations, horizontalOverflow, openScreen, overlaps, type ScreenClient, settled } from './screen'
+import { axeViolations, focusIn, horizontalOverflow, openScreen, overlaps, type ScreenClient, settled } from './screen'
 
 let screen: ScreenClient
 beforeAll(async () => {
@@ -55,6 +55,9 @@ describe('Screen phone comments in Chrome', () => {
     const field = await box(page, `${sheet} form [data-part="input"]`)
     const send = await box(page, `${sheet} form button`)
     expect([field.height, send.height, field.y, send.x + send.width]).toEqual([44, 44, send.y, 374])
+    // With no comment, the button Send tells why it is disabled.
+    const cause = await page.locator(`${sheet} form button`).evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent)
+    expect(cause).toBe('Write a comment first')
     expect(errors).toEqual([])
   })
 
@@ -73,19 +76,23 @@ describe('Screen phone comments in Chrome', () => {
     }
   }, 30_000)
 
-  it('phone comments: at 320 px, nothing scrolls horizontally, and each part is in the window', async () => {
-    const { page } = await screen.open({ width: 320, height: 568 })
-    await settled(page)
-    expect(await horizontalOverflow(page)).toBe(0)
-    const edges = await page.locator(`${sheet} button, ${sheet} input, ${sheet} li *`).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right))
+  it('phone comments: at 320 px, with a text of 200 %, and in a right-to-left layout, all fits, no parts overlap, and a comment keeps its direction', async () => {
+    const narrow = await screen.open({ width: 320, height: 568 })
+    await settled(narrow.page)
+    expect(await horizontalOverflow(narrow.page)).toBe(0)
+    const edges = await narrow.page.locator(`${sheet} button, ${sheet} input, ${sheet} li *`).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right))
     expect(Math.max(...edges)).toBeLessThanOrEqual(320)
-  })
-
-  it('phone comments: in a right-to-left layout, no parts overlap, the sheet mirrors, and a comment keeps its direction', async () => {
+    // With a large text, a name goes to a second line, and nothing cuts it.
+    const { page: large } = await screen.open({ width: 320, height: 568, textSize: 2 })
+    await settled(large)
+    expect([await horizontalOverflow(large), await overlaps(large, `${sheet} [data-part="content"] ul`)]).toEqual([0, []])
+    const cut = await large.locator(`${sheet} li [data-mono="text"]`).evaluateAll((all) => all.filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent))
+    expect(cut).toEqual([])
     for (const width of [320, 390]) {
       const { page } = await screen.open({ dir: 'rtl', width })
       await page.getByRole('button', { name: 'Resize the sheet' }).press('Enter')
       await topIs(page, FULL)
+      expect(await horizontalOverflow(page)).toBe(0)
       expect(await overlaps(page, `${sheet} [data-part="content"] ul`)).toEqual([])
       const avatar = await box(page, `${sheet} [data-mono="avatar"]`)
       expect(avatar.x + avatar.width).toBe(width - 16)
@@ -122,16 +129,20 @@ describe('Screen phone comments in Chrome', () => {
     await page.locator(sheet).waitFor({ state: 'detached' })
     expect(await active(page)).toBe('Comments, 14')
     await page.keyboard.press('Enter')
-    await page.locator(sheet).waitFor()
+    await focusIn(page, 'Comments')
     for (let i = 0; i < 10 && (await active(page)) !== 'Reply to Alex Kim'; i += 1) await page.keyboard.press('Tab')
+    expect(await active(page)).toBe('Reply to Alex Kim')
     await page.keyboard.press('Enter')
     // The focus is in the input, after the name. The sheet is at Full.
     await topIs(page, FULL)
     expect(await input(page).inputValue()).toBe('@Alex Kim ')
     await page.keyboard.type('Yes, it is.')
+    // A reply to a different person replaces the name, and the text stays.
+    await page.getByRole('button', { name: 'Reply to Sam Rivera' }).first().press('Enter')
+    expect(await input(page).inputValue()).toBe('@Sam Rivera Yes, it is.')
     await page.keyboard.press('Enter')
     await page.getByRole('status').getByText('Comment added. 15 comments.').waitFor()
-    expect(await list(page).first().textContent()).toContain('@Alex Kim Yes, it is.')
+    expect(await list(page).first().textContent()).toContain('@Sam Rivera Yes, it is.')
     expect([await input(page).inputValue(), await input(page).evaluate((el) => el === document.activeElement)]).toEqual(['', true])
     // An empty comment does not go to the list.
     await page.keyboard.press('Enter')
@@ -154,4 +165,101 @@ describe('Screen phone comments in Chrome', () => {
     expect(await page.getByRole('button', { name: 'Show more comments' }).count()).toBe(0)
     expect(await active(page)).toBe('Reply to Lee Costa')
   })
+
+  it('phone comments: a different page of the app keeps the comments, the likes, and the draft of the feed', async () => {
+    const { page, errors } = await screen.open()
+    await input(page).fill('A comment')
+    await page.keyboard.press('Enter')
+    await input(page).fill('A draft')
+    await page.keyboard.press('Escape')
+    await page.locator(sheet).waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Save, 1,204 saves' }).click()
+    await page.getByRole('link', { name: 'Orders' }).click()
+    await page.getByRole('heading', { level: 1, name: 'Orders' }).waitFor()
+    expect(await page.getByRole('feed').count()).toBe(0)
+    await page.getByRole('link', { name: 'Discover' }).click()
+    await page.getByRole('button', { name: 'Save, 1,205 saves' }).waitFor()
+    await page.getByRole('button', { name: 'Comments, 15' }).click()
+    await page.locator(sheet).waitFor()
+    expect(await input(page).inputValue()).toBe('A draft')
+    // The user cannot answer the own comment. The status is not about the last time.
+    const own = list(page).first()
+    expect([await own.locator('p').last().textContent(), await own.getByRole('button').count()]).toEqual(['A comment', 1])
+    expect(await own.getByRole('button').getAttribute('aria-label')).toBe('Like your comment, 0 likes')
+    expect(await page.locator(`${sheet} [role=status]`).textContent()).toBe('')
+    expect(errors).toEqual([])
+  })
+
+  it('phone comments: in a wide window, the sheet is next to the feed, and a comment goes to the video in view', async () => {
+    // In the narrowest window with a side sheet, the button of the product fits in the video. It puts the product in the cart.
+    const small = await screen.open({ width: 768, height: 1024 })
+    await settled(small.page)
+    const video = await box(small.page, '[role=feed] article [data-part="picture"]')
+    const add = small.page.getByRole('button', { name: 'Add to cart: Cotton bag' })
+    const button = await add.boundingBox()
+    expect((button?.x ?? 0) + (button?.width ?? 0)).toBeLessThan(video.x + video.width)
+    await add.click()
+    await small.page.getByText('Cotton bag added to the cart', { exact: true }).first().waitFor()
+    const { page, errors } = await screen.open({ width: 1024, height: 768, density: 'pointer' })
+    await settled(page)
+    const edge = (await box(page, sheet)).x
+    const ends = await page.locator('[role=feed] article >> nth=0').locator('button').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right))
+    expect([edge, Math.max(...ends) <= edge]).toEqual([624, true])
+    // The feed operates next to the sheet. The next video closes the comments of the last one, and the feed has the focus.
+    await input(page).fill('A draft')
+    await page.mouse.move(400, 300)
+    await page.mouse.wheel(0, 700)
+    await page.locator(sheet).waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('feed')
+    await page.getByRole('button', { name: 'Comments, 0' }).click()
+    await focusIn(page, 'Comments')
+    await page.getByRole('heading', { level: 3, name: 'No comments' }).waitFor()
+    expect(await input(page).inputValue()).toBe('')
+    await input(page).fill('The first comment')
+    await page.getByRole('button', { name: 'Send the comment' }).click()
+    await page.getByRole('status').getByText('Comment added. 1 comment.').waitFor()
+    expect([await list(page).count(), await page.getByText('No comments').count()]).toEqual([1, 0])
+    // A different page hides the feed and its sheet. At the return, the sheet is there at once, with the draft of the user.
+    await input(page).fill('A second draft')
+    await page.getByRole('link', { name: 'Orders' }).click()
+    await page.locator(sheet).waitFor({ state: 'hidden' })
+    await page.getByRole('link', { name: 'Discover' }).click()
+    await focusIn(page, 'Comments')
+    expect([(await box(page, sheet)).x, await input(page).inputValue()]).toEqual([edge, 'A second draft'])
+    expect(await page.getByRole('button', { name: /^Comments, / }).evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')))).toEqual(['Comments, 14', 'Comments, 1'])
+    // A different sheet of the video replaces the comments. An action changes its own name.
+    await page.getByRole('button', { name: 'More actions' }).last().click()
+    const more = page.getByRole('dialog', { name: 'More actions' })
+    const row = more.getByRole('button', { name: 'Follow the shop' })
+    await row.focus()
+    // While the sheet closes, the focus stays on the row, also with its new name. Then it goes back to the button.
+    await page.evaluate(() => {
+      const places = new Set<string>()
+      Object.assign(window, { places })
+      const look = () => {
+        places.add(document.activeElement?.tagName ?? '')
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await page.keyboard.press('Enter')
+    await Promise.all([more, page.getByRole('dialog', { name: 'Comments' })].map((dialog) => dialog.waitFor({ state: 'detached' })))
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More actions')
+    expect(await page.evaluate(() => [...(window as unknown as { places: Set<string> }).places])).toEqual(['BUTTON'])
+    await page.getByRole('button', { name: 'More actions' }).last().click()
+    await more.getByRole('button', { name: 'Stop following the shop' }).waitFor()
+    await more.getByRole('button', { name: 'Get an alert for each new video' }).click()
+    await more.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'More actions' }).last().click()
+    await more.getByRole('button', { name: 'Stop the alerts for new videos' }).waitFor()
+    await page.keyboard.press('Escape')
+    await more.waitFor({ state: 'detached' })
+    // The actions of the second video are about its own product. The browser refuses the copy here, because the page has no
+    // secure address: the screen tells the true result.
+    await page.getByRole('button', { name: 'Add to cart: Wool bag' }).click()
+    await page.getByText('Wool bag added to the cart', { exact: true }).first().waitFor()
+    await page.getByRole('button', { name: 'Share' }).last().click()
+    await page.getByText('The link was not copied', { exact: true }).first().waitFor()
+    expect(errors).toEqual([])
+  }, 60_000)
 })

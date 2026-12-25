@@ -9,6 +9,7 @@ import { EmptyState } from '@monorithm/react/components/empty-state'
 import { IconButton } from '@monorithm/react/components/icon-button'
 import { formatPhone, PhoneField } from '@monorithm/react/components/phone-field'
 import { Heading, Text, TextLink } from '@monorithm/react/components/text'
+import { ToastProvider, useToast } from '@monorithm/react/components/toast'
 import { IconBack, IconBag, IconClose } from '@monorithm/react/icons'
 
 export const title = 'Phone: sign-in'
@@ -22,44 +23,72 @@ const REQUEST = 400
 
 type Step = 'phone' | 'code' | 'product'
 
-const request = () => new Promise<void>((resolve) => setTimeout(resolve, REQUEST))
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
+/** A simulated request. The answer is false when the user left the step before the end: then the screen must not move. */
+function useRequest(): () => Promise<boolean> {
+  const shown = useRef(false)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
+  return async () => {
+    await new Promise((resolve) => setTimeout(resolve, REQUEST))
+    return shown.current
+  }
+}
+
 export default function PhoneSignInScreen() {
+  return (
+    <ToastProvider>
+      <SignIn />
+    </ToastProvider>
+  )
+}
+
+function SignIn() {
+  const toast = useToast()
   const [step, setStep] = useState<Step>('phone')
   // The first step does not take the focus: the focus of an input opens the keyboard of the phone.
   const [moved, setMoved] = useState(false)
   const [phone, setPhone] = useState<string | null>(null)
-  const [signedIn, setSignedIn] = useState(false)
+  /** The number that signed in. It stays during a new sign-in. */
+  const [account, setAccount] = useState<string>()
   const go = (next: Step) => {
     setMoved(true)
     setStep(next)
   }
 
-  if (step === 'product') {
-    return (
-      <Product
-        account={signedIn && phone ? formatPhone(phone) : undefined}
-        onSignIn={() => {
-          setSignedIn(false)
-          go('phone')
-        }}
-      />
-    )
-  }
-  if (step === 'code') {
+  if (step === 'product') return <Product account={account} onSignIn={() => go('phone')} />
+  if (step === 'code' && phone) {
     return (
       <CodeStep
-        phone={phone ?? ''}
+        phone={phone}
         onBack={() => go('phone')}
         onSignedIn={() => {
-          setSignedIn(true)
+          setAccount(phone)
           go('product')
+          // The page changes, and assistive technology reads the button that gets the focus. The toast tells the result.
+          toast.add({ tone: 'success', title: 'You are signed in' })
         }}
       />
     )
   }
-  return <PhoneStep focus={moved} phone={phone} onPhoneChange={setPhone} onClose={() => go('product')} onSent={() => go('code')} />
+  return (
+    <PhoneStep
+      focus={moved}
+      phone={phone}
+      onPhoneChange={setPhone}
+      onClose={() => go('product')}
+      // The code went to this number. The user can change the input during the request.
+      onSent={(number) => {
+        setPhone(number)
+        go('code')
+      }}
+    />
+  )
 }
 
 /** The frame of a step: the bar, the content, and the actions at the bottom of the window. */
@@ -95,20 +124,27 @@ interface PhoneStepProps {
   phone: string | null
   onPhoneChange: (phone: string | null) => void
   onClose: () => void
-  onSent: () => void
+  onSent: (phone: string) => void
 }
 
 function PhoneStep({ focus, phone, onPhoneChange, onClose, onSent }: PhoneStepProps) {
   const input = useRef<HTMLInputElement>(null)
+  const request = useRequest()
   const [sending, setSending] = useState(false)
+  /** The user pressed Send with no number. The next complete number removes the error, and it does not come back while the user types. */
+  const [refused, setRefused] = useState(false)
   useEffect(() => {
     if (focus) input.current?.focus()
   }, [focus])
   const send = async () => {
-    if (!phone || sending) return
+    if (sending) return
+    if (!phone) {
+      setRefused(true)
+      input.current?.focus()
+      return
+    }
     setSending(true)
-    await request()
-    onSent()
+    if (await request()) onSent(phone)
   }
   return (
     <Step
@@ -116,7 +152,7 @@ function PhoneStep({ focus, phone, onPhoneChange, onClose, onSent }: PhoneStepPr
       onSubmit={() => void send()}
       actions={
         <>
-          <Button type="submit" variant="primary" size="lg" block disabled={!phone} disabledReason="Enter your phone number first" loading={sending} loadingLabel="Sending the code">
+          <Button type="submit" variant="primary" size="lg" block loading={sending} loadingLabel="Sending the code">
             Send code
           </Button>
           <Text variant="small" color="muted" align="center">
@@ -135,9 +171,14 @@ function PhoneStep({ focus, phone, onPhoneChange, onClose, onSent }: PhoneStepPr
         ref={input}
         label="Phone number"
         help="Other users cannot see your number."
+        // For a number with an incorrect count of digits, the field shows its own error.
+        error={refused && !phone ? 'Enter your phone number.' : undefined}
         defaultCountry="FR"
         value={phone}
-        onValueChange={onPhoneChange}
+        onValueChange={(next) => {
+          setRefused(false)
+          onPhoneChange(next)
+        }}
       />
     </Step>
   )
@@ -145,32 +186,42 @@ function PhoneStep({ focus, phone, onPhoneChange, onClose, onSent }: PhoneStepPr
 
 function CodeStep({ phone, onBack, onSignedIn }: { phone: string; onBack: () => void; onSignedIn: () => void }) {
   const code = useRef<HTMLInputElement>(null)
+  const request = useRequest()
   const [value, setValue] = useState('')
-  const [error, setError] = useState<string>()
-  const [seconds, setSeconds] = useState(WAIT)
+  /** The number of SMS until now. */
   const [sent, setSent] = useState(1)
-  // The user types the code now: the first box takes the focus, also after a new code. Then its button goes away.
-  useEffect(() => code.current?.focus(), [sent])
+  const last = useRef(sent)
+  /** The SMS that was the last one when the user typed an incorrect code. A new SMS has no error. */
+  const [refused, setRefused] = useState(0)
+  // The time comes from the clock: the user reads the SMS in a different app, and a phone stops the timers of this page.
+  const [start, setStart] = useState(() => Date.now())
+  const [now, setNow] = useState(start)
+  const seconds = Math.max(0, WAIT - Math.floor((now - start) / 1000))
   const running = seconds > 0
   useEffect(() => {
     if (!running) return undefined
-    const timer = setInterval(() => setSeconds((s) => s - 1), 1000)
+    const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [running])
+  // The user types the code now: the first box takes the focus, also after a new code. Then its button goes away.
+  useEffect(() => code.current?.focus(), [sent])
 
   const check = async (typed: string) => {
-    await request()
+    // The user left the step, or a new SMS came during the request: this code gets no result.
+    if (!(await request()) || last.current !== sent) return undefined
     if (typed === CODE) {
       onSignedIn()
       return true
     }
-    setError('The code is not correct. Type the code again, or get a new code.')
+    setRefused(sent)
     return false
   }
   const again = () => {
+    const time = Date.now()
+    setStart(time)
+    setNow(time)
     setValue('')
-    setError(undefined)
-    setSeconds(WAIT)
+    last.current = sent + 1
     setSent(sent + 1)
   }
   return (
@@ -188,15 +239,17 @@ function CodeStep({ phone, onBack, onSignedIn }: { phone: string; onBack: () => 
           .
         </Text>
       </div>
-      {/* The alert is a status: assistive technology reads its new title after a new code. */}
-      <Alert title={sent > 1 ? 'You have a new code' : 'This is a sample'} text={`The code is ${CODE}. A different code shows the error.`} />
+      {/* The alert is a status: assistive technology reads its title when it changes, thus each new code has a number. */}
+      <Alert title={sent > 1 ? `You have a new code (SMS ${sent})` : 'This is a sample'} text={`The code is ${CODE}. A different code shows the error.`} />
       <CodeEntry
+        // A new SMS is a new entry: it does not wait for the result of the old code.
+        key={sent}
         ref={code}
         label="One-time code"
         value={value}
         onValueChange={setValue}
         onComplete={check}
-        error={error}
+        error={refused === sent ? 'The code is not correct. Type the code again, or get a new code.' : undefined}
         timer={
           running ? (
             `Send a new code in ${clock(seconds)}`
@@ -212,7 +265,7 @@ function CodeStep({ phone, onBack, onSignedIn }: { phone: string; onBack: () => 
 }
 
 /** The page behind the sign-in. It shows where the sign-in comes from and where it goes. */
-function Product({ account, onSignIn }: { account: string | undefined; onSignIn: () => void }) {
+function Product({ account, onSignIn }: { account?: string; onSignIn: () => void }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => root.current?.querySelector('button')?.focus(), [])
   return (
@@ -222,7 +275,7 @@ function Product({ account, onSignIn }: { account: string | undefined; onSignIn:
         headingLevel={1}
         icon={<IconBag />}
         title="Cotton bag"
-        text={account ? `You are signed in with ${account}.` : 'Sign in to buy this product.'}
+        text={account ? `You are signed in with ${formatPhone(account)}.` : 'Sign in to buy this product.'}
         action={{ label: account ? 'Sign in again' : 'Sign in', onClick: onSignIn }}
       />
     </main>

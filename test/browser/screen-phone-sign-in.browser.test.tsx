@@ -65,20 +65,22 @@ describe('Screen phone sign-in in Chrome', () => {
     }
   }, 30_000)
 
-  it('phone sign-in: no step scrolls horizontally at 320 px', async () => {
-    const open = await screen.open({ width: 320, height: 568 })
-    expect(await horizontalOverflow(open.page)).toBe(0)
-    await toCode(open)
-    expect(await horizontalOverflow(open.page)).toBe(0)
+  it('phone sign-in: at 320 px, with a text of 200 %, and in a right-to-left layout, all fits, no parts overlap, and the bar mirrors', async () => {
+    const narrow = await screen.open({ width: 320, height: 568 })
+    expect(await horizontalOverflow(narrow.page)).toBe(0)
+    await toCode(narrow)
+    expect(await horizontalOverflow(narrow.page)).toBe(0)
     // The boxes keep the target of 44 px.
-    expect((await box(open.page, boxes)).width).toBeGreaterThanOrEqual(44)
-  })
-
-  it('phone sign-in: in a right-to-left layout, no parts overlap, and the bar and the field mirror', async () => {
+    expect((await box(narrow.page, boxes)).width).toBeGreaterThanOrEqual(44)
+    const large = await screen.open({ width: 320, height: 568, textSize: 2 })
+    expect([await horizontalOverflow(large.page), await overlaps(large.page, 'body')]).toEqual([0, []])
+    await toCode(large)
+    expect([await horizontalOverflow(large.page), await overlaps(large.page, 'body')]).toEqual([0, []])
     for (const width of [320, 390]) {
       const open = await screen.open({ dir: 'rtl', width })
       const { page } = open
       expect(await overlaps(page, 'body')).toEqual([])
+      expect(await horizontalOverflow(page)).toBe(0)
       const close = await box(page, 'header button')
       expect(close.x + close.width).toBe(width - 6)
       const country = await box(page, '[data-part="country"]')
@@ -108,20 +110,32 @@ describe('Screen phone sign-in in Chrome', () => {
     expect(await active(page)).toBe('Digit 1 of 6')
     await page.keyboard.type('123456')
     await page.getByText('You are signed in with +33 6 39 98 12 34.').waitFor()
-    // The page changed: the focus is on its action, not on the body.
+    // The page changed: the focus is on its action, not on the body. Assistive technology reads the result.
     expect(await active(page)).toBe('Sign in again')
+    await page.locator('[aria-live="polite"]', { hasText: 'You are signed in' }).first().waitFor({ state: 'attached' })
     expect(errors).toEqual([])
   })
 
-  it('phone sign-in: a number that is not complete shows the error, and no code goes out', async () => {
-    const { page } = await screen.open()
-    await page.fill(phone, '6 39')
-    await page.press(phone, 'Enter')
-    await page.press(phone, 'Tab')
+  it('phone sign-in: with no number or with a short number, Send shows the error, and no code goes out', async () => {
+    const { page, errors } = await screen.open()
+    await page.clock.install()
+    const none = page.getByText('Enter your phone number.', { exact: true })
+    await page.getByRole('button', { name: 'Send code' }).click()
+    await none.waitFor()
+    // The focus is in the input: the user can type immediately.
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('type'))).toBe('tel')
+    await page.keyboard.type('6 39')
+    await page.keyboard.press('Enter')
     await page.getByText('Enter 9 digits after +33.').waitFor()
-    expect(await page.getByRole('button', { name: 'Send code' }).getAttribute('aria-disabled')).toBe('true')
-    await page.waitForTimeout(600)
+    expect(await none.count()).toBe(0)
+    await page.clock.runFor(500)
     expect(await heading(page)).toBe('Sign in or create an account')
+    await page.keyboard.type('98 12 34')
+    expect(await page.getAttribute(phone, 'aria-invalid')).toBeNull()
+    // The user starts again. The error of the last Send does not come back while the user types.
+    await page.fill(phone, '')
+    expect([await page.getAttribute(phone, 'aria-invalid'), await none.count()]).toEqual([null, 0])
+    expect(errors).toEqual([])
   })
 
   it('phone sign-in: a selection in the country list changes the code and keeps the number', async () => {
@@ -137,25 +151,68 @@ describe('Screen phone sign-in in Chrome', () => {
     expect(await page.evaluate(() => document.activeElement?.getAttribute('type'))).toBe('tel')
   })
 
-  it('phone sign-in: at the end of the time the user gets a new code, and Back keeps the number', async () => {
-    const open = await screen.open()
-    const { page, errors } = open
+  it('phone sign-in: at the end of the time the user gets a new code, also after the phone stopped the timers of the page', async () => {
+    const { page, errors } = await screen.open()
     await page.clock.install()
+    const again = page.getByRole('button', { name: 'Send a new code' })
+    const wrong = page.getByText('The code is not correct')
     await page.fill(phone, NUMBER)
     await page.getByRole('button', { name: 'Send code' }).click()
     await page.clock.runFor(500)
     await page.keyboard.type('111111')
-    await page.clock.runFor(500)
-    expect(await page.getByRole('button', { name: 'Send a new code' }).count()).toBe(0)
-    await page.clock.runFor(30_000)
-    await page.getByRole('button', { name: 'Send a new code' }).click()
-    await page.getByText('You have a new code').waitFor()
-    expect(await active(page)).toBe('Digit 1 of 6')
+    await page.clock.runFor(2_000)
+    expect([await wrong.count(), await again.count()]).toEqual([1, 0])
+    expect(await page.getByText('Send a new code in 0:28').count()).toBe(1)
+    // The clock moves 60 s, and each timer operates one time only.
+    await page.clock.fastForward(60_000)
+    await again.click()
+    await page.getByText('You have a new code (SMS 2)').waitFor()
+    expect([await active(page), await wrong.count()]).toEqual(['Digit 1 of 6', 0])
     expect(await page.locator(boxes).evaluateAll((all) => all.map((el) => (el as HTMLInputElement).value).join(''))).toBe('')
-    expect(await page.getByText(/Send a new code in 0:(30|29)/).count()).toBe(1)
+    expect(await page.getByText('Send a new code in 0:30').count()).toBe(1)
+    // A new SMS comes during the request for an old code. The answer for the old code changes nothing, and the new code
+    // gets its own answer.
+    await page.clock.fastForward(60_000)
+    await page.keyboard.type('123456')
+    await again.click()
+    await page.getByText('You have a new code (SMS 3)').waitFor()
+    await page.clock.runFor(300)
+    await page.keyboard.type('123456')
+    await page.clock.runFor(200)
+    expect([await heading(page), await wrong.count()]).toEqual(['Enter the code', 0])
+    await page.clock.runFor(300)
+    await page.getByText('You are signed in with +33 6 39 98 12 34.').waitFor()
+    expect(errors).toEqual([])
+  })
+
+  it('phone sign-in: an answer that comes after the user left the step does not move the screen', async () => {
+    const { page, errors } = await screen.open()
+    await page.clock.install()
+    const send = page.getByRole('button', { name: 'Send code' })
+    await page.fill(phone, NUMBER)
+    await send.click()
+    await page.getByRole('button', { name: 'Close and go back to the product' }).click()
+    await page.clock.runFor(500)
+    expect(await heading(page)).toBe('Cotton bag')
+    // The code goes to the number of the press, also when the user changes the input during the request.
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await send.click()
+    await page.press(phone, 'Backspace')
+    await page.clock.runFor(500)
+    await page.getByText('The code is in the SMS to +33 6 39 98 12 34.').waitFor()
+    await page.keyboard.type('123456')
     await page.getByRole('button', { name: 'Back to the phone number' }).click()
+    await page.clock.runFor(500)
+    expect(await heading(page)).toBe('Sign in or create an account')
     expect((await page.inputValue(phone)).replaceAll(' ', '')).toBe(NUMBER.replaceAll(' ', ''))
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('type'))).toBe('tel')
+    // The account stays when the user starts a new sign-in and closes it.
+    await page.keyboard.press('Enter')
+    await page.clock.runFor(500)
+    await page.keyboard.type('123456')
+    await page.clock.runFor(500)
+    await page.getByRole('button', { name: 'Sign in again' }).click()
+    await page.getByRole('button', { name: 'Close and go back to the product' }).click()
+    expect(await page.getByText('You are signed in with +33 6 39 98 12 34.').count()).toBe(1)
     expect(errors).toEqual([])
   })
 })

@@ -3,12 +3,20 @@
 // page is necessary for the microphone, the media codecs, and the full screen.
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { type Browser, chromium, type Page, type Route } from 'playwright-core'
+import { type Browser, chromium, type Locator, type Page, type Route } from 'playwright-core'
 import { build, type Rolldown } from 'vite'
 import { buildCss } from './harness'
 
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
 export const ORIGIN = 'https://media.test'
+
+/**
+ * The code with which an entry shows a node in the page. React commits the node before show() returns. Without flushSync,
+ * React renders later, and a slow computer then presses a key before there is a component.
+ */
+export const SHOW = `import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+const show = (node) => flushSync(() => createRoot(document.getElementById('app')).render(node))`
 
 /** The bundle of an entry. The entry is not a file of the project, thus it imports the source by its path (ROOT). */
 export async function bundle(entry: string): Promise<string> {
@@ -103,7 +111,9 @@ export async function axeFindings(page: Page, root = 'body'): Promise<string[]> 
       axe: { run: (root: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> }
     }
     const off = { enabled: false }
-    const { violations } = await axe.run(selector, { rules: { region: off, 'landmark-one-main': off, 'page-has-heading-one': off } })
+    // The name of a control contains the text that shows on it (WCAG 2.5.3). Axe has this rule off, because it is new.
+    const name = { 'label-content-name-mismatch': { enabled: true } }
+    const { violations } = await axe.run(selector, { rules: { region: off, 'landmark-one-main': off, 'page-has-heading-one': off, ...name } })
     return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(' | ')}`)
   }, root)
 }
@@ -136,3 +146,23 @@ export const giveImage =
   (color: string, width?: number, height?: number) =>
   (route: Route): Promise<void> =>
     route.fulfill({ contentType: 'image/svg+xml', body: image(color, width, height) })
+
+/** The size of the icon that a button shows, in px. */
+export const iconSize = async (button: Locator) => {
+  const b = await button.locator('[data-current] > svg').boundingBox()
+  return [b?.width, b?.height]
+}
+
+/** Presses a button, and gives the transitions of each of its icons: the property and the time in ms. */
+export const iconMotion = (button: Locator) =>
+  button.evaluate(async (el) => {
+    ;(el as HTMLElement).click()
+    const read = () =>
+      [...el.querySelectorAll('[data-part="icons"] > *')].map((icon) => icon.getAnimations().map((a) => `${(a as CSSTransition).transitionProperty} ${a.effect?.getTiming().duration}`))
+    // A control can wait for the media before its icon changes.
+    for (let i = 0; i < 100 && !read().flat().length; i += 1) await new Promise((next) => setTimeout(next, 10))
+    return read()
+  })
+
+/** The larger text of a user: 200 % is two times the text size of the browser. */
+export const textSize = (page: Page, percent: number) => page.evaluate((size) => void (document.documentElement.style.fontSize = `${size}%`), percent)

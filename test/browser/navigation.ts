@@ -1,5 +1,5 @@
-// The browser checks that the Sidebar and the Navigation rail share: a list that is higher than its bar, and the system
-// colors of a forced palette.
+// The browser checks of the Sidebar and of the Navigation rail: a list that is higher than its bar, and the system colors of a
+// forced palette.
 import type { Page } from 'playwright-core'
 import { expect } from 'vitest'
 import type { Client } from './bundle'
@@ -46,7 +46,7 @@ export async function expectOwnScroll({ open }: Client, high: string, fits: stri
 }
 
 /** Sets a forced palette, and gives the values of its system colors. */
-export async function forceColors(page: Page): Promise<Record<'Highlight' | 'HighlightText' | 'LinkText' | 'CanvasText', string>> {
+export async function forceColors(page: Page): Promise<Record<'Highlight' | 'HighlightText' | 'LinkText' | 'CanvasText' | 'ButtonText' | 'GrayText', string>> {
   await page.emulateMedia({ forcedColors: 'active' })
   return page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement('i'))
@@ -54,7 +54,7 @@ export async function forceColors(page: Page): Promise<Record<'Highlight' | 'Hig
       probe.style.color = color
       return getComputedStyle(probe).color
     }
-    const colors = { Highlight: value('Highlight'), HighlightText: value('HighlightText'), LinkText: value('LinkText'), CanvasText: value('CanvasText') }
+    const colors = { Highlight: value('Highlight'), HighlightText: value('HighlightText'), LinkText: value('LinkText'), CanvasText: value('CanvasText'), ButtonText: value('ButtonText'), GrayText: value('GrayText') }
     probe.remove()
     return colors
   })

@@ -95,6 +95,15 @@ beforeAll(async () => {
         ),
       ),
     ),
+    cell(
+      'narrow',
+      'data-density="touch"',
+      `<div style="width:288px">${html(
+        ['Update the payment method now', 'Try again'].map((label, i) => (
+          <Alert key={label} className={i ? 'short' : 'long'} variant="banner" tone="danger" title="Payment failed" text="Use a different card." action={{ label }} {...dismissible} />
+        )),
+      )}</div>`,
+    ),
     cell('motion', 'data-density="pointer"', '<div class="slot"></div><div class="below" style="height:20px"></div>'),
     cell('reduced', 'data-density="pointer" data-motion="reduced"', '<div class="slot"></div>'),
   ].join('')
@@ -206,12 +215,13 @@ describe('Alert in Chrome', () => {
   })
 
   it('alert/padding: inline 12 px at the top and the bottom and 16 px at the sides; banner 12 px and 16 px at the start side', async () => {
-    const c = await box(page, part('#sizes-pointer .inline', 'container'))
-    const m = await box(page, part('#sizes-pointer .inline', 'message'))
-    expect([m.x - c.x, c.x + c.width - (m.x + m.width), m.y - c.y, c.y + c.height - (m.y + m.height)]).toEqual([16, 16, 12, 12])
-    const bc = await box(page, part('#sizes-pointer .banner', 'container'))
-    const bm = await box(page, part('#sizes-pointer .banner', 'message'))
-    expect([bm.x - bc.x, bc.x + bc.width - (bm.x + bm.width), bm.y - bc.y, bc.y + bc.height - (bm.y + bm.height)]).toEqual([16, 12, 12, 12])
+    // From the edges of the alert to the icon, which is the first part, and to the message, which is the last part.
+    const paddings = async (alert: string) => {
+      const [c, icon, m] = [await box(page, part(alert, 'container')), await box(page, part(alert, 'icon')), await box(page, part(alert, 'message'))]
+      return [icon.x - c.x, c.x + c.width - (m.x + m.width), m.y - c.y, c.y + c.height - (m.y + m.height)]
+    }
+    expect(await paddings('#sizes-pointer .inline')).toEqual([16, 16, 12, 12])
+    expect(await paddings('#sizes-pointer .banner')).toEqual([16, 12, 12, 12])
   })
 
   it('alert/gaps: 12 px from the icon to the text, 2 px from the title to the text, 4 px from the action to the close button', async () => {
@@ -426,6 +436,25 @@ describe('Alert in Chrome', () => {
     }
   })
 
+  it('alert/action-space: in a narrow alert, the action goes below the text, and the alert does not cut its buttons', async () => {
+    const look = async (alert = '#narrow .long') => {
+      const container = await box(page, part(alert, 'container'))
+      const [text, action, close] = [await box(page, part(alert, 'body')), await box(page, `${alert} [data-part="action"] button`), await box(page, `${alert} [data-part="close"] button`)]
+      expect([action.x, action.y]).toEqual([text.x, text.y + text.height + 12])
+      expect(text.x + text.width).toBeLessThanOrEqual(close.x)
+      for (const button of [action, close]) expect(button.x + button.width).toBeLessThanOrEqual(container.x + container.width - 12)
+      expect(action.x + action.width).toBeLessThanOrEqual(close.x)
+      return { text, action }
+    }
+    // Next to a short action, the text would have less than 7 times its size.
+    for (const alert of ['#narrow .long', '#narrow .short']) expect((await look(alert)).text.width).toBeGreaterThanOrEqual(112)
+    // The user makes the text of the browser two times larger. The label of the action has two lines or more.
+    await page.evaluate(() => (document.documentElement.style.fontSize = '32px'))
+    const { action } = await look()
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+    expect(action.height).toBeGreaterThan((await look()).action.height)
+  })
+
   it('alert/align: the action and the close button are at the top, on the line of the title', async () => {
     for (const d of ['pointer', 'touch']) {
       for (const name of ['action', 'inline']) {
@@ -468,6 +497,20 @@ describe('Alert in Chrome', () => {
     expect(h1).toBeLessThan(h2 as number)
     expect((y1 as number) - (y0 as number)).toBeCloseTo(h1 as number, 3)
     expect((y2 as number) - (y0 as number)).toBeCloseTo(h2 as number, 3)
+  })
+
+  it('alert/motion: a banner that entered does not enter again when a stack puts it at a different place', async () => {
+    await enter('motion', html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" />))
+    const move = (entered: boolean) =>
+      page.evaluate(async (after) => {
+        const slot = document.querySelector('#motion .slot') as HTMLElement
+        const alert = slot.querySelector('[data-mono="alert"]') as HTMLElement
+        alert.toggleAttribute('data-entered', after)
+        await Promise.allSettled(alert.getAnimations().map((animation) => animation.finished))
+        slot.append(alert)
+        return alert.getAnimations().length
+      }, entered)
+    expect([await move(false), await move(true)]).toEqual([1, 0])
   })
 
   it('alert/motion: a banner that closes goes back in the same time', async () => {

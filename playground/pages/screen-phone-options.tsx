@@ -1,8 +1,8 @@
 // The options of a product in a bottom sheet, on top of the page of the product: the size, the quantity, and the
-// delivery. The prices are samples in euros. The screen has layout classes only: each look comes from a component of the
-// package.
+// delivery. From 768 px, the sheet is next to the page, and the page continues to operate. The prices are samples in
+// euros. The screen has layout classes only: each look comes from a component of the package.
 import { useState } from 'react'
-import { BottomSheet, type BottomSheetSnap } from '@monorithm/react/components/bottom-sheet'
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
 import { Button } from '@monorithm/react/components/button'
 import { IconButton } from '@monorithm/react/components/icon-button'
 import { IdentityLine } from '@monorithm/react/components/identity-line'
@@ -15,6 +15,7 @@ import { Stepper } from '@monorithm/react/components/stepper'
 import { Heading, Text } from '@monorithm/react/components/text'
 import { ToastProvider, useToast } from '@monorithm/react/components/toast'
 import { IconBack, IconMore, IconShare, IconTruck } from '@monorithm/react/icons'
+import { copyLink } from '../copy-link'
 import { samplePhoto } from '../section'
 
 export const title = 'Phone: options of a product'
@@ -48,43 +49,82 @@ export default function PhoneOptionsScreen() {
 
 function Product() {
   const toast = useToast()
+  const [open, setOpen] = useState(true)
+  const [choosing, setChoosing] = useState(false)
+  const [follows, setFollows] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const goBack = () => {
+    // Each open sheet has its own entry in the history.
+    const steps = 1 + Number(open) + Number(choosing)
+    // In a new tab, there is no page before the product. Then the videos of the shop open.
+    if ((window.navigation?.currentEntry?.index ?? steps) < steps) window.location.hash = 'screen-phone-comments'
+    else window.history.go(-steps)
+  }
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-(--mono-size-form-max-width) flex-col pt-[env(safe-area-inset-top)]">
-      <header className="flex h-13 items-center px-1.5">
-        <IconButton label="Back to the shop" icon={<IconBack />} onClick={() => window.history.back()} />
-        <span className="flex-1" />
-        <IconButton label="Share" icon={<IconShare />} onClick={() => toast.add({ tone: 'success', title: 'Link copied', text: 'Cotton bag' })} />
-        <Menu
-          label="More actions"
-          icon={<IconMore />}
-          items={[
-            { label: 'Follow the shop', onSelect: () => toast.add({ tone: 'success', title: 'You follow Sample shop' }) },
-            { label: 'Hide this product', onSelect: () => toast.add({ tone: 'success', title: 'Product hidden', text: 'Cotton bag' }) },
-          ]}
-        />
-      </header>
-      <main className="flex flex-1 flex-col gap-4 px-4 pb-[max(16px,env(safe-area-inset-bottom))]">
-        <ImageFrame alt="A cotton bag" ratio="square" src={photo} first />
-        <div className="flex flex-col gap-1">
-          <IdentityLine name="Sample shop" kind="organization" />
-          <Heading level={1} variant="title-2">
-            Cotton bag
-          </Heading>
-          <Text variant="title-2" numeric>
-            {money.format(PRICE)}
-          </Text>
-        </div>
-        <Options />
-      </main>
+    // From 768 px, the sheet is at the side, and the page is next to it.
+    <div className="pe-[var(--bottom-sheet-side,0px)]">
+      <div className="mx-auto flex min-h-dvh w-full max-w-(--mono-size-form-max-width) flex-col pt-[env(safe-area-inset-top)]">
+        <header className="flex h-13 items-center px-1.5">
+          <IconButton label="Back to the shop" icon={<IconBack />} onClick={goBack} />
+          <span className="flex-1" />
+          <IconButton label="Share" icon={<IconShare />} onClick={async () => toast.add(await copyLink())} />
+          <Menu
+            label="More actions"
+            icon={<IconMore />}
+            items={[
+              {
+                label: follows ? 'Stop following the shop' : 'Follow the shop',
+                onSelect: () => {
+                  setFollows(!follows)
+                  toast.add({ tone: 'success', title: follows ? 'You do not follow Sample shop now' : 'You follow Sample shop' })
+                },
+              },
+              {
+                label: saved ? 'Remove from your list' : 'Add to your list',
+                onSelect: () => {
+                  setSaved(!saved)
+                  toast.add({ tone: 'success', title: saved ? 'Removed from your list' : 'Added to your list', text: 'Cotton bag' })
+                },
+              },
+            ]}
+          />
+        </header>
+        <main className="flex flex-1 flex-col gap-4 px-4 pb-[max(16px,env(safe-area-inset-bottom))]">
+          <ImageFrame alt="A cotton bag" ratio="square" src={photo} first />
+          <div className="flex flex-col gap-1">
+            <IdentityLine name="Sample shop" kind="organization" />
+            <Heading level={1} variant="title-2">
+              Cotton bag
+            </Heading>
+            <Text variant="title-2" numeric>
+              {money.format(PRICE)}
+            </Text>
+          </div>
+          <Options
+            open={open}
+            onOpenChange={(next) => {
+              setOpen(next)
+              setChoosing(false)
+            }}
+            choosing={choosing}
+            onChoosingChange={setChoosing}
+          />
+        </main>
+      </div>
     </div>
   )
 }
 
-function Options() {
+interface OptionsProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** true while the user selects a delivery method, in a second sheet. */
+  choosing: boolean
+  onChoosingChange: (choosing: boolean) => void
+}
+
+function Options({ open, onOpenChange, choosing, onChoosingChange }: OptionsProps) {
   const toast = useToast()
-  const [open, setOpen] = useState(true)
-  // The content is higher than Half. At Full, the user sees all the options.
-  const [snap, setSnap] = useState<BottomSheetSnap>('full')
   const [size, setSize] = useState('m')
   const [quantity, setQuantity] = useState(1)
   const [delivery, setDelivery] = useState('home')
@@ -93,19 +133,16 @@ function Options() {
   const { label: deliveryLabel, price, time } = deliveries.find((d) => d.value === delivery) ?? deliveries[0]
   const order = `${quantity} \u00d7 Cotton bag, ${label}`
   const finish = (result: string) => {
-    setOpen(false)
+    onOpenChange(false)
     toast.add({ tone: 'success', title: result, text: order })
   }
   return (
     <BottomSheet
       title="Cotton bag"
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (next) setSnap('full')
-      }}
-      snap={snap}
-      onSnapChange={setSnap}
+      onOpenChange={onOpenChange}
+      // The user must see all the options at the open. The sheet is as high as its content.
+      defaultSnap="full"
       trigger={
         <Button variant="primary" size="lg" block>
           Select the options
@@ -150,11 +187,14 @@ function Options() {
         <Stepper label="Quantity" min={1} max={Math.min(MOST, stock)} value={quantity} onValueChange={setQuantity} />
         <BottomSheet
           title="Delivery"
+          open={choosing}
+          onOpenChange={onChoosingChange}
           trigger={<ListRow variant="outline" start={<IconTruck />} title={deliveryLabel} text={`${cost(price)} \u00b7 ${time}`} />}
         >
           <RadioGroup label="Select a delivery method" variant="cards" value={delivery} onValueChange={(next) => next && setDelivery(next)} className="pb-4.5">
             {deliveries.map((d) => (
-              <Radio key={d.value} value={d.value} label={d.label} description={d.time} detail={cost(d.price)} />
+              // The sample text is English in each direction of the page.
+              <Radio key={d.value} value={d.value} label={d.label} description={<bdi>{d.time}</bdi>} detail={cost(d.price)} />
             ))}
           </RadioGroup>
         </BottomSheet>
