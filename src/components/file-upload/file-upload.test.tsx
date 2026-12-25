@@ -118,7 +118,7 @@ describe('FileUpload', () => {
     const tested = new Set(
       [
         'role', 'add', 'refuse', 'progress', 'failed', 'remove', 'cover', 'drag', 'tap', 'form', 'announce', 'target',
-        'direction', 'motion', 'moment', 'no-direct-feedback',
+        'direction', 'motion', 'moment', 'no-direct-feedback', 'forced-colors',
       ].map((c) => `file-upload/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -130,6 +130,11 @@ describe('FileUpload', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(4)
     expect(screen.getByRole('button', { name: 'front.jpg, 1 of 3' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'label.jpg, 3 of 3' }).getAttribute('aria-describedby')).toBeTruthy()
+  })
+
+  it('file-upload/role: a translation that is missing keeps the English text', () => {
+    setup({ defaultValue: [ready('front')], messages: { removeName: undefined, item: undefined, addMore: 'Ajouter' } })
+    expect([screen.getByRole('button', { name: 'Remove front.jpg' }) !== null, screen.getByText('front.jpg, 1 of 1') !== null, screen.getByRole('button', { name: /Ajouter/ }) !== null]).toEqual([true, true, true])
   })
 
   it('file-upload/role: axe finds no violation with no file and in each state', async () => {
@@ -379,6 +384,8 @@ describe('FileUpload', () => {
 
   it('file-upload/tap: the user selects a file, then its position', async () => {
     const { names, changes } = setup({ defaultValue: three })
+    // Safari goes past a native control that does not have this value.
+    expect(parts('handle').map((h) => h.getAttribute('tabindex'))).toEqual(['0', '0', '0'])
     await userEvent.click(screen.getByRole('button', { name: 'front.jpg, 1 of 3' }))
     expect(screen.getByRole('button', { name: 'front.jpg, 1 of 3' }).getAttribute('aria-pressed')).toBe('true')
     await userEvent.click(screen.getByRole('button', { name: 'label.jpg, 3 of 3' }))
@@ -627,12 +634,20 @@ describe('FileUpload', () => {
     expect(document.activeElement?.closest('[data-tile]')).toBe(parts('tile').at(-1))
   })
 
+  it('the label and the messages start at the start side, also in a parent that centers its text', () => {
+    const { container } = setup()
+    expect(container.querySelector('[data-mono="file-upload"]')?.className).toContain('text-start')
+  })
+
   it('file-upload/add: a disabled field stops a drop, thus the browser does not open the file', () => {
     const { group } = setup({ disabled: true })
     const dataTransfer = { types: ['Files'], files: [file('a.jpg')], dropEffect: 'copy' }
     // fireEvent gives false when the default action is stopped.
     expect(['dragEnter', 'dragOver', 'drop'].map((type) => fireEvent[type as 'drop'](group(), { dataTransfer }))).toEqual([false, false, false])
     expect([dataTransfer.dropEffect, group().hasAttribute('data-over')]).toEqual(['none', false])
+    // The label is a part of the component too.
+    const label = document.querySelector('[data-part="label"]') as HTMLElement
+    expect(['dragEnter', 'dragOver', 'drop'].map((type) => fireEvent[type as 'drop'](label, { dataTransfer }))).toEqual([false, false, false])
     expect(fireEvent.dragOver(group(), { dataTransfer: { types: ['text/plain'], files: [] } })).toBe(true)
   })
 })

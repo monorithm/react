@@ -3,12 +3,13 @@
 // test name starts with the id of a clause of ir/contracts/file-upload.json.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { axeFindings, giveImage, type Live, live, type LiveOptions, ROOT } from './media.live'
+import { misfits } from './fits'
+import { axeFindings, giveImage, live, type Live, type LiveOptions, ROOT, SHOW, textSize } from './media.live'
 
 const ENTRY = `import { createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
 import { MomentProvider } from '${ROOT}/src/contexts/moment-context'
 import { FileUpload } from '${ROOT}/src/components/file-upload'
+${SHOW}
 const items = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id + '.jpg', kind: 'image', state: 'ready', preview: '/' + id + '.svg' }))
 // A failed file with long texts, as in some languages, and names with no space.
 const long = {
@@ -19,7 +20,7 @@ const long = {
 window.moments = []
 window.sequence = 'abcde'
 window.runs = []
-window.mount = (props = {}, count = 5) => createRoot(document.getElementById('app')).render(
+window.mount = (props = {}, count = 5) => show(
   h(MomentProvider, { onMoment: (m) => window.moments.push(m.moment) },
     h(FileUpload, {
       label: 'Photos', defaultValue: items.slice(0, count), locale: 'en',
@@ -52,11 +53,13 @@ const open = async (options: LiveOptions = {}, attrs: Record<string, string> = {
   })
 }
 const tile = (id: string) => page.locator(`[data-tile="${id}"]`)
-const at = async (id: string) => {
-  const box = await tile(id).boundingBox()
-  if (!box) throw new Error(`No tile ${id}`)
-  return { x: Math.round(box.x), y: Math.round(box.y) }
-}
+/** The place of a tile with no scale: a drag lifts the tile from its center. The scale can change at the same time. */
+const at = (id: string) =>
+  tile(id).evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const { offsetWidth, offsetHeight } = el as HTMLElement
+    return { x: Math.round(box.x + (box.width - offsetWidth) / 2), y: Math.round(box.y + (box.height - offsetHeight) / 2) }
+  })
 const order = () => page.locator('[data-tile]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tile')).join(''))
 const read = <T,>(name: string) => page.evaluate((n) => (window as unknown as Record<string, unknown>)[n], name) as Promise<T>
 const settle = () => page.waitForFunction(() => !document.querySelector('[data-release], [data-held]') && document.getAnimations().length === 0)
@@ -156,14 +159,20 @@ describe('FileUpload in Chrome', () => {
   it('file-upload/motion: spring-quick for the other files, spring-sheet at the release', async () => {
     await open()
     const time = (id: string) => tile(id).evaluate((el) => getComputedStyle(el).transitionDuration)
-    expect([await time('b'), await tile('b').evaluate((el) => getComputedStyle(el).transitionProperty)]).toEqual(['0.186s', 'translate'])
+    const lift = (id: string) => tile(id).evaluate((el) => [getComputedStyle(el).scale, getComputedStyle(el).boxShadow === 'none'])
+    expect([await time('b'), await tile('b').evaluate((el) => getComputedStyle(el).transitionProperty)]).toEqual(['0.186s, 0.15s, 0.15s', 'translate, scale, box-shadow'])
     await page.mouse.move(60, 80)
     await page.mouse.down()
     await page.mouse.move(70, 80)
+    // The drag lifts the file in 150 ms. The scale moves, and the position follows the pointer with no motion.
+    expect(await tile('a').evaluate((el) => el.getAnimations().map((a) => [(a as CSSTransition).transitionProperty, a.effect?.getTiming().duration]))).toEqual([['box-shadow', 150], ['scale', 150]])
     await page.mouse.move(202, 80)
+    await expect.poll(() => lift('a')).toEqual(['1.03', false])
+    expect(await lift('b')).toEqual(['none', true])
     await page.mouse.up()
-    expect([await time('a'), await tile('a').getAttribute('data-release')]).toEqual(['0.372s', ''])
+    expect([await time('a'), await tile('a').getAttribute('data-release')]).toEqual(['0.372s, 0.15s, 0.15s', ''])
     await settle()
+    expect(await lift('a')).toEqual(['none', true])
   })
 
   it('file-upload/motion: with reduced motion, the file follows the pointer, and each file goes to its position immediately', async () => {
@@ -173,6 +182,7 @@ describe('FileUpload in Chrome', () => {
     await page.mouse.move(70, 80)
     await page.mouse.move(202, 100)
     expect([await at('a'), await at('b')]).toEqual([{ x: 152, y: 40 }, { x: 20, y: 20 }])
+    expect(await tile('a').evaluate((el) => getComputedStyle(el).scale)).toBe('1')
     await page.mouse.up()
     await expect.poll(order).toBe('bacde')
     expect([await at('a'), await page.evaluate(() => document.getAnimations().length)]).toEqual([{ x: 152, y: 20 }, 0])
@@ -255,8 +265,12 @@ describe('FileUpload in Chrome', () => {
           message: message.height,
         }
       })
-      expect(failed).toEqual({ lines: true, name: true, retry: true, message: 120 })
+      // The touch density has a larger action, and the tile is higher for the text of three lines.
+      expect(failed).toEqual({ lines: true, name: true, retry: true, message: density === 'touch' ? 128 : 120 })
       expect(await page.locator('[data-mono="file-upload"]').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      // With a text size of 200 %, the tile is larger, and no text is cut.
+      await textSize(page, 200)
+      expect([(await tile('f').boundingBox())?.width, await misfits(page, '[data-mono="file-upload"]')]).toEqual([134, []])
     }
   })
 

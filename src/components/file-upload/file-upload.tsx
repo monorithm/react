@@ -10,6 +10,7 @@ import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { IconError, IconPlus, IconUpload } from '@monorithm/react/icons'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Button } from '../button/button'
 import { Spinner } from '../progress/progress.spinner'
 import { fieldError, fieldHelp, fieldLabel, fieldLabelText, fieldMessageIcon, fieldOptional } from '../text-field/text-field.variants'
@@ -115,7 +116,7 @@ export function FileUpload({
   const labelId = useId()
   const messageId = useId()
   const limits = { ...DEFAULT_LIMITS, ...given }
-  const messages = { ...englishMessages(accept, limits, locale), ...own }
+  const messages = withMessages(englishMessages(accept, limits, locale), own)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const groupRef = useRef<HTMLDivElement>(null)
@@ -200,7 +201,7 @@ export function FileUpload({
   // The pointer goes from one element of the component to the next one, thus the component counts them.
   const depth = useRef(0)
   const drop = {
-    // A disabled field also stops the event. If not, the browser opens the file in the place of the page.
+    // A disabled field also stops the event.
     onDragEnter: (event: DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()
@@ -278,7 +279,6 @@ export function FileUpload({
         if (crosses(event)) onBlur?.(event)
       }}
       className={look.upload}
-      {...drop}
     >
       <input
         ref={inputRef}
@@ -326,7 +326,7 @@ export function FileUpload({
             <RefusedTile key={item.id} item={item} messages={messages} onRemove={remove} />
           ))}
           {full ? null : (
-            <li className="flex">
+            <li className={look.addPlace}>
               <Base
                 type="button"
                 data-part="add"
@@ -379,7 +379,8 @@ export function FileUpload({
   )
 
   return (
-    <div data-mono="file-upload" className={cx(look.field, className)}>
+    // file-upload/add: the label and the help text take a drop too. If not, the browser opens the file in the place of the page.
+    <div data-mono="file-upload" className={cx(look.field, className)} {...drop}>
       <div id={labelId} data-part="label" className={fieldLabel}>
         <span className={fieldLabelText}>{label}</span>
         {optional ? (
