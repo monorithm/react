@@ -483,6 +483,22 @@ describe('Alert', () => {
     expect([screen.queryByRole('status'), screen.queryByRole('alert')]).toEqual([null, null])
   })
 
+  it('alert/time: a message that comes during the exit of the closed message shows, and onDismiss is for the closed message', async () => {
+    let finish = () => {}
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', { value: () => [{ finished }], configurable: true })
+    onTestFinished(() => void Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations'))
+    const told: string[] = []
+    const message = (title: string) => <Alert variant="banner" title={title} text="Text" onDismiss={() => told.push(title)} dismissLabel="Close" />
+    const { rerender } = render(message('First'))
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    rerender(message('Second'))
+    await act(async () => finish())
+    expect([screen.getByRole('status').textContent, told]).toEqual(['SecondText', ['First']])
+  })
+
   it('alert/close-name: the close button has the dismiss label as its name; the icon adds nothing to it', () => {
     render(<Alert variant="banner" title="Offline" text="Text" onDismiss={() => {}} dismissLabel="Close" />)
     const close = screen.getByRole('button', { name: 'Close' })
@@ -804,7 +820,8 @@ describe('Alert', () => {
         </>
       )
       const { rerender } = render(page([info]))
-      await userEvent.click(close())
+      close().focus()
+      await userEvent.keyboard('{Enter}')
       expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Messages' }))
       await act(async () => rerender(page([])))
       expect([screen.queryByRole('region'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'After' })])

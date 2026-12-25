@@ -1,7 +1,7 @@
 // The Alert and the banner of the language (contract: ir/contracts/alert.json). The Button gives the action and the Icon
 // button gives the close button: they bring their behavior, their accessibility, and their moment press. The tokens and
 // the geometry of the contract give the look (alert.variants.ts, components.css).
-import { type HTMLAttributes, type MouseEvent, type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { type HTMLAttributes, type MouseEvent, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
 import { IconClose } from '@monorithm/react/icons'
@@ -16,7 +16,7 @@ import {
   alertBody,
   alertClip,
   alertClose,
-  alertCloseGaps,
+  alertEnd,
   alertContainer,
   alertContents,
   alertFills,
@@ -159,7 +159,7 @@ function AlertBox({
     return null
   })
   const entered = useRef(false)
-  const [ending, setEnding] = useState(false)
+  const [close, setClose] = useState<(() => void) | null>(null)
 
   // alert/moment: the moment of the tone at the first frame of the entrance. A layout effect runs before the browser
   // paints that frame. The ref stops a second moment: a new render, or a new tone, is not a new entrance.
@@ -179,13 +179,14 @@ function AlertBox({
   }, [])
 
   // alert/close and alert/motion: the banner goes back, then it closes. The exit motion is a transition of the root
-  // (data-ending-style). With no running transition (for example in jsdom), the banner closes immediately.
-  const close = useEffectEvent(() => {
+  // (data-ending-style). With no running transition (for example in jsdom), the banner closes immediately. The functions are
+  // those of the press: a new message that comes during the exit is not the message that the user closed.
+  const dismiss = () => {
     onClosed()
     onDismiss?.()
-  })
+  }
   useEffect(() => {
-    if (!ending) return
+    if (!close) return
     let active = true
     const end = () => {
       if (active) close()
@@ -196,7 +197,7 @@ function AlertBox({
     return () => {
       active = false
     }
-  }, [ending])
+  }, [close])
 
   const Icon = tone === 'neutral' ? null : toneIcons[tone]
   const layout: AlertLayout = actionBelow ? 'below' : 'beside'
@@ -208,11 +209,11 @@ function AlertBox({
       data-mono="alert"
       data-variant={variant}
       data-tone={tone}
-      data-ending-style={ending ? '' : undefined}
+      data-ending-style={close ? '' : undefined}
       className={cx(alertRoot, alertMotions[motionOf(variant, tone)], className)}
     >
       <div className={alertClip}>
-        <div data-part="container" className={cx(alertContainer, alertShapes[variant], alertFills[tone])}>
+        <div data-part="container" className={cx(alertContainer, alertShapes[variant], alertFills[tone], dismissible && alertEnd)}>
           <span aria-hidden="true" data-part="icon" className={cx(alertIconLine, alertIconColors[tone])}>
             <span className={alertIconBox}>{Icon ? <Icon /> : icon}</span>
           </span>
@@ -247,8 +248,8 @@ function AlertBox({
           </div>
           {/* alert/close: a small ghost icon button at the end side. alert/press: it scales to 0.96 at pointer down. */}
           {dismissible ? (
-            <div data-part="close" className={cx(alertClose, alertCloseGaps[action && !actionBelow ? 'action' : 'text'])}>
-              <IconButton size="sm" variant="ghost" label={dismissLabel ?? ''} icon={<IconClose />} onClick={() => setEnding(true)} />
+            <div data-part="close" className={alertClose}>
+              <IconButton size="sm" variant="ghost" label={dismissLabel ?? ''} icon={<IconClose />} onClick={() => setClose(() => dismiss)} />
             </div>
           ) : null}
         </div>

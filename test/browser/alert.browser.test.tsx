@@ -441,7 +441,8 @@ describe('Alert in Chrome', () => {
       const container = await box(page, part(alert, 'container'))
       const [text, action, close] = [await box(page, part(alert, 'body')), await box(page, `${alert} [data-part="action"] button`), await box(page, `${alert} [data-part="close"] button`)]
       expect([action.x, action.y]).toEqual([text.x, text.y + text.height + 12])
-      expect(text.x + text.width).toBeLessThanOrEqual(close.x)
+      // alert/gaps: 12 px between the text and the close button, also when the action is not between them.
+      expect(close.x - (text.x + text.width)).toBe(12)
       for (const button of [action, close]) expect(button.x + button.width).toBeLessThanOrEqual(container.x + container.width - 12)
       expect(action.x + action.width).toBeLessThanOrEqual(close.x)
       return { text, action }
