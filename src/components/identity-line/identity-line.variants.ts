@@ -25,3 +25,16 @@ export const nameShrink: Record<IdentityLineVariant, string> = { inline: 'min-w-
 export const nameLink = 'underline-offset-3 group-hover/identity:underline'
 export const handle = 'max-w-full truncate text-mono-caption text-mono-fg-muted'
 export const handleShrink: Record<IdentityLineVariant, string> = { inline: 'min-w-0 shrink-[9999]', stacked: '' }
+
+/**
+ * identity-line/verified: the end of the name. The space before the sign separates the two for assistive technology, and it has
+ * no width. With no line break in this part, the sign stays on the line of the last word.
+ */
+export const verifiedEnd = 'whitespace-nowrap text-[0px] leading-none'
+/** The sign has the size of the text of the name. Its mark has the color of a text on the accent color, on each surface. */
+export const verifiedSign = [
+  'inline text-mono-small align-[-0.125em] ms-(--mono-identity-line-verified-gap)',
+  'text-mono-accent [--mono-icon-cut:var(--mono-color-role-accent-fg)]',
+  // The forced colors do not change an icon that has its own color. The system colors then show the sign on each theme.
+  'forced-colors:text-[CanvasText] forced-colors:[--mono-icon-cut:Canvas]',
+].join(' ')
