@@ -322,7 +322,8 @@ describe('Pagination', () => {
       </main>
     )
     const { rerender } = render(list(true))
-    button('Load more').focus()
+    // The user comes later than the first moment of the component.
+    await act(async () => button('Load more').focus())
     rerender(list(false))
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Help' })))
   })
