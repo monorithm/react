@@ -1,6 +1,6 @@
 // The track of the photos (contract: ir/contracts/gallery.json, gallery/swipe): one row that the browser scrolls, with one
 // stop for each photo. A swipe is a native scroll, thus it follows the finger. An arrow scrolls the same row.
-import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
+import { type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, type WheelEvent } from 'react'
 import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
 
 /** The time with no scroll after which the scroll is at its end, in ms. Not each browser has an event for the end. */
@@ -11,8 +11,8 @@ const place = (track: HTMLElement, index: number): number => (getComputedStyle(t
 
 export interface Track {
   onScroll: () => void
-  /** The user takes the row: a scroll of the script is not in progress. */
-  onTake: () => void
+  /** The user takes the row with a finger or with a horizontal wheel: a scroll of the script is not in progress. */
+  onTake: (event: PointerEvent | WheelEvent) => void
 }
 
 /** Keeps the row and the index together. swiped: the user scrolled to a different photo. */
@@ -23,6 +23,8 @@ export function useTrack(ref: RefObject<HTMLElement | null>, index: number, swip
   /** The photo of the app. */
   const wanted = useRef(index)
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined)
+  /** The width of the row at its last stop. */
+  const width = useRef(0)
 
   /** Moves the row to the photo of the app. */
   const follow = () => {
@@ -50,10 +52,10 @@ export function useTrack(ref: RefObject<HTMLElement | null>, index: number, swip
   useEffect(() => {
     const track = ref.current
     if (!track || typeof ResizeObserver === 'undefined') return
-    let width = track.clientWidth
+    width.current = track.clientWidth
     const observer = new ResizeObserver(() => {
-      if (track.clientWidth === width) return
-      width = track.clientWidth
+      if (track.clientWidth === width.current) return
+      width.current = track.clientWidth
       track.scrollTo({ left: place(track, shown.current ?? 0), behavior: 'instant' })
     })
     observer.observe(track)
@@ -64,6 +66,8 @@ export function useTrack(ref: RefObject<HTMLElement | null>, index: number, swip
     onScroll: () => {
       const track = ref.current
       if (!track?.clientWidth) return
+      // Safari moves the row when its width changes, and tells it before the observer above: this is not a swipe.
+      if (width.current && track.clientWidth !== width.current) return
       // The app can keep the old photo after a swipe. The row then goes back to it, at the end of the scroll.
       clearTimeout(quiet.current)
       quiet.current = setTimeout(follow, QUIET)
@@ -76,8 +80,10 @@ export function useTrack(ref: RefObject<HTMLElement | null>, index: number, swip
       shown.current = now
       swiped(now)
     },
-    onTake: () => {
-      going.current = false
+    onTake: (event) => {
+      // A vertical wheel scrolls the page, and a mouse does not move the row. The scroll of the script continues.
+      const takes = 'deltaX' in event ? Math.abs(event.deltaX) > Math.abs(event.deltaY) : event.pointerType !== 'mouse'
+      if (takes) going.current = false
     },
   }
 }

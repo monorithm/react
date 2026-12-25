@@ -2,6 +2,7 @@
 // and the layout are in the browser test, because this test document has no layout.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -10,6 +11,7 @@ import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { tokens } from '@monorithm/react/tokens/values'
 import { Gallery, type GalleryProps } from './gallery'
+import { ZoomEngine } from './gallery.gesture'
 import { band, fit, MAX_ZOOM, REST, settle, stepDown, stepUp, stretch, zoomAt } from './gallery.zoom'
 
 const contract = loadContract('gallery')
@@ -234,6 +236,55 @@ describe('Gallery', () => {
     rerender(gallery(1))
     expect([scales(), part('viewer-track', dialog)?.hasAttribute('data-zoomed')]).toEqual(['', false])
     expect(within(dialog).getByRole('button', { name: 'Zoom out' }).getAttribute('aria-disabled')).toBe('true')
+    // The app can also give a new address for the same photo.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    expect(scales()).toBe('1.5')
+    rerender(<Gallery title="Travel bag" photos={photos(6).map(({ src }) => ({ src: `${src}?new` }))} index={1} locale="en" />)
+    expect([scales(), part('viewer-track', dialog)?.hasAttribute('data-zoomed')]).toEqual(['', false])
+    // The app removes the photo before the one with the zoom.
+    rerender(gallery(1))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    expect(scales()).toBe('1.5')
+    rerender(<Gallery title="Travel bag" photos={photos(6).slice(1)} index={1} locale="en" />)
+    expect([scales(), part('viewer-track', dialog)?.hasAttribute('data-zoomed')]).toEqual(['', false])
+  })
+
+  it('gallery/zoom: a new size of the stage keeps the photo in view, and an earlier press does not hold it', () => {
+    const [stage, photo] = [document.createElement('div'), document.createElement('span')]
+    let size = { width: 400, height: 760 }
+    stage.getBoundingClientRect = () => new DOMRect(0, 0, size.width, size.height)
+    const capture = vi.fn()
+    stage.setPointerCapture = capture
+    const natural = { width: 800, height: 1000 }
+    const engine = new ZoomEngine({ stage: () => stage, photo: () => photo, natural: () => natural, slop: () => 8, change: () => {} })
+    const at = (clientX: number) => ({ pointerId: 1, isPrimary: true, button: 0, clientX, clientY: 400, currentTarget: stage }) as unknown as ReactPointerEvent<HTMLElement>
+    // A press with no zoom. The pointer moves, and the release goes to the bar.
+    engine.onPointerDown(at(200))
+    engine.onPointerMove(at(230))
+    for (let i = 0; i < 3; i++) engine.stepUp()
+    // The drag takes the pointer, thus each release comes to the row.
+    engine.onPointerDown(at(10))
+    for (const x of [30, 300, 390]) engine.onPointerMove(at(x))
+    engine.onPointerUp(at(390))
+    expect(capture).toHaveBeenCalledTimes(1)
+    const before = engine.zoom
+    size = { width: 760, height: 400 }
+    engine.resize()
+    expect(engine.zoom).toEqual(settle(before, fit(natural, size), size))
+    expect(engine.zoom).not.toEqual(before)
+    // With a finger on the photo, the photo stays below the finger.
+    const held = engine.zoom
+    engine.onPointerDown(at(200))
+    size = { width: 300, height: 300 }
+    engine.resize()
+    expect(engine.zoom).toBe(held)
+    engine.onPointerUp(at(200))
+    // The user releases the mouse on the bar, and then moves it above the photo with no button.
+    const mouse = (clientX: number, buttons: number) => Object.assign(at(clientX), { pointerType: 'mouse', buttons })
+    engine.onPointerDown(mouse(100, 1))
+    const zoom = engine.zoom
+    for (const x of [120, 160, 200]) engine.onPointerMove(mouse(x, 0))
+    expect(engine.zoom).toEqual(zoom)
   })
 
   it('gallery/zoom: the point below the finger does not move, and the photo stays in view', () => {
@@ -262,8 +313,15 @@ describe('Gallery', () => {
   })
 
   it('gallery/load: in the viewer, the photo of the gallery shows until the larger one is loaded', async () => {
-    setup({ photos: [{ src: 'https://media.test/a-480.jpg', srcSet: 'https://media.test/a-480.jpg 480w, https://media.test/a-1920.jpg 1920w' }] })
+    setup({ photos: [{ src: 'https://media.test/a-480.jpg', thumbnail: 'https://media.test/a-160.jpg', srcSet: 'https://media.test/a-480.jpg 480w, https://media.test/a-1920.jpg 1920w' }] })
+    const placeholder = (dialog: HTMLElement) => dialog.querySelector('img[aria-hidden]')?.getAttribute('src')
+    // The photo of the gallery did not load: the thumbnail is there.
+    expect(placeholder(await openViewer())).toBe('https://media.test/a-160.jpg')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(viewer()).toBeNull())
+    Object.defineProperties(part('image'), { complete: { value: true }, naturalWidth: { value: 960 }, currentSrc: { value: 'https://media.test/a-960.jpg' } })
     const dialog = await openViewer()
+    expect(placeholder(dialog)).toBe('https://media.test/a-960.jpg')
     const images = () => [...dialog.querySelectorAll('img')]
     expect(images().map((i) => [i.getAttribute('sizes'), i.getAttribute('aria-hidden')])).toEqual([[null, 'true'], ['100vw', null]])
     act(() => images()[1]?.dispatchEvent(new Event('load')))
@@ -277,6 +335,19 @@ describe('Gallery', () => {
     expect(spoken()).toBe('Side with the zipper. Photo 2 of 3')
     await userEvent.click(button('Next photo'))
     expect(spoken()).toBe('Travel bag, photo 3 of 3')
+  })
+
+  it('gallery/announce: assistive technology hears the same photo again after a photo with no announcement', async () => {
+    const gallery = (index: number) => <Gallery title="Travel bag" photos={photos(6)} index={index} locale="en" />
+    const { rerender } = render(gallery(0))
+    await userEvent.click(button('Next photo'))
+    rerender(gallery(1))
+    expect(spoken()).toBe('Travel bag, photo 2 of 6')
+    // The app goes back. A live region tells a text only when it changes.
+    rerender(gallery(0))
+    expect(spoken()).toBe('')
+    await userEvent.click(button('Next photo'))
+    expect(spoken()).toBe('Travel bag, photo 2 of 6')
   })
 
   it('gallery/swipe: when the app keeps the old photo, the row goes back to it at the end of the scroll', () => {
@@ -299,6 +370,51 @@ describe('Gallery', () => {
     expect(swipe({ index: 0 })).toEqual([[1], 0, [0]])
     // A gallery that keeps its index stays at the new photo.
     expect(swipe({})).toEqual([[1], 0, []])
+  })
+
+  it('gallery/swipe: a new width of the row is not a swipe: Safari moves the row and tells it before the gallery puts it back', () => {
+    const observers: (() => void)[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(run: () => void) {
+        observers.push(run)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(844)
+    onTestFinished(() => (vi.unstubAllGlobals(), width.mockRestore()))
+    const { changes } = setup({ defaultIndex: 3 })
+    const row = part('track') as HTMLElement
+    const scrollTo = vi.fn()
+    Object.defineProperty(row, 'scrollTo', { value: scrollTo })
+    // Six photos of 844 px, at the fourth one. The window gets 390 px: the browser cuts the position to the new end.
+    width.mockReturnValue(390)
+    row.scrollLeft = 5 * 390
+    fireEvent.scroll(row)
+    expect([changes, current()]).toEqual([[], 3])
+    act(() => observers.forEach((run) => run()))
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 3 * 390, behavior: 'instant' })
+    // After that, a scroll is a swipe again.
+    row.scrollLeft = 4 * 390
+    fireEvent.scroll(row)
+    expect(changes).toEqual([4])
+  })
+
+  it('gallery/swipe: a vertical wheel and a press of a mouse do not stop the scroll of an arrow', async () => {
+    const { changes } = setup()
+    const row = part('track') as HTMLElement
+    Object.defineProperties(row, { clientWidth: { value: 400 }, scrollTo: { value: () => {} } })
+    await userEvent.click(button('Next photo'))
+    fireEvent.wheel(row, { deltaY: 4 })
+    fireEvent.pointerDown(row, { pointerType: 'mouse' })
+    row.scrollLeft = 100
+    fireEvent.scroll(row)
+    expect(changes).toEqual([1])
+    // A horizontal wheel moves the row.
+    fireEvent.wheel(row, { deltaX: -40 })
+    fireEvent.scroll(row)
+    expect(changes).toEqual([1, 0])
   })
 
   it('gallery/swipe: the app can hold the photo that shows', async () => {

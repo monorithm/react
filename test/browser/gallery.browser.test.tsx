@@ -224,6 +224,17 @@ describe('Gallery in Chrome', () => {
     await swipe(300, 200, 400)
     expect(Number.parseFloat((await style())[1] ?? '') - before).toBeCloseTo(-87.5, 0)
     expect([await shown('viewer-track'), await part('viewer-counter').textContent()]).toEqual([0, '1 / 6'])
+    // The photo is at its edge. After a turn of the phone, it is at its edge again, and it fills the stage.
+    for (let i = 0; i < 6; i++) await swipe(350, 50, 400)
+    await page.setViewportSize({ width: 760, height: 400 })
+    const beyond = () =>
+      photo.evaluate((el) => {
+        const track = el.closest('[data-part="viewer-track"]') as HTMLElement
+        const { naturalWidth, naturalHeight } = el.querySelector('img:not([aria-hidden])') as HTMLImageElement
+        const width = (Number((el as HTMLElement).style.scale) * track.clientHeight * naturalWidth) / naturalHeight
+        return Math.round(Math.abs(Number.parseFloat((el as HTMLElement).style.translate)) - (width - track.clientWidth) / 2)
+      })
+    await expect.poll(beyond).toBe(0)
   })
 
   it('gallery/motion: spring-sheet for the zoom, and no motion with reduced motion', async () => {

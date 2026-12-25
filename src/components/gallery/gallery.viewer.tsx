@@ -5,6 +5,7 @@ import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEf
 import { IconClose, IconMinus, IconPlus } from '@monorithm/react/icons'
 import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
+import { edgeRing } from '../image-frame/image-frame.on-media'
 import { useImagePhase } from '../image-frame/image-frame.phase'
 import { type MenuAxes, NO_AXES } from '../menu/menu.axes'
 import { Spinner } from '../progress/progress.spinner'
@@ -22,6 +23,8 @@ export interface ViewerProps {
   title: string
   photos: readonly GalleryPhoto[]
   altOf: (index: number) => string
+  /** The address of the photo that the gallery shows. */
+  shownOf: (index: number) => string | undefined
   counter: string
   messages: GalleryMessages
   index: number
@@ -39,14 +42,18 @@ export interface ViewerProps {
 interface PhotoProps {
   photo: GalleryPhoto
   alt: string
+  /** The address of the photo that the gallery shows. */
+  shown: () => string | undefined
   near: boolean
   messages: GalleryMessages
   /** Called at Try again, before the action goes away: the focus must stay in the viewer. */
   onRetry: () => void
 }
 
-function Photo({ photo, alt, near, messages, onRetry }: PhotoProps) {
+function Photo({ photo, alt, shown, near, messages, onRetry }: PhotoProps) {
   const ref = useRef<HTMLImageElement>(null)
+  // The thumbnail is small, but the browser usually has it.
+  const [placeholder] = useState(() => shown() ?? photo.thumbnail ?? photo.src)
   const [attempt, setAttempt] = useState(0)
   const [phase, settle] = useImagePhase(ref, `${photo.src} ${photo.srcSet} ${attempt}`)
   const loading = near ? 'eager' : 'lazy'
@@ -69,7 +76,7 @@ function Photo({ photo, alt, near, messages, onRetry }: PhotoProps) {
     <>
       <span data-part="photo" className={look.viewerPhoto}>
         {/* gallery/load: the photo of the gallery shows until the larger one is loaded. */}
-        {photo.srcSet && phase === 'loading' ? <img src={photo.thumbnail ?? photo.src} alt="" aria-hidden="true" loading={loading} className={look.viewerImage} /> : null}
+        {photo.srcSet && phase === 'loading' ? <img src={placeholder} alt="" aria-hidden="true" loading={loading} className={look.viewerImage} /> : null}
         <img
           key={attempt}
           ref={ref}
@@ -97,7 +104,7 @@ function Photo({ photo, alt, near, messages, onRetry }: PhotoProps) {
 type ContentProps = Omit<ViewerProps, 'open' | 'title' | 'axes' | 'origin'> & { closeRef: RefObject<HTMLButtonElement | null> }
 
 /** The content of the open viewer. It comes with each open, thus the zoom and the row start again. */
-function ViewerContent({ onClose, photos, altOf, counter, messages, index, onSelect, onSwipe, tap, closeRef }: ContentProps) {
+function ViewerContent({ onClose, photos, altOf, shownOf, counter, messages, index, onSelect, onSwipe, tap, closeRef }: ContentProps) {
   const trackRef = useRef<HTMLUListElement>(null)
   const [scale, setScale] = useState(1)
   const current = useRef(index)
@@ -114,11 +121,14 @@ function ViewerContent({ onClose, photos, altOf, counter, messages, index, onSel
       change: setScale,
     })
   })
-  // gallery/zoom: a different photo starts with no zoom, also when the app changes the photo.
+  // gallery/zoom: a different photo starts with no zoom, also when the app changes the photo or gives it a new address.
+  const address = photos[index]?.src
+  const last = useRef(address)
   useLayoutEffect(() => {
-    if (current.current !== index) engine.reset()
+    if (current.current !== index || last.current !== address) engine.reset()
     current.current = index
-  }, [engine, index])
+    last.current = address
+  }, [engine, index, address])
   const track = useTrack(trackRef, index, onSwipe)
   const zoomed = scale > 1
 
@@ -140,7 +150,10 @@ function ViewerContent({ onClose, photos, altOf, counter, messages, index, onSel
     }
     el.addEventListener('wheel', engine.onWheel, { passive: false })
     el.addEventListener('touchmove', stay, { passive: false })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(engine.resize)
+    observer?.observe(el)
     return () => {
+      observer?.disconnect()
       el.removeEventListener('wheel', engine.onWheel)
       el.removeEventListener('touchmove', stay)
     }
@@ -178,7 +191,7 @@ function ViewerContent({ onClose, photos, altOf, counter, messages, index, onSel
           onScroll={track.onScroll}
           onWheel={track.onTake}
           onPointerDown={(event) => {
-            track.onTake()
+            track.onTake(event)
             engine.onPointerDown(event)
           }}
           onPointerMove={engine.onPointerMove}
@@ -188,11 +201,12 @@ function ViewerContent({ onClose, photos, altOf, counter, messages, index, onSel
         >
           {photos.map((photo, i) => (
             <li key={photo.src} className={look.viewerSlide}>
-              <Photo photo={photo} alt={altOf(i)} near={Math.abs(i - index) <= 1} messages={messages} onRetry={keepFocus} />
+              <Photo photo={photo} alt={altOf(i)} shown={() => shownOf(i)} near={Math.abs(i - index) <= 1} messages={messages} onRetry={keepFocus} />
             </li>
           ))}
         </ul>
         <Arrows index={index} count={photos.length} messages={messages} onGo={go} />
+        <span aria-hidden="true" data-part="ring" className={edgeRing} />
       </div>
     </div>
   )
