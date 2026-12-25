@@ -124,6 +124,8 @@ export function VideoPlayer({
 
   /** During a drag on the timeline, the player shows the time below the pointer. */
   const [scrub, setScrub] = useState<number | null>(null)
+  // The timeline goes away when the video fails, also during a drag.
+  if (failed && scrub !== null) setScrub(null)
   const shown = scrub ?? time
   /** The last pointer was a finger. A finger has the pause button at the center. */
   const [touch, setTouch] = useState(false)

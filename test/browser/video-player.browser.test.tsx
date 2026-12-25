@@ -200,6 +200,15 @@ describe('Video player in Chrome', () => {
     await expect.poll(opacity).toBe('0')
     const hidden = await box('captions')
     expect([hidden.y >= top, Math.round(top + 162 - hidden.y - hidden.height)]).toEqual([true, 8])
+    // With a text size of 200 %, the time is on its own line above the controls, and the panel is above the timeline.
+    await open(PHONE, { seconds: 8, lines: ['The first line'], defaultCaptions: true }, { 'data-density': 'touch' }, 368)
+    await textSize(page, 200)
+    await loaded()
+    const start = await box('play-large')
+    await page.touchscreen.tap(start.x + start.width / 2, start.y + start.height / 2)
+    await part('captions').waitFor()
+    const [large, timeline] = [await box('captions'), await box('timeline')]
+    expect(timeline.y - large.y - large.height).toBeCloseTo(8, 0)
   })
 
   it('video-player/full-screen: the complete player, with the captions, and the F key closes it', async () => {
@@ -251,6 +260,9 @@ describe('Video player in Chrome', () => {
       await page.waitForTimeout(200)
     }
     expect([(await video()).time, await part('replay').isVisible(), await state()]).toEqual([2, true, 'ended'])
+    // With a larger text, the button is higher than 28 px.
+    await textSize(page, 200)
+    expect((await box('replay')).height).toBeGreaterThan(28)
   })
 
   it('video-player/failed: Try again loads the file again and plays it', async () => {

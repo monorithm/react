@@ -43,6 +43,15 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'ended', 'get').mockImplementation(function (this: HTMLMediaElement) {
     return finished.has(this)
   })
+  // A move of the element away from its end also ends this state.
+  const position = new WeakMap<HTMLMediaElement, number>()
+  vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'get').mockImplementation(function (this: HTMLMediaElement) {
+    return position.get(this) ?? 0
+  })
+  vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'set').mockImplementation(function (this: HTMLMediaElement, time: number) {
+    if (time !== position.get(this)) finished.delete(this)
+    position.set(this, time)
+  })
   play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
     playing.add(this)
     finished.delete(this)
@@ -61,8 +70,9 @@ beforeEach(() => {
     if (name === 'src' && this.hasAttribute('src')) playing.delete(this)
     setAttribute.call(this, name, value)
   })
-  // A new load puts the element back to the start.
+  // A new load stops the element and puts it back to the start.
   load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function (this: HTMLMediaElement) {
+    playing.delete(this)
     this.currentTime = 0
   })
   Object.defineProperty(HTMLTrackElement.prototype, 'track', { configurable: true, get: () => track })
@@ -202,6 +212,18 @@ describe('VideoPlayer', () => {
     expect(shown()).toBe('shown')
     // The focus is in the look: the class reads the focus of a control in the player.
     expect(containerClass).toContain('data-[controls=hidden]:not-has-[:focus-visible]:[--player-opacity:0]')
+  })
+
+  it('video-player/controls: the icon of a control is the icon of its action', () => {
+    render(<Player />)
+    const icon = (name: string) => part(name)?.querySelector('[data-current] [data-icon]')?.getAttribute('data-icon')
+    const icons = () => [icon('play'), icon('sound')]
+    expect([...icons(), icon('play-large')]).toEqual(['play', 'volume', 'play-filled'])
+    fireEvent.click(part('play'))
+    fireEvent.click(part('sound'))
+    expect(icons()).toEqual(['pause', 'mute'])
+    act(() => end(videoOf()))
+    expect(icons()).toEqual(['replay', 'mute'])
   })
 
   it('video-player/hide: a press on the picture gives the focus to the player, not to the video', () => {
@@ -493,6 +515,9 @@ describe('VideoPlayer', () => {
     goToEnd()
     fireEvent.ended(video)
     expect([part('replay').textContent, ended.mock.calls.length]).toEqual(['Replay', 0])
+    // Safari sends no event for a move that does not change the time.
+    fireEvent.keyDown(slider(), { key: 'End' })
+    expect([part('replay').textContent, button('Replay') !== null]).toEqual(['Replay', true])
     fireEvent.click(button('Replay'))
     expect([video.paused, player().getAttribute('data-state')]).toEqual([false, 'playing'])
   })
@@ -512,6 +537,8 @@ describe('VideoPlayer', () => {
     button('Pause video').focus()
     fail(video)
     expect([part('failure').textContent, part('bar'), failed.mock.calls.length]).toEqual(['Cannot play this videoTry again', null, 1])
+    // video-player/forced-colors: Firefox keeps a text color that comes from the parent. Chrome does not, thus its test cannot see this.
+    expect(part('failure').className).toContain('forced-colors:text-[CanvasText]')
     expect(document.activeElement).toBe(button('Try again'))
     // Assistive technology hears the problem from the region of the player.
     expect([...player().children].filter((el) => el.getAttribute('role') === 'status').map((el) => el.textContent)).toEqual(['Cannot play this video'])
@@ -520,6 +547,43 @@ describe('VideoPlayer', () => {
     fireEvent.loadedMetadata(video)
     // The video played before the failure, thus it plays again from the last time.
     expect([video.currentTime, video.paused, document.activeElement]).toEqual([12, false, button('Pause video')])
+  })
+
+  it('video-player/failed: after a failure during a drag, the time and the controls operate again', () => {
+    vi.useFakeTimers()
+    render(<Player />)
+    const video = videoOf()
+    const line = part('timeline')
+    vi.spyOn(line, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 450 } as DOMRect)
+    fireEvent.click(button('Play video'))
+    point('pointerDown', line, { clientX: 100 })
+    point('pointerMove', line, { clientX: 200 })
+    expect(time()).toBe('0:20 / 0:45')
+    // The timeline goes away, thus the release does not come.
+    fail(video)
+    fireEvent.click(button('Try again'))
+    moveTo(video, 2)
+    expect([time(), slider().value]).toEqual(['0:02 / 0:45', '2'])
+    wait(HIDE)
+    expect(shown()).toBe('hidden')
+  })
+
+  it('video-player/failed: the app gets no onPause for a video that failed, and a new address needs a new press', () => {
+    const calls: string[] = []
+    const log = { onPlay: () => calls.push('play'), onPause: () => calls.push('pause'), onError: () => calls.push('error') }
+    const { rerender } = render(<Player {...log} />)
+    const video = videoOf()
+    fireEvent.click(button('Play video'))
+    moveTo(video, 12)
+    fail(video)
+    // Some browsers send this event after the event error, or when a different item starts.
+    fireEvent.pause(video)
+    expect(calls).toEqual(['play', 'error'])
+    rerender(<Player src="next.webm" {...log} />)
+    fail(video)
+    fireEvent.click(button('Try again'))
+    fireEvent.loadedMetadata(video)
+    expect([calls, video.paused, video.currentTime]).toEqual([['play', 'error', 'error'], true, 0])
   })
 
   it('video-player/failed: the focus of the page does not move to a player that fails', () => {
@@ -624,6 +688,90 @@ describe('VideoPlayer', () => {
     expect(state()).toBe('playing')
     fireEvent.click(button('Pause video'))
     expect([state(), onPause.mock.calls.length]).toEqual(['paused', 1])
+  })
+
+  it('video-player/press: a press is not lost when the address comes in the same task', () => {
+    const calls: string[] = []
+    const log = { onPlay: () => calls.push('play'), onPause: () => calls.push('pause') }
+    const { rerender } = render(<Player src={undefined} {...log} />)
+    // The browser stops the start, and no event comes.
+    play.mockImplementationOnce(() => Promise.reject(new DOMException('', 'AbortError')))
+    fireEvent.click(button('Play video'))
+    expect(calls).toEqual([])
+    rerender(<Player {...log} />)
+    expect([calls, videoOf().paused, button('Pause video') !== null]).toEqual([['play'], false, true])
+  })
+
+  it('video-player/failed: a new video starts at 0, also when Try again of the last video did not end', () => {
+    const { rerender } = render(<Player />)
+    moveTo(videoOf(), 12)
+    fireEvent.error(videoOf())
+    fireEvent.click(button('Try again'))
+    rerender(<Player src="next.webm" />)
+    fireEvent.loadedMetadata(videoOf())
+    expect(videoOf().currentTime).toBe(0)
+  })
+
+  it('video-player/press: a late address does not start a video that a different video stopped', () => {
+    const two = (address: object) => (
+      <>
+        <Player title="One" {...address} />
+        <Player title="Two" />
+      </>
+    )
+    const { rerender } = render(two({ src: undefined }))
+    const pressPlay = (name: string) => fireEvent.click(within(player(name)).getAllByRole('button', { name: 'Play video' })[0] as HTMLElement)
+    pressPlay('One')
+    pressPlay('Two')
+    rerender(two({}))
+    expect([videoOf('One').paused, videoOf('Two').paused]).toEqual([true, false])
+  })
+
+  it('video-player/waiting: the spinner stays when the address comes', () => {
+    vi.useFakeTimers()
+    const { rerender } = render(<Player src={undefined} />)
+    fireEvent.click(button('Play video'))
+    fireEvent.waiting(videoOf())
+    wait(tokens['duration.spinner-delay'].value.value)
+    const spinner = part('center').querySelector('[data-shown]')
+    expect(spinner).not.toBeNull()
+    rerender(<Player />)
+    // A new spinner starts its delay again, and assistive technology tells it a second time.
+    expect(part('center').querySelector('[data-shown]')).toBe(spinner)
+  })
+
+  it('video-player/press: when the address goes away, or a library gives a different video, the video stops and the app gets onPause one time', () => {
+    const onPause = vi.fn()
+    const { rerender } = render(<Player onPause={onPause} />)
+    const video = videoOf()
+    const state = () => [player().getAttribute('data-state'), video.paused, time(), onPause.mock.calls.length]
+    fireEvent.click(button('Play video'))
+    moveTo(video, 9)
+    rerender(<Player src={undefined} onPause={onPause} />)
+    expect(state()).toEqual(['paused', true, '0:00 / 0:45', 1])
+    fireEvent.click(button('Play video'))
+    moveTo(video, 9)
+    // The browser stops the video, and sends no event pause.
+    playing.delete(video)
+    fireEvent(video, new Event('emptied'))
+    expect(state()).toEqual(['paused', true, '0:00 / 0:45', 2])
+    // The load of Try again also sends this event.
+    fireEvent(video, new Event('emptied'))
+    expect(onPause).toHaveBeenCalledTimes(2)
+    // The new video waits for a press.
+    const starts = play.mock.calls.length
+    rerender(<Player src="next.webm" onPause={onPause} />)
+    fireEvent.canPlay(video)
+    expect([play.mock.calls.length, video.paused]).toEqual([starts, true])
+  })
+
+  it('video-player/timeline: a form around the player does not get the time', () => {
+    render(
+      <form aria-label="Post">
+        <Player />
+      </form>,
+    )
+    expect([...new FormData(screen.getByRole('form') as HTMLFormElement)]).toEqual([])
   })
 
   it('the server gives the player with its controls and with no error', () => {
