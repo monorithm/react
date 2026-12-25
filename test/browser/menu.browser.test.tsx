@@ -164,6 +164,8 @@ const shadow = async (selector: string) =>
 
 /** Presses the trigger of a cell, then waits for the open menu and the end of its entrance. */
 async function openMenu(id: string, popup = MENU) {
+  // The menu before this one can still be on its way out.
+  await page.locator(popup).first().waitFor({ state: 'detached' })
   await page.locator(trigger(id)).click()
   await page.locator(popup).waitFor()
   await page.waitForTimeout(400)
