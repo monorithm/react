@@ -47,9 +47,15 @@ export const comboboxButton = [
 export const comboboxChevron =
   'pointer-events-none flex min-w-(--mono-size-control-sm) shrink-0 items-center justify-center text-mono-fg-2 [&>svg]:size-(--mono-size-icon)'
 
-/** The positioner: above the page. Its padding is the gap of 4 px between the box and the list (combobox/list). */
+/** The area below a list that opens from a sheet or a dialog. While the list goes away, a press goes through it. */
+export const comboboxBackdrop = 'fixed inset-0 data-[closed]:pointer-events-none'
+
+/**
+ * The positioner. Its padding is the gap of 4 px between the box and the list (combobox/list). Its layer comes from the
+ * place of the field (overlayLayer).
+ */
 export const comboboxPositioner =
-  'z-(--mono-layer-popover) outline-none data-[side=bottom]:pt-(--mono-combobox-list-gap) data-[side=top]:pb-(--mono-combobox-list-gap)'
+  'outline-none data-[side=bottom]:pt-(--mono-combobox-list-gap) data-[side=top]:pb-(--mono-combobox-list-gap)'
 /** The positioner of the full-screen search: it fills the screen, also when the keyboard is open (combobox/screen). */
 export const comboboxScreenPositioner = 'z-(--mono-layer-dialog) outline-none'
 
@@ -63,7 +69,7 @@ const popupMotion = [
 
 /** The list: the raised surface, with the width of the box in each state (combobox/list). */
 export const comboboxPopup = [
-  'flex max-h-[min(var(--mono-combobox-list-max-height),var(--available-height,var(--mono-combobox-list-max-height)))] flex-col overflow-hidden',
+  'relative flex max-h-[min(var(--mono-combobox-list-max-height),var(--available-height,var(--mono-combobox-list-max-height)))] flex-col overflow-hidden',
   'rounded-mono-lg bg-mono-raised text-mono-body text-mono-fg shadow-mono-overlay outline-none origin-(--transform-origin)',
   popupMotion,
   // combobox/motion: it starts 4 px nearer to the box, at scale 0.98.
@@ -76,10 +82,19 @@ export const comboboxPopup = [
 /** The width of the list: the width of the box, or the width that the owner gives (the country list of a phone field). */
 export const comboboxPopupWidth = 'w-(--anchor-width)'
 
-/** The full-screen search: the input at the top, then the options (combobox/screen). */
-export const comboboxScreen = `flex size-full flex-col bg-mono-bg text-mono-body text-mono-fg outline-none ${popupMotion}`
-export const comboboxScreenHeader =
-  'flex shrink-0 items-center gap-(--mono-combobox-screen-padding) border-b-(length:--mono-combobox-field-border) border-mono-line-subtle p-(--mono-combobox-screen-padding)'
+/**
+ * The full-screen search: the input at the top, then the options (combobox/screen). The input is below the top safe area of
+ * the phone, and the last option can scroll out of the bottom safe area.
+ */
+export const comboboxScreen = [
+  'flex size-full flex-col bg-mono-bg text-mono-body text-mono-fg outline-none',
+  '[--cb-safe-top:env(safe-area-inset-top,0px)] [--cb-safe-bottom:env(safe-area-inset-bottom,0px)]',
+  popupMotion,
+].join(' ')
+export const comboboxScreenHeader = [
+  'flex shrink-0 items-center gap-(--mono-combobox-screen-padding) border-b-(length:--mono-combobox-field-border) border-mono-line-subtle',
+  'px-(--mono-combobox-screen-padding) pt-[calc(var(--mono-combobox-screen-padding)+var(--cb-safe-top,0px))] pb-(--mono-combobox-screen-padding)',
+].join(' ')
 
 /** The number of results, and the name of a group (combobox/count, combobox/empty-query). */
 export const comboboxHeader = [
@@ -91,7 +106,9 @@ export const comboboxCount = 'shrink-0 px-(--mono-combobox-list-padding) pt-(--m
 
 /** The scroll area: eight options in view (combobox/list). In the full-screen search, it takes the full height. */
 export const comboboxList = [
-  'min-h-0 overflow-y-auto overscroll-contain p-(--mono-combobox-list-padding) outline-none scroll-py-(--mono-combobox-list-padding) empty:hidden',
+  'relative min-h-0 overflow-y-auto overscroll-contain outline-none empty:hidden',
+  'px-(--mono-combobox-list-padding) pt-(--mono-combobox-list-padding) pb-[calc(var(--mono-combobox-list-padding)+var(--cb-safe-bottom,0px))]',
+  'scroll-pt-(--mono-combobox-list-padding) scroll-pb-[calc(var(--mono-combobox-list-padding)+var(--cb-safe-bottom,0px))]',
 ].join(' ')
 export const comboboxListHeight = {
   plain: 'max-h-[calc(max(var(--mono-combobox-list-options-height),var(--mono-combobox-list-target-height))+var(--mono-combobox-list-padding)*2)]',
@@ -113,12 +130,14 @@ export const comboboxOptionHeight = {
   path: '[--cb-option-height:var(--mono-combobox-option-path-min-height)]',
 } as const
 export const comboboxOptionText = 'min-w-0 flex-1'
-/** The name. A locked option has the second text color (combobox/locked). */
-export const comboboxName = 'text-mono-fg in-data-[disabled]:text-mono-fg-2 wrap-break-word'
+/** The name. A locked option has the second text color (combobox/locked). A name with its own language has the line height of its script. */
+export const comboboxName = 'leading-(--mono-line-height-body) text-mono-fg in-data-[disabled]:text-mono-fg-2 wrap-break-word'
 /** The matched part of the name: the bold weight and the strong text color, no other color (combobox/match-sign). */
 export const comboboxHit = 'font-mono-bold text-mono-fg-strong'
-export const comboboxPath = 'truncate text-mono-caption text-mono-fg-muted'
-export const comboboxDetail = 'shrink-0 text-mono-small text-mono-fg-muted tabular-nums'
+// combobox/path: on the selected fill, the muted text color has a contrast of less than 4.5 to 1.
+const muted = 'not-in-data-[highlighted]:text-mono-fg-muted in-data-[highlighted]:text-mono-fg-2'
+export const comboboxPath = `truncate text-mono-caption ${muted}`
+export const comboboxDetail = `shrink-0 text-mono-small tabular-nums ${muted}`
 export const comboboxLock =
   'inline-flex shrink-0 items-center gap-(--mono-combobox-lock-gap) text-mono-caption text-mono-warning-text [&>svg]:size-(--mono-combobox-lock-icon)'
 export const comboboxCheck = 'inline-flex size-(--mono-size-icon) shrink-0 items-center justify-center text-mono-accent-text [&>svg]:size-full'

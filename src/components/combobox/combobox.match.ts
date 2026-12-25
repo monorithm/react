@@ -1,13 +1,48 @@
 // The match of the combobox (combobox/match, combobox/match-sign): each word of the query must be in the path or in the
-// name. Case and accents do not change the result.
+// name. Case, accents, and strokes do not change the result.
 import type { ComboboxOption } from './combobox.types'
 
 const MARKS = /\p{M}/gu
+/**
+ * The plain letters for the letters that Unicode does not separate: a stroke, a hook, or two letters in one. The values are
+ * those of the transform Latin-ASCII of CLDR.
+ */
+const PLAIN: Record<string, string> = {
+  '\u00df': 'ss', // sharp s
+  '\u00e6': 'ae',
+  '\u0153': 'oe',
+  '\u00f0': 'd', // eth
+  '\u00fe': 'th', // thorn
+  '\u00f8': 'o', // o with a stroke
+  '\u0111': 'd', // d with a stroke
+  '\u0127': 'h', // h with a stroke
+  '\u0131': 'i', // i with no dot
+  '\u0142': 'l', // l with a stroke
+  '\u014b': 'n', // eng
+  '\u0167': 't', // t with a stroke
+  '\u0253': 'b', // letters with a hook, and the open vowels, of the languages of West Africa
+  '\u0254': 'o',
+  '\u0256': 'd',
+  '\u0257': 'd',
+  '\u025b': 'e',
+  '\u0263': 'g',
+  '\u0272': 'n',
+  '\u028b': 'v',
+  '\u0192': 'f',
+  '\u0199': 'k',
+  '\u01b4': 'y',
+}
+const SPECIAL = new RegExp(`[${Object.keys(PLAIN).join('')}]`, 'g')
 
-/** A text with no case and no accents. */
-export const fold = (text: string): string => text.normalize('NFD').replace(MARKS, '').toLowerCase()
+/** A text with no case, no accents, and no strokes. */
+export const fold = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(MARKS, '')
+    .toLowerCase()
+    .replace(SPECIAL, (letter) => PLAIN[letter] ?? letter)
 
-/** The words of a query, with no case and no accents. */
+/** The words of a query, with no case, no accents, and no strokes. */
 export const words = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean)
 
 /** The options that match the query. The options with a match in the name come first (combobox/match). */
@@ -47,8 +82,10 @@ export function matchParts(label: string, query: string): MatchPart[] {
   for (const word of words(query)) {
     const start = folded.indexOf(word)
     if (start < 0) continue
-    // The end is the start of the next folded character: thus an accent after a character stays with it.
-    hits.fill(true, at[start] ?? 0, at[start + word.length] ?? label.length)
+    // The end is the start of the next character with a letter. Thus an accent after a character stays with it, and a
+    // character that gives two letters is bold also when the query has only the first one.
+    const last = at[start + word.length - 1] ?? 0
+    hits.fill(true, at[start] ?? 0, at.find((position) => position > last) ?? label.length)
   }
   const parts: MatchPart[] = []
   for (let i = 0; i < label.length; i++) {

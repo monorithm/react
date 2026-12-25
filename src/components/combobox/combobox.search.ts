@@ -15,6 +15,8 @@ export interface ComboboxContent {
   loading: boolean
   /** The search is not complete: the number of results is not known. */
   pending: boolean
+  /** The options on the screen are not the results of the current query. Enter does not select one (combobox/loading). */
+  stale: boolean
   /** The options did not load (combobox/list-error). */
   failed: boolean
   retry: () => void
@@ -39,7 +41,9 @@ type Phase = 'idle' | 'pending' | 'slow' | 'failed'
 export function useComboboxContent(props: ContentProps): ComboboxContent {
   const { options = NONE, suggestions, search, open, onRetry } = props
   const query = props.query.trim()
-  const [results, setResults] = useState<readonly ComboboxOption[] | null>(null)
+  // The last results, with their query.
+  const [answer, setAnswer] = useState<{ query: string; options: readonly ComboboxOption[] } | null>(null)
+  const results = answer === null ? null : answer.options
   const [phase, setPhase] = useState<Phase>('idle')
   const [attempt, setAttempt] = useState(0)
   const run = useEffectEvent((text: string, signal: AbortSignal) => (search ? search(text, signal) : Promise.resolve(NONE)))
@@ -48,7 +52,7 @@ export function useComboboxContent(props: ContentProps): ComboboxContent {
   useEffect(() => {
     if (!remote) return undefined
     if (query === '') {
-      setResults(null)
+      setAnswer(null)
       setPhase('idle')
       return undefined
     }
@@ -64,7 +68,7 @@ export function useComboboxContent(props: ContentProps): ComboboxContent {
         (next) => {
           if (stop.signal.aborted) return
           clearTimeout(slow)
-          setResults(next)
+          setAnswer({ query, options: next })
           setPhase('idle')
         },
         () => {
@@ -100,6 +104,7 @@ export function useComboboxContent(props: ContentProps): ComboboxContent {
     suggested,
     loading: !failed && (props.loading === true || phase === 'slow'),
     pending: !failed && (props.loading === true || phase !== 'idle'),
+    stale: remote && query !== '' && answer?.query !== query,
     failed,
     retry,
   }

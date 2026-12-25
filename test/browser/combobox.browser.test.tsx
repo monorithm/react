@@ -4,6 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
+import { contrast } from './contrast'
 import { box, entrance, style } from './harness'
 
 let client: Client
@@ -22,13 +23,23 @@ beforeAll(async () => {
       error: at(660, 200),
       disabled: at(980, 200),
       bottom: at(20, 640),
+      sheet: at(340, 640),
+      saves: at(660, 640),
     },
     `
+import { useState } from 'react'
 import { Combobox } from '@monorithm/react/components/combobox'
-const options = Array.from({ length: 12 }, (_, i) => ({ value: 'v' + i, label: 'Option ' + (i + 1), path: 'Group ' + (i % 3), locked: i === 1 ? 'Approval needed' : undefined }))
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
+window.calls = []
+const calls = (name) => ({ onFocus: () => window.calls.push(name + ' focus'), onBlur: () => window.calls.push(name + ' blur') })
+const options = Array.from({ length: 12 }, (_, i) => ({ value: 'v' + i, label: 'Option ' + (i + 1), path: 'Group ' + (i % 3), locked: i === 1 ? 'Approval needed' : undefined, detail: '+' + i }))
 const one = (props) => <><Combobox label="Category" options={options} placeholder="Search" container={undefined} {...props} /><button type="button" className="after">After</button></>
+// An app that disables the field while it saves.
+const Saves = () => { const [disabled, setDisabled] = useState(false); window.disable = setDisabled; return one({ disabled, defaultValue: 'v0' }) }
 const cells = {
-  pointer: one(), touch: one(), light: one(), rtl: one({ defaultValue: 'v0' }), reduced: one(), bottom: one(),
+  saves: <Saves />,
+  sheet: <BottomSheet title="Edit" trigger={<button type="button" className="open">Edit</button>}>{one()}</BottomSheet>,
+  pointer: one(calls('pointer')), touch: one(calls('touch')), light: one(), rtl: one({ defaultValue: 'v0' }), reduced: one(), bottom: one(),
   plain: one({ options: options.map(({ value, label }) => ({ value, label })) }),
   error: one({ error: 'Select a category' }), disabled: one({ disabled: true, defaultValue: 'v2' }),
 }
@@ -120,6 +131,50 @@ describe.concurrent('Combobox in Chrome', () => {
     expect(await style(page, '[data-part="match"]', 'color')).toBe('rgb(245, 245, 245)')
   })
 
+  it('combobox/path: the path and the detail of the active option have a contrast of 4.5 to 1 or more in the two themes', async () => {
+    const page = await client.open()
+    for (const id of ['light', 'pointer']) {
+      await show(page, id, 'option 1')
+      for (const part of ['path', 'detail']) {
+        expect(await contrast(page, `[data-part="option"][data-highlighted] [data-part="${part}"]`)).toBeGreaterThanOrEqual(4.5)
+        expect(await contrast(page, `[data-part="option"]:not([data-highlighted]) [data-part="${part}"]`)).toBeGreaterThanOrEqual(4.5)
+      }
+      await page.keyboard.press('Escape')
+      await page.waitForSelector(LIST, { state: 'detached' })
+    }
+  })
+
+  it('combobox/layer and combobox/field-focus: the list is above a bottom sheet; one focus and one blur for the field', async () => {
+    const page = await client.open()
+    await page.click('#sheet .open')
+    await page.waitForSelector('[role="dialog"]')
+    await settled(page, '[role="dialog"]')
+    await page.click('[role="dialog"] input')
+    await page.waitForSelector(LIST)
+    await settled(page, LIST)
+    const option = await box(page, '[data-part="option"]')
+    const top = await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-part]')?.getAttribute('data-part'), [option.x + 20, option.y + 10])
+    expect(['option', 'name']).toContain(top)
+    // A press out of the list closes only the list: the sheet and the focus stay. The box of the field stays available.
+    await page.click('[role="dialog"] input')
+    expect(await page.locator(LIST).count()).toBe(1)
+    await page.mouse.click(5, 5)
+    await page.waitForSelector(LIST, { state: 'detached' })
+    expect([await page.locator('[role="dialog"]').count(), await page.evaluate(() => document.activeElement?.getAttribute('data-part'))]).toEqual([1, 'input'])
+    // The full-screen search has its own input: the browser moves the focus three times, and the app gets one message.
+    const phone = await client.open({ width: 390, height: 700, hasTouch: true })
+    await phone.tap('#pointer [data-part="trigger"]')
+    await phone.waitForFunction(() => document.activeElement?.getAttribute('data-part') === 'input')
+    await phone.locator('[data-part="screen"] [data-part="option"]').nth(2).tap()
+    await phone.waitForSelector('[data-part="screen"]', { state: 'detached' })
+    await phone.waitForTimeout(100)
+    const calls = () => phone.evaluate(() => (window as unknown as { calls: string[] }).calls)
+    expect(await calls()).toEqual(['pointer focus'])
+    await phone.tap('#touch [data-part="trigger"]')
+    await phone.waitForTimeout(100)
+    expect(await calls()).toEqual(['pointer focus', 'pointer blur', 'touch focus'])
+  })
+
   it('combobox/keyboard: the focus shows on the box; Tab goes from the input to the next control', async () => {
     const page = await client.open()
     await show(page, 'pointer', 'op')
@@ -158,6 +213,16 @@ describe.concurrent('Combobox in Chrome', () => {
     const system = await client.open({ reducedMotion: 'reduce' })
     await show(system, 'pointer')
     expect(await style(system, LIST, 'transition-duration')).toBe('0.15s')
+    // The exit: the time of the transition from the first frame in which the list closes.
+    await show(page, 'pointer')
+    await page.locator(LIST).evaluate((list) => {
+      const exit = new Promise((resolve) => {
+        new MutationObserver(() => list.hasAttribute('data-ending-style') && resolve(getComputedStyle(list).transitionDuration)).observe(list, { attributes: true })
+      })
+      Object.assign(window, { exit })
+    })
+    await page.keyboard.press('Escape')
+    expect(await page.evaluate(() => (window as unknown as { exit: Promise<string> }).exit)).toBe('0.1s')
   })
 
   it('combobox/screen: at a width of less than 768 px, the search fills the screen and the keyboard goes to its input', async () => {
@@ -169,15 +234,34 @@ describe.concurrent('Combobox in Chrome', () => {
     expect(await box(page, SCREEN)).toEqual({ x: 0, y: 0, width: 390, height: 700 })
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-part') === 'input')
     expect(await style(page, `${SCREEN} input`, 'font-size')).toBe('16px')
+    // The input is below the status bar, and the last option scrolls to a place above the home indicator.
+    const cdp = await page.context().newCDPSession(page)
+    const inputTop = (await box(page, `${SCREEN} input`)).y
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } })
+    expect((await box(page, `${SCREEN} input`)).y).toBe(inputTop + 47)
+    await page.locator(`${SCREEN} [data-part="options"]`).evaluate((list) => list.scrollTo(0, list.scrollHeight))
+    const last = await page.locator(`${SCREEN} [data-part="option"]`).last().boundingBox()
+    expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(700 - 34)
     await page.locator(`${SCREEN} [data-part="option"]`).nth(2).tap()
     await page.waitForSelector(SCREEN, { state: 'detached' })
     expect(await page.textContent('#pointer [data-part="trigger"]')).toBe('Option 3')
   })
 
-  it('combobox/disabled and combobox/error: the disabled opacity and fill; the danger border', async () => {
+  it('combobox/disabled, combobox/disabled-focus, and combobox/error: the opacity and the fill, with the focus of the user; the danger border', async () => {
     const page = await client.open()
     expect(await style(page, field('disabled'), 'opacity')).toBe('0.4')
     expect(await style(page, field('disabled'), 'background-color')).toBe('rgb(24, 24, 24)')
     expect(await style(page, field('error'), 'border-top-color')).toBe('rgb(242, 85, 90)')
+    // Chrome takes the focus from a native control that becomes disabled.
+    const state = () => page.locator('#saves [data-part="input"]').evaluate((input) => [document.activeElement === input, (input as HTMLInputElement).value, input.matches(':disabled')])
+    await page.click('#saves [data-part="input"]')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(LIST, { state: 'detached' })
+    await page.evaluate(() => (window as unknown as { disable: (disabled: boolean) => void }).disable(true))
+    await page.waitForSelector(`${field('saves')}[data-disabled]`)
+    await page.keyboard.type('x')
+    expect([await state(), await style(page, field('saves'), 'opacity')]).toEqual([[true, 'Option 1', false], '0.4'])
+    await page.keyboard.press('Tab')
+    expect(await state()).toEqual([false, 'Option 1', true])
   })
 })
