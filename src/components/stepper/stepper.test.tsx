@@ -1,6 +1,6 @@
 // The tests of the Stepper. Each name starts with the id of a clause of ir/contracts/stepper.json. The browser test
 // (test/browser/stepper.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, StrictMode, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -10,6 +10,8 @@ import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { Form } from '../form'
+import { OptionGroup } from '../option-group'
 import { Stepper, type StepperProps } from './stepper'
 
 const contract = loadContract('stepper')
@@ -373,13 +375,70 @@ describe('Stepper', () => {
     render(<Stepper label="Quantity" disabled disabledReason="The shop is closed" error="Select 1 or more" />)
     expect(screen.queryByText('Select 1 or more')).toBeNull()
     expect(screen.getByText('The shop is closed')).toBeTruthy()
+    expect([group().dataset.invalid, group().getAttribute('aria-invalid')]).toEqual([undefined, null])
   })
 
-  it('stepper/limits: the number obeys a limit that changes after the first render', () => {
-    const { container, rerender } = render(<Stepper label="Quantity" name="q" defaultValue={8} max={9} />)
-    rerender(<Stepper label="Quantity" name="q" defaultValue={8} max={4} />)
-    expect(container.querySelector('[data-part="value"]')?.textContent).toBe('4')
-    expect(container.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe('4')
+  it('stepper/error: a Form finds the error of the stepper, and it does not send the data', async () => {
+    const onSubmit = vi.fn()
+    const tree = (error?: string) => (
+      <Form onSubmit={onSubmit}>
+        <Quantity name="quantity" error={error} />
+      </Form>
+    )
+    const { rerender } = render(tree('Only 2 are left.'))
+    expect(group().getAttribute('aria-invalid')).toBe('true')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    rerender(tree())
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it('stepper/limits: the number obeys a limit that changes, and the app gets the new number with no moment', () => {
+    const onValueChange = vi.fn()
+    const onMoment = vi.fn()
+    const tree = (min: number, max: number) => (
+      <StrictMode>
+        <MomentProvider onMoment={onMoment}>
+          <Quantity name="quantity" defaultValue={8} min={min} max={max} onValueChange={onValueChange} />
+        </MomentProvider>
+      </StrictMode>
+    )
+    const { container, rerender } = render(tree(1, 9))
+    const now = () => [shown(), container.querySelector<HTMLInputElement>('input[name="quantity"]')?.value]
+    rerender(tree(1, 4))
+    expect(now()).toEqual(['4', '4'])
+    // The old limit does not bring the old number back: the user pressed no button.
+    rerender(tree(1, 9))
+    expect(now()).toEqual(['4', '4'])
+    rerender(tree(6, 9))
+    expect(now()).toEqual(['6', '6'])
+    expect(onValueChange.mock.calls).toEqual([[4], [6]])
+    expect(onMoment).not.toHaveBeenCalled()
+  })
+
+  it('stepper/limits: a first number out of the limits stays until the next press or the next limit, thus the app has the same number', async () => {
+    const onValueChange = vi.fn()
+    const tree = (max: number) => (
+      <StrictMode>
+        <Quantity name="quantity" defaultValue={3} max={max} onValueChange={onValueChange} />
+      </StrictMode>
+    )
+    const { container, rerender, unmount } = render(tree(1))
+    const now = () => [shown(), container.querySelector<HTMLInputElement>('input[name="quantity"]')?.value]
+    // The stock comes later from the server, and three items are available.
+    expect([now(), isOff(down()), isOff(up())]).toEqual([['3', '3'], false, true])
+    rerender(tree(9))
+    expect(now()).toEqual(['3', '3'])
+    expect(onValueChange).not.toHaveBeenCalled()
+    rerender(tree(2))
+    expect(now()).toEqual(['2', '2'])
+    expect(onValueChange.mock.calls).toEqual([[2]])
+    unmount()
+    render(tree(1))
+    await userEvent.setup().click(down())
+    expect([shown(), onValueChange.mock.lastCall]).toEqual(['1', [1]])
   })
 
   it('stepper/form: after a change of a limit, a reset gives the number that shows', async () => {
@@ -395,7 +454,80 @@ describe('Stepper', () => {
     const form = screen.getByTestId<HTMLFormElement>('limits')
     await reset(form)
     expect(new FormData(form).get('q')).toBe('4')
-    expect(onValueChange.mock.calls).toEqual([[3], [4]])
+    expect(onValueChange.mock.calls).toEqual([[4], [3], [4]])
+  })
+
+  it('stepper/form: at a reset, the first number of the app obeys the limits of now', async () => {
+    const onValueChange = vi.fn()
+    const tree = (value: number, max: number) => (
+      <form data-testid="form">
+        <Quantity value={value} max={max} onValueChange={onValueChange} />
+      </form>
+    )
+    const { rerender } = render(tree(8, 9))
+    rerender(tree(1, 2))
+    await reset(screen.getByTestId('form'))
+    // The app keeps its number. When the stepper reads the limits again, it does not tell the same number a second time.
+    await act(() => new Promise((done) => setTimeout(done, 20)))
+    expect(onValueChange.mock.calls).toEqual([[2]])
+  })
+
+  it.each([true, false])('stepper/form: the first number comes back, also when a field after the stepper brings the limit back (controlled: %s)', async (controlled) => {
+    const onValueChange = vi.fn()
+    // Two items of the large size are in stock.
+    const stock = { m: 9, l: 2 }
+    function Order() {
+      const [size, setSize] = useState<'m' | 'l'>('m')
+      const [quantity, setQuantity] = useState(8)
+      const change = (value: number) => {
+        onValueChange(value)
+        setQuantity(value)
+      }
+      return (
+        <form data-testid="form">
+          <Quantity name="quantity" max={stock[size]} {...(controlled ? { value: quantity } : { defaultValue: 8 })} onValueChange={change} />
+          <OptionGroup
+            label="Size"
+            options={[
+              { value: 'm', label: 'Medium' },
+              { value: 'l', label: 'Large' },
+            ]}
+            value={size}
+            onValueChange={(value) => {
+              setSize(value as 'm' | 'l')
+              setQuantity((now) => Math.min(now, stock[value as 'm' | 'l']))
+            }}
+          />
+          <output>{quantity}</output>
+        </form>
+      )
+    }
+    render(<Order />)
+    const now = () => [shown(), new FormData(screen.getByTestId<HTMLFormElement>('form')).get('quantity'), screen.getByRole('status').textContent]
+    await userEvent.setup().click(screen.getByRole('radio', { name: 'Large' }))
+    expect(now()).toEqual(['2', '2', '2'])
+    await reset(screen.getByTestId('form'))
+    await waitFor(() => expect(now()).toEqual(['8', '8', '8']))
+    expect(onValueChange.mock.lastCall).toEqual([8])
+  })
+
+  it('stepper/form: a number that the app gives in its own handler of the reset stays', async () => {
+    const onValueChange = vi.fn()
+    function App() {
+      const [value, setValue] = useState(5)
+      return (
+        <form data-testid="form" onReset={() => setValue(3)}>
+          <Quantity value={value} onValueChange={onValueChange} />
+        </form>
+      )
+    }
+    render(<App />)
+    // At the second reset, the app gives the same number: it is the first number now.
+    for (let i = 0; i < 2; i += 1) {
+      await reset(screen.getByTestId('form'))
+      expect(shown()).toBe('3')
+    }
+    expect(onValueChange).not.toHaveBeenCalled()
   })
 
   it('stepper/limits: a step from a large integer is exact', async () => {
@@ -436,22 +568,27 @@ describe('Stepper', () => {
     expect([...new FormData(screen.getByTestId<HTMLFormElement>('form'))]).toEqual([['quantity', '4']])
   })
 
-  it('stepper/form: a reset brings the first number back and tells the app if the number changed', async () => {
+  it('stepper/form: a reset brings the first number back and tells the app if the number changed, with no moment', async () => {
     const onValueChange = vi.fn()
+    const onMoment = vi.fn()
     render(
-      <form data-testid="form">
-        <Quantity name="quantity" defaultValue={3} onValueChange={onValueChange} />
-        <Quantity label="Guests" name="guests" />
-      </form>,
+      <MomentProvider onMoment={onMoment}>
+        <form data-testid="form">
+          <Quantity name="quantity" defaultValue={3} onValueChange={onValueChange} />
+          <Quantity label="Guests" name="guests" />
+        </form>
+      </MomentProvider>,
     )
     const form = screen.getByTestId<HTMLFormElement>('form')
     const user = userEvent.setup()
     await user.click(up())
     await user.click(up('Guests'))
     onValueChange.mockClear()
+    onMoment.mockClear()
     await reset(form)
     expect([...new FormData(form)]).toEqual([['quantity', '3'], ['guests', '1']])
     expect(onValueChange.mock.calls).toEqual([[3]])
+    expect(onMoment).not.toHaveBeenCalled()
     await reset(form)
     expect(onValueChange).toHaveBeenCalledTimes(1)
     await user.click(up())

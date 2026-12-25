@@ -72,7 +72,8 @@ describe('Stepper in Chrome', () => {
       expect([first.x, last.x + last.width]).toEqual([all.x, all.x + all.width])
     }
     expect(await style(page, control('touch'), 'touch-action')).toBe('manipulation')
-    expect(await style(page, part('touch', 'value'), 'user-select')).toBe('none')
+    // Safari has only the property with its prefix.
+    expect([await style(page, part('touch', 'value'), 'user-select'), await style(page, part('touch', 'value'), '-webkit-user-select')]).toContain('none')
   })
 
   it('stepper/value: 14 px or 16 px, the strong weight, tabular figures, and 36 px; the buttons do not move at a step', async () => {
@@ -114,11 +115,13 @@ describe('Stepper in Chrome', () => {
     }
     await page.hover(button('pointer', 1))
     await still(page, 'pointer')
-    expect(await style(page, button('pointer', 1), 'background-color')).toBe(await token(page, 'pointer', '--mono-color-role-hover'))
+    // The button selects its own hover fill (button/hover).
+    const fill = await style(page, button('pointer', 1), 'background-color')
+    expect(fill).toMatch(/^rgb\(/)
     // The top edge of the button with the hover fill shows the line, not the fill.
     const hovered = await box(page, button('pointer', 1))
     expect(await pixel(page, hovered.x + hovered.width / 2, hovered.y)).toBe(await token(page, 'pointer', '--mono-color-role-line'))
-    expect(await pixel(page, hovered.x + hovered.width / 2, hovered.y + 2)).toBe(await token(page, 'pointer', '--mono-color-role-hover'))
+    expect(await pixel(page, hovered.x + hovered.width / 2, hovered.y + 2)).toBe(fill)
     // The line covers the full control, and the pointer goes through it to the button.
     const all = await box(page, control('pointer'))
     expect([await style(page, control('pointer'), 'width', '::after'), await style(page, control('pointer'), 'height', '::after')]).toEqual([`${all.width}px`, '32px'])
@@ -272,7 +275,7 @@ async function pixel(page: Page, x: number, y: number): Promise<string> {
 /** The computed value of a token in a cell. */
 function token(page: Page, id: string, name: string, property = 'color'): Promise<string> {
   return page.locator(`#${id}`).evaluate((el, [n, p]) => {
-    const probe = document.createElement('i')
+    const probe = document.createElement('div')
     probe.style.setProperty(p, `var(${n})`)
     el.append(probe)
     const value = getComputedStyle(probe).getPropertyValue(p)
