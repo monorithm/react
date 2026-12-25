@@ -19,6 +19,8 @@ export interface ComboboxContent {
   stale: boolean
   /** The options did not load (combobox/list-error). */
   failed: boolean
+  /** The server has the options, and the app gives no suggestions: the user must type first (combobox/empty-query). */
+  start: boolean
   retry: () => void
 }
 
@@ -46,7 +48,8 @@ export function useComboboxContent(props: ContentProps): ComboboxContent {
   const results = answer === null ? null : answer.options
   const [phase, setPhase] = useState<Phase>('idle')
   const [attempt, setAttempt] = useState(0)
-  const run = useEffectEvent((text: string, signal: AbortSignal) => (search ? search(text, signal) : Promise.resolve(NONE)))
+  // An async function: an error before the promise of the app is also an error of the search (combobox/list-error).
+  const run = useEffectEvent(async (text: string, signal: AbortSignal) => (search ? search(text, signal) : NONE))
   const remote = search !== undefined
 
   useEffect(() => {
@@ -92,6 +95,7 @@ export function useComboboxContent(props: ContentProps): ComboboxContent {
   }, [suggested, suggestions, remote, results, options, query])
   const flat = useMemo(() => groups.flatMap((group) => group.options), [groups])
   const failed = props.failed === true || phase === 'failed'
+  const pending = !failed && (props.loading === true || phase !== 'idle')
   const retry = useCallback(() => {
     onRetry?.()
     setPhase('idle')
@@ -103,9 +107,10 @@ export function useComboboxContent(props: ContentProps): ComboboxContent {
     options: failed ? NONE : flat,
     suggested,
     loading: !failed && (props.loading === true || phase === 'slow'),
-    pending: !failed && (props.loading === true || phase !== 'idle'),
+    pending,
     stale: remote && query !== '' && answer?.query !== query,
     failed,
+    start: remote && query === '' && !failed && !pending && flat.length === 0,
     retry,
   }
 }

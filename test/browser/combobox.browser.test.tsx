@@ -38,7 +38,7 @@ const one = (props) => <><Combobox label="Category" options={options} placeholde
 const Saves = () => { const [disabled, setDisabled] = useState(false); window.disable = setDisabled; return one({ disabled, defaultValue: 'v0' }) }
 const cells = {
   saves: <Saves />,
-  sheet: <BottomSheet title="Edit" trigger={<button type="button" className="open">Edit</button>}>{one()}</BottomSheet>,
+  sheet: <BottomSheet title="Edit" layout="bottom" trigger={<button type="button" className="open">Edit</button>}>{one({ defaultValue: 'v0' })}</BottomSheet>,
   pointer: one(calls('pointer')), touch: one(calls('touch')), light: one(), rtl: one({ defaultValue: 'v0' }), reduced: one(), bottom: one(),
   plain: one({ options: options.map(({ value, label }) => ({ value, label })) }),
   error: one({ error: 'Select a category' }), disabled: one({ disabled: true, defaultValue: 'v2' }),
@@ -131,10 +131,12 @@ describe.concurrent('Combobox in Chrome', () => {
     expect(await style(page, '[data-part="match"]', 'color')).toBe('rgb(245, 245, 245)')
   })
 
-  it('combobox/path: the path and the detail of the active option have a contrast of 4.5 to 1 or more in the two themes', async () => {
+  it('combobox/path: the caption size; the muted color, and the second text color on the active option; a contrast of 4.5 to 1 or more', async () => {
     const page = await client.open()
-    for (const id of ['light', 'pointer']) {
+    for (const [id, muted, second] of [['light', 'rgb(107, 107, 107)', 'rgb(82, 82, 82)'], ['pointer', 'rgb(158, 158, 158)', 'rgb(176, 176, 176)']] as const) {
       await show(page, id, 'option 1')
+      const path = (state: string) => Promise.all(['font-size', 'color'].map((prop) => style(page, `[data-part="option"]${state} [data-part="path"]`, prop)))
+      expect([await path(':not([data-highlighted])'), await path('[data-highlighted]')]).toEqual([['12px', muted], ['12px', second]])
       for (const part of ['path', 'detail']) {
         expect(await contrast(page, `[data-part="option"][data-highlighted] [data-part="${part}"]`)).toBeGreaterThanOrEqual(4.5)
         expect(await contrast(page, `[data-part="option"]:not([data-highlighted]) [data-part="${part}"]`)).toBeGreaterThanOrEqual(4.5)
@@ -155,12 +157,47 @@ describe.concurrent('Combobox in Chrome', () => {
     const option = await box(page, '[data-part="option"]')
     const top = await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-part]')?.getAttribute('data-part'), [option.x + 20, option.y + 10])
     expect(['option', 'name']).toContain(top)
-    // A press out of the list closes only the list: the sheet and the focus stay. The box of the field stays available.
+    // The sheet is modal. A press out of the list closes only the list: the sheet and the focus stay. The box of the field
+    // stays available.
     await page.click('[role="dialog"] input')
     expect(await page.locator(LIST).count()).toBe(1)
+    // While the list goes away, its area does not take a press: the next press arrives at the sheet.
+    await page.locator('[data-part="backdrop"][style*="clip-path"]').evaluate((area) => {
+      const closing = new Promise((resolve) => {
+        new MutationObserver(() => area.hasAttribute('data-closed') && resolve(getComputedStyle(area).pointerEvents)).observe(area, { attributes: true })
+      })
+      Object.assign(window, { closing })
+    })
     await page.mouse.click(5, 5)
+    expect(await page.evaluate(() => (window as unknown as { closing: Promise<string> }).closing)).toBe('none')
     await page.waitForSelector(LIST, { state: 'detached' })
     expect([await page.locator('[role="dialog"]').count(), await page.evaluate(() => document.activeElement?.getAttribute('data-part'))]).toEqual([1, 'input'])
+    // The user opens the list while the sheet still moves: the box stays available at its last place.
+    const early = await client.open()
+    await early.click('#sheet .open')
+    await early.waitForSelector('[role="dialog"] input')
+    await early.focus('[role="dialog"] input')
+    await early.keyboard.press('ArrowDown')
+    await early.waitForSelector(LIST)
+    await settled(early, '[role="dialog"]')
+    const above = () =>
+      early.waitForFunction(() => {
+        const input = document.querySelector('[role="dialog"] input')
+        const { x, y, width, height } = input?.getBoundingClientRect() ?? new DOMRect()
+        return input !== null && document.elementFromPoint(x + width / 2, y + height / 2) === input
+      }, undefined, { timeout: 5000 })
+    await above()
+    // The size of the window changes, and the box moves.
+    await early.setViewportSize({ width: 1000, height: 700 })
+    await above()
+    // Escape two times, with the second one in the fade of the list: the text goes away, and the sheet stays.
+    await early.evaluate(() => {
+      const press = () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      press()
+      requestAnimationFrame(() => requestAnimationFrame(press))
+    })
+    await early.waitForSelector(LIST, { state: 'detached' })
+    expect([await early.inputValue('[role="dialog"] input'), await early.locator('[role="dialog"]').count()]).toEqual(['', 1])
     // The full-screen search has its own input: the browser moves the focus three times, and the app gets one message.
     const phone = await client.open({ width: 390, height: 700, hasTouch: true })
     await phone.tap('#pointer [data-part="trigger"]')
@@ -239,9 +276,15 @@ describe.concurrent('Combobox in Chrome', () => {
     const inputTop = (await box(page, `${SCREEN} input`)).y
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } })
     expect((await box(page, `${SCREEN} input`)).y).toBe(inputTop + 47)
-    await page.locator(`${SCREEN} [data-part="options"]`).evaluate((list) => list.scrollTo(0, list.scrollHeight))
+    // The arrow keys move an option into view in the same way.
+    await page.locator(`${SCREEN} [data-part="option"]`).last().evaluate((option) => option.scrollIntoView({ block: 'nearest' }))
     const last = await page.locator(`${SCREEN} [data-part="option"]`).last().boundingBox()
     expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(700 - 34)
+    // The arrow keys also stop above the home indicator.
+    await page.locator(`${SCREEN} [data-part="options"]`).evaluate((list) => list.scrollTo(0, 0))
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown')
+    const active = await box(page, `${SCREEN} [data-part="option"]:last-child[data-highlighted]`)
+    expect(active.y + active.height).toBeLessThanOrEqual(700 - 34)
     await page.locator(`${SCREEN} [data-part="option"]`).nth(2).tap()
     await page.waitForSelector(SCREEN, { state: 'detached' })
     expect(await page.textContent('#pointer [data-part="trigger"]')).toBe('Option 3')
