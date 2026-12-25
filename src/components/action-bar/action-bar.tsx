@@ -1,9 +1,21 @@
 // The Action bar of the language (contract: action-bar): the order and the place of the actions. The actions are
 // buttons of the language, and they keep their behavior.
-import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode, type Ref, useImperativeHandle, useRef } from 'react'
+import {
+  Children,
+  type CSSProperties,
+  Fragment,
+  type HTMLAttributes,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useRef,
+} from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { useFocusAboveBar } from './action-bar.focus'
 import { useKeyboardInset } from './action-bar.keyboard'
+import { useScrollBox } from './action-bar.scroller'
 import { actionBar, type ActionBarLayout, type ActionBarPlacement, actionBarStart } from './action-bar.variants'
 
 export type { ActionBarLayout, ActionBarPlacement } from './action-bar.variants'
@@ -30,6 +42,16 @@ export interface ActionBarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
   ref?: Ref<HTMLDivElement>
 }
 
+/**
+ * True for a text, also with an action next to it, for example "Saved" and "Undo". In the column, this action keeps its size
+ * (action-bar/start). An element of HTML has the layout of the app.
+ */
+const isText = (content: ReactNode): boolean =>
+  Children.toArray(content).some(
+    (child) =>
+      !isValidElement<{ children?: ReactNode }>(child) || (child.type === Fragment ? isText(child.props.children) : typeof child.type === 'string'),
+  )
+
 export function ActionBar({
   primary,
   secondary,
@@ -46,8 +68,14 @@ export function ActionBar({
   const root = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
   const isBottom = placement === 'bottom'
-  const inset = useKeyboardInset(isBottom)
-  useFocusAboveBar(root, isBottom, inset > 0)
+  const keyboard = useKeyboardInset(isBottom)
+  useScrollBox(root, isBottom, keyboard.height)
+  useFocusAboveBar(root, isBottom, keyboard.height)
+  // The keyboard covers the safe area: with an open keyboard, the bar has no safe area below it. If the keyboard leaves only
+  // a low part of the window, the bar is at the end of the content (action-bar/bottom).
+  const edge = (keyboard.height > 0 ? { '--ab-keyboard': `${keyboard.height}px`, '--ab-safe': '0px', ...(keyboard.isLow && { position: 'static' }) } : undefined) as
+    | CSSProperties
+    | undefined
   return (
     <div
       {...native}
@@ -57,12 +85,11 @@ export function ActionBar({
       data-placement={placement}
       role={label ? 'group' : undefined}
       aria-label={label}
-      // The keyboard covers the safe area: with an open keyboard, the bar has no safe area below it.
-      style={inset ? ({ ...style, '--ab-keyboard': `${inset}px`, '--ab-safe': '0px' } as CSSProperties) : style}
+      style={{ ...style, ...edge }}
       className={cx(actionBar(layout, placement, flush), className)}
     >
       {start ? (
-        <div data-part="start" className={actionBarStart}>
+        <div data-part="start" data-text={isText(start) || undefined} className={actionBarStart}>
           {start}
         </div>
       ) : null}

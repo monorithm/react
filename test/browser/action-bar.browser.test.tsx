@@ -9,6 +9,13 @@ import { box, style } from './harness'
 let client: Client
 /** A page of the App shell, with its tab bar. The tab bar changes the bar in each page that has one. */
 let shell: Client
+/** A Chrome with no screen has no keyboard. The page gives the change of the visual viewport that a phone gives. */
+const KEYBOARD = `<script>
+const viewport = Object.assign(new EventTarget(), { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 })
+Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true })
+window.keyboard = (height) => { viewport.height = innerHeight - height; viewport.dispatchEvent(new Event('resize')) }
+</script>`
+const keyboard = (page: Page, height: number) => page.evaluate((px) => (window as unknown as { keyboard: (px: number) => void }).keyboard(px), height)
 const wide = 'style="width:600px"'
 
 beforeAll(async () => {
@@ -19,6 +26,8 @@ beforeAll(async () => {
       rtl: `data-density="pointer" dir="rtl" ${wide}`,
       stack: `data-density="touch" style="width:320px"`,
       narrow: `data-density="pointer" style="width:240px"`,
+      longrow: `data-density="touch" style="width:288px"`,
+      longstack: `data-density="touch" style="width:288px"`,
       bottom: `data-density="pointer" data-theme="dark" style="width:320px;height:200px;overflow:auto"`,
       light: `data-density="pointer" data-theme="light" style="width:320px;height:200px;overflow:auto"`,
       flush: `data-density="touch" data-theme="dark" style="width:390px;height:260px;overflow:auto;padding:0 16px"`,
@@ -28,8 +37,9 @@ import { ActionBar } from '@monorithm/react/components/action-bar/action-bar'
 import { Button } from '@monorithm/react/components/button/button'
 const one = (props) => <ActionBar secondary={<Button variant="ghost">Cancel</Button>} primary={<Button variant="primary">Save</Button>} start="Saved" {...props} />
 const long = one({ layout: 'row', start: undefined, secondary: <Button variant="ghost">Go back to the list</Button>, primary: <Button variant="primary">Save the account</Button> })
+const small = { start: <>quarterly_report_of_the_last_year_and_the_next_one.pdf <Button size="sm">Undo</Button></>, primary: <Button variant="primary">Save the changes of the year and publish the_report_of_the_last_year_and_the_next_one</Button> }
 const page = (props) => <><div style={{ height: 600 }}>Content</div>{one({ placement: 'bottom', layout: 'row', ...props })}</>
-const cells = { auto: one(), row: one({ layout: 'row' }), rtl: one({ layout: 'row' }), stack: one({ layout: 'stack' }), narrow: long, bottom: page(), light: page(), flush: page({ layout: 'stack', flush: true }) }
+const cells = { auto: one(), row: one({ layout: 'row' }), rtl: one({ layout: 'row' }), stack: one({ layout: 'stack' }), narrow: long, longrow: one({ layout: 'row', ...small }), longstack: one({ layout: 'stack', ...small }), bottom: page(), light: page(), flush: page({ layout: 'stack', flush: true }) }
 `,
   )
   shell = await openClient(
@@ -37,14 +47,20 @@ const cells = { auto: one(), row: one({ layout: 'row' }), rtl: one({ layout: 'ro
     `
 import { ActionBar } from '@monorithm/react/components/action-bar/action-bar'
 import { AppShell } from '@monorithm/react/components/app-shell/app-shell'
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
 import { Button } from '@monorithm/react/components/button/button'
 import { IconSearch } from '@monorithm/react/icons'
 // The label of the last destination has two lines at 360 px: the tab bar is higher than its token.
 const destinations = ['Home', 'Orders', 'Reports of the last month and of the year'].map((label) => ({ value: label, label, icon: <IconSearch />, href: '#' + label }))
 const fields = Array.from({ length: 14 }, (_, i) => <input key={i} aria-label={'Field ' + i} style={{ display: 'block', height: 44, marginBottom: 40 }} />)
-const bar = <ActionBar placement="bottom" flush secondary={<Button variant="ghost">Cancel</Button>} primary={<Button variant="primary">Save</Button>} />
-const cells = { shell: <AppShell label="Main" current="Home" groups={[{ destinations }]}><div>{fields}{bar}</div></AppShell> }
+const bar = <ActionBar id="bar" placement="bottom" flush secondary={<Button variant="ghost">Cancel</Button>} primary={<Button variant="primary">Save</Button>} />
+const small = (id) => <ActionBar id={id} placement="bottom" layout="row" primary={<Button>Apply</Button>} />
+const panel = <div id="panel" style={{ height: 200, overflow: 'auto', position: 'relative', marginBottom: 40 }}><div style={{ height: 400 }} />{small('panel-bar')}</div>
+const sheet = <BottomSheet title="Filter" trigger={<Button>Filter</Button>}><div style={{ height: 1200 }}><input aria-label="Name" /></div>{small('sheet-bar')}</BottomSheet>
+const editor = <div role="textbox" aria-label="Text" contentEditable suppressContentEditableWarning style={{ minHeight: 44, marginBottom: 40 }} />
+const cells = { shell: <AppShell label="Main" current="Home" groups={[{ destinations }]}><div>{sheet}{fields}{editor}{panel}{bar}</div></AppShell> }
 `,
+    KEYBOARD,
   )
   client = await opened
 }, 60_000)
@@ -104,6 +120,15 @@ describe.concurrent('ActionBar in Chrome', () => {
     expect(save.y).toBeGreaterThan(back.y)
     expect(save.x + save.width).toBeCloseTo(bar.x + bar.width, 0)
     expect(back.x + back.width).toBeLessThanOrEqual(bar.x + bar.width + 1)
+    // A label, or a text at the start side, that is longer than the bar goes to more lines. An action next to a text is small.
+    for (const id of ['longrow', 'longstack']) {
+      const long = await parts(page, id)
+      expect([long.save.x >= long.bar.x, long.save.x + long.save.width <= long.bar.x + long.bar.width]).toEqual([true, true])
+      const [label, undo] = [await box(page, `#${id} [data-variant="primary"] [data-part="label"]`), await box(page, `#${id} [data-size="sm"]`)]
+      expect([label.x > long.save.x, label.x + label.width < long.save.x + long.save.width, label.height < long.save.height]).toEqual([true, true, true])
+      expect([undo.height, undo.width < 100, undo.x + undo.width <= long.bar.x + long.bar.width]).toEqual([36, true, true])
+      expect(await page.locator(`#${id}`).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    }
   })
 
   it('action-bar/bottom: the bar stays at the bottom edge, with the fill and the line of the two themes', async () => {
@@ -144,25 +169,56 @@ describe.concurrent('ActionBar in Chrome', () => {
     expect((await box(page, `#light ${BAR}`)).y).toBeGreaterThan(cell.y + cell.height)
   })
 
-  it('action-bar/tab-bar: on a phone, the bar stays above the tab bar, also above a tab bar with a label on two lines', async () => {
+  it('action-bar/tab-bar: on a phone, the bar stays above the tab bar, also above a tab bar with a label on two lines', async ({ expect }) => {
     const page = await shell.open({ width: 360, height: 640, hasTouch: true })
     const tabs = await box(page, '[data-mono="tab-bar"]')
-    const bar = await box(page, BAR)
+    const bar = await box(page, '#bar')
     expect(tabs.height).toBeGreaterThan(56)
     expect(bar.y + bar.height).toBeCloseTo(tabs.y, 0)
     // Each action is on the screen, and nothing covers it.
     for (const name of ['Save', 'Cancel']) await page.getByRole('button', { name }).click({ trial: true, timeout: 2000 })
     // A tab bar that is not in the App shell has the height of its token.
     await page.evaluate(() => document.documentElement.style.removeProperty('--app-shell-tab-bar'))
-    const second = await box(page, BAR)
+    const second = await box(page, '#bar')
     expect(second.y + second.height).toBe(640 - 56)
     // A dialog covers the tab bar, thus its bar stays at the bottom edge.
-    await page.locator(BAR).evaluate((el) => el.parentElement?.setAttribute('role', 'dialog'))
-    const third = await box(page, BAR)
+    await page.locator('#bar').evaluate((el) => el.parentElement?.setAttribute('role', 'dialog'))
+    const third = await box(page, '#bar')
     expect(third.y + third.height).toBe(640)
+    await page.locator('#bar').evaluate((el) => el.parentElement?.removeAttribute('role'))
+    // The panel comes into the window with a scroll of the page. The tab bar does not cover it, thus its bar is at its bottom edge.
+    await page.evaluate(() => scrollTo(0, 9999))
+    await expect.poll(async () => (await box(page, '#panel')).y, SLOW).toBeLessThan(400)
+    const free = async () => (await box(page, '#panel')).y + 200 - (await box(page, '#panel-bar')).y - (await box(page, '#panel-bar')).height
+    await expect.poll(async () => Math.round(await free()), SLOW).toBe(0)
     // From 768 px, no tab bar shows, and the bar is at the bottom edge.
-    const wideBar = await box(await shell.open({ width: 800, height: 640 }), BAR)
+    const wideBar = await box(await shell.open({ width: 800, height: 640 }), '#bar')
     expect(wideBar.y + wideBar.height).toBe(640)
+  })
+
+  it('action-bar/keyboard-inset: the bar is above the keyboard in the page, and at the bottom edge of a panel or a sheet above the keyboard', async ({ expect }) => {
+    const page = await shell.open({ width: 360, height: 640, hasTouch: true })
+    await page.evaluate(() => scrollTo(0, 9999))
+    const bottom = (selector: string) => page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+    await keyboard(page, 300)
+    await expect.poll(() => bottom('#bar'), SLOW).toBe(640 - 300)
+    // The keyboard covers only a small part of the panel.
+    await expect.poll(async () => (await bottom('#panel-bar')) - Math.min(await bottom('#panel'), 640 - 300), SLOW).toBe(0)
+    expect(await bottom('#panel')).toBeGreaterThan(640 - 300)
+    // The keyboard leaves less than 320 px, for example on a phone in landscape: the bar does not cover the fields (action-bar/bottom).
+    await keyboard(page, 321)
+    await expect.poll(() => style(page, '#bar', 'position'), SLOW).toBe('static')
+    await keyboard(page, 320)
+    await expect.poll(() => bottom('#bar'), SLOW).toBe(640 - 320)
+    await keyboard(page, 0)
+    await page.getByRole('button', { name: 'Filter' }).click()
+    // The sheet itself moves above the keyboard (bottom-sheet/keyboard-order), and it opens at its full height for a field.
+    await page.getByLabel('Name').focus()
+    await expect(page.locator('[role="dialog"][data-snap="full"]').count()).resolves.toBe(1)
+    await keyboard(page, 300)
+    const free = () => page.locator('#sheet-bar').evaluate((el) => Math.round((el.closest('[role="dialog"]')?.getBoundingClientRect().bottom ?? 0) - el.getBoundingClientRect().bottom))
+    await page.waitForTimeout(300)
+    await expect.poll(free, SLOW).toBe(0)
   })
 
   // A poll finds its test only with the expect of the test, because the tests run at the same time.
@@ -173,7 +229,7 @@ describe.concurrent('ActionBar in Chrome', () => {
         const edge = document.querySelector(bar)?.getBoundingClientRect().top ?? 0
         const { top, bottom } = field.getBoundingClientRect()
         return { focus: field === document.activeElement, top, free: Math.round(edge - bottom), scroll: Math.round(scrollY) }
-      }, BAR)
+      }, '#bar')
     // The bar covers 24 px of a field, and a press is on the part that shows.
     const first = await read('Field 6')
     await page.evaluate((distance) => scrollBy(0, distance), -first.free - 24)
@@ -189,6 +245,19 @@ describe.concurrent('ActionBar in Chrome', () => {
       await page.keyboard.press('Tab')
       await expect.poll(() => read(name), SLOW).toMatchObject({ focus: true })
       await expect.poll(async () => (await read(name)).free, SLOW).toBeGreaterThanOrEqual(8)
+    }
+    // The line that the user writes stays above the bar.
+    await page.keyboard.press('Tab')
+    for (let line = 0; line < 12; line += 1) {
+      await page.keyboard.type(`Line ${line}`)
+      await page.waitForTimeout(50)
+      const free = await page.evaluate(() => {
+        const range = getSelection()?.getRangeAt(0).cloneRange()
+        range?.setStart(range.startContainer, 0)
+        return (document.querySelector('#bar')?.getBoundingClientRect().top ?? 0) - (range?.getBoundingClientRect().bottom ?? 9999)
+      })
+      expect(free, `Line ${line}`).toBeGreaterThan(0)
+      await page.keyboard.press('Enter')
     }
   })
 

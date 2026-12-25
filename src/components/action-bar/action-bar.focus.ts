@@ -1,29 +1,17 @@
 // The control with the focus stays above a bar at the bottom edge (action-bar/focus-hidden). The browser brings the control
-// into the window, but it does not see that a bar covers it.
+// into the window at a move with the keyboard, but not at a press and not when the bar becomes higher.
 import { type RefObject, useEffect, useEffectEvent } from 'react'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
-import { tokens } from '@monorithm/react/tokens/values'
-
-/** The space between the control and the bar: the focus ring and the edge of a field stay in view. */
-const SPACE = tokens['space.2'].value.value
-
-/** The nearest box that scrolls, else the page. */
-function scrollerOf(element: Element): Element {
-  const { body, documentElement, scrollingElement } = element.ownerDocument
-  for (let box = element.parentElement; box && box !== body; box = box.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box
-  }
-  return scrollingElement ?? documentElement
-}
+import { SPACE, scrollerOf } from './action-bar.scroller'
 
 /**
- * Scrolls the content when the bar covers the control that gets the focus.
+ * Scrolls the content when the bar covers the control that has the focus.
  *
  * - bar: the element of the bar.
  * - enabled: the bar is at the bottom edge.
- * - keyboard: the screen keyboard is open. It moves the bar up, thus the bar can cover the control that has the focus.
+ * - keyboard: the height of the screen keyboard. It moves the bar up, thus the bar can cover the control.
  */
-export function useFocusAboveBar(bar: RefObject<HTMLElement | null>, enabled: boolean, keyboard: boolean): void {
+export function useFocusAboveBar(bar: RefObject<HTMLElement | null>, enabled: boolean, keyboard: number): void {
   const afterPress = useAfterPress()
   const look = useEffectEvent(() => {
     const element = bar.current
@@ -32,30 +20,41 @@ export function useFocusAboveBar(bar: RefObject<HTMLElement | null>, enabled: bo
     if (!enabled || !element || !focus || element.contains(focus) || focus.contains(element) || !element.parentElement?.contains(focus)) return
     const box = focus.getBoundingClientRect()
     if (box.height === 0) return
-    const scroller = scrollerOf(element)
-    const top = Math.max(scroller.getBoundingClientRect().top, 0) + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0)
-    // A control that is higher than the free space keeps its top in view.
-    const distance = Math.min(box.bottom + SPACE - element.getBoundingClientRect().top, box.top - SPACE - top)
+    const { documentElement, scrollingElement } = element.ownerDocument
+    const scroller = scrollerOf(element) ?? scrollingElement ?? documentElement
+    // The free space: from the top edge of the box, or of a bar at this edge, to the bar at the bottom edge.
+    const top = Math.max(scroller.getBoundingClientRect().top, 0) + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0) + SPACE
+    const bottom = element.getBoundingClientRect().top - SPACE
+    const fits = box.height <= bottom - top
+    // A control that is higher than the free space, for example a long text, moves only when no part of it shows. The browser
+    // keeps its text cursor in view.
+    const distance = fits ? box.bottom - bottom : box.top >= bottom ? box.top - top : 0
     if (distance > 0) scroller.scrollBy({ top: distance, behavior: 'instant' })
   })
   useEffect(() => {
-    const page = bar.current?.ownerDocument
-    if (!enabled || !page) return undefined
+    const element = bar.current
+    const page = element?.ownerDocument
+    if (!enabled || !element || !page) return undefined
     let frame = 0
     // The browser also scrolls at the focus, thus the next frame looks. A scroll during a press moves the pressed control
     // away from the pointer, thus it waits for the end of the press.
-    const enter = () =>
+    const later = () =>
       afterPress(() => {
         cancelAnimationFrame(frame)
         frame = requestAnimationFrame(() => look())
       })
-    page.addEventListener('focusin', enter)
+    page.addEventListener('focusin', later)
+    // The bar shows, or it becomes higher, for example with the text "Saved".
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : undefined
+    observer?.observe(element)
     return () => {
       cancelAnimationFrame(frame)
-      page.removeEventListener('focusin', enter)
+      page.removeEventListener('focusin', later)
+      observer?.disconnect()
     }
   }, [bar, enabled, afterPress])
+  // The keyboard opens, or it becomes higher for a different type of field.
   useEffect(() => {
-    if (keyboard) look()
+    if (keyboard > 0) look()
   }, [keyboard])
 }
