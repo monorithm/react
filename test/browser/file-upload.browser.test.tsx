@@ -1,0 +1,278 @@
+// @vitest-environment node
+// The browser test of the File upload: the real drag, the real CSS, and the real focus in the Chrome of the computer. Each
+// test name starts with the id of a clause of ir/contracts/file-upload.json.
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { axeFindings, giveImage, type Live, live, type LiveOptions, ROOT } from './media.live'
+
+const ENTRY = `import { createElement as h } from 'react'
+import { createRoot } from 'react-dom/client'
+import { MomentProvider } from '${ROOT}/src/contexts/moment-context'
+import { FileUpload } from '${ROOT}/src/components/file-upload'
+const items = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id + '.jpg', kind: 'image', state: 'ready', preview: '/' + id + '.svg' }))
+// A failed file with long texts, as in some languages, and names with no space.
+const long = {
+  defaultValue: [{ id: 'f', name: 'x'.repeat(60) + '-2026.pdf', kind: 'file', state: 'failed', file: new File(['x'], 'f.pdf') }, items[0]],
+  help: 'y'.repeat(60),
+  messages: { failed: 'Hochladen fehlgeschlagen', retry: 'Erneut versuchen' },
+}
+window.moments = []
+window.sequence = 'abcde'
+window.runs = []
+window.mount = (props = {}, count = 5) => createRoot(document.getElementById('app')).render(
+  h(MomentProvider, { onMoment: (m) => window.moments.push(m.moment) },
+    h(FileUpload, {
+      label: 'Photos', defaultValue: items.slice(0, count), locale: 'en',
+      onUpload: (file, controls) => new Promise((resolve) => window.runs.push({ name: file.name, resolve, ...controls })),
+      onValueChange: (list) => { window.sequence = list.map((i) => i.id).join('') },
+      ...(props === 'long' ? long : props),
+    })))`
+
+const files = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((id, i) => [`/${id}.svg`, giveImage(['#a33', '#3a3', '#33a', '#aa3', '#3aa'][i] ?? '#aaa')]))
+let env: Live
+let page: Page
+
+/** Opens the page with five files in 420 px: three tiles in the first row. */
+const open = async (options: LiveOptions = {}, attrs: Record<string, string> = {}, count = 5, props: object | 'long' = {}) => {
+  page = await env.open(options, files)
+  await page.evaluate(
+    ([a, n, p]) => {
+      const root = document.documentElement
+      for (const [key, value] of Object.entries(a as Record<string, string>)) root.setAttribute(key, value)
+      ;(document.getElementById('app') as HTMLElement).style.cssText = 'box-sizing:border-box;width:424px;padding:20px;height:2000px'
+      ;(window as unknown as { mount: (props: unknown, count: number) => void }).mount(p, n as number)
+    },
+    [attrs, count, props] as const,
+  )
+  await page.locator('[data-mono]').first().waitFor()
+  // The files start at 20 px, for each height of the label above them.
+  await page.evaluate(() => {
+    const top = document.querySelector('[data-part="files"]')?.getBoundingClientRect().top ?? 0
+    ;(document.getElementById('app') as HTMLElement).style.marginTop = `${20 - top}px`
+  })
+}
+const tile = (id: string) => page.locator(`[data-tile="${id}"]`)
+const at = async (id: string) => {
+  const box = await tile(id).boundingBox()
+  if (!box) throw new Error(`No tile ${id}`)
+  return { x: Math.round(box.x), y: Math.round(box.y) }
+}
+const order = () => page.locator('[data-tile]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tile')).join(''))
+const read = <T,>(name: string) => page.evaluate((n) => (window as unknown as Record<string, unknown>)[n], name) as Promise<T>
+const settle = () => page.waitForFunction(() => !document.querySelector('[data-release], [data-held]') && document.getAnimations().length === 0)
+
+beforeAll(async () => {
+  env = await live(ENTRY)
+}, 120_000)
+afterAll(() => env?.browser.close())
+beforeEach(() => {
+  page = undefined as unknown as Page
+})
+
+describe('FileUpload in Chrome', () => {
+  it('file-upload/drag: the file follows the pointer 1 : 1 after 8 px, and the other files make space', async () => {
+    await open()
+    expect([await at('a'), await at('b'), await at('d')]).toEqual([{ x: 20, y: 20 }, { x: 152, y: 20 }, { x: 20, y: 152 }])
+    await page.mouse.move(60, 80)
+    await page.mouse.down()
+    await page.mouse.move(66, 80)
+    expect(await page.locator('[data-held]').count()).toBe(0)
+    // The drag starts at this point: the tile does not jump.
+    await page.mouse.move(70, 80)
+    expect(await at('a')).toEqual({ x: 20, y: 20 })
+    await page.mouse.move(70 + 264, 90)
+    expect(await at('a')).toEqual({ x: 284, y: 30 })
+    await expect.poll(async () => [await at('b'), await at('c')]).toEqual([{ x: 20, y: 20 }, { x: 152, y: 20 }])
+    // The document keeps its sequence until the release.
+    expect([await order(), await read('sequence')]).toEqual(['abcde', 'abcde'])
+    await page.mouse.up()
+    await settle()
+    expect([await order(), await read('sequence')]).toEqual(['bcade', 'bcade'])
+    expect([await at('b'), await at('a'), await at('d')]).toEqual([{ x: 20, y: 20 }, { x: 284, y: 20 }, { x: 20, y: 152 }])
+    expect(await read('moments')).toEqual(['drag-start', 'select', 'snap'])
+    // The click at the end of the drag did not select the file.
+    expect(await page.locator('[aria-pressed="true"]').count()).toBe(0)
+  })
+
+  it('file-upload/drag: a file goes to a different row, and Escape puts it back', async () => {
+    await open()
+    await page.mouse.move(60, 200)
+    await page.mouse.down()
+    await page.mouse.move(70, 200)
+    await page.mouse.move(202, 70, { steps: 4 })
+    await expect.poll(async () => [await at('b'), await at('c')]).toEqual([{ x: 284, y: 20 }, { x: 20, y: 152 }])
+    await page.keyboard.press('Escape')
+    await settle()
+    await page.mouse.up()
+    expect([await order(), await at('b'), await at('d')]).toEqual(['abcde', { x: 152, y: 20 }, { x: 20, y: 152 }])
+  })
+
+  it('file-upload/drag: on a touch screen, a hold starts the drag, and a movement before it scrolls the page', async () => {
+    await open({ touch: true, viewport: { width: 424, height: 700 } }, { 'data-density': 'touch' })
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    await touch('touchStart', 60, 200)
+    for (const y of [180, 160, 140, 120]) await touch('touchMove', 60, y)
+    await touch('touchEnd')
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(40)
+    expect(await order()).toBe('abcde')
+    // The page must be at rest: a browser does not let a script stop a scroll that is in progress.
+    let last = -1
+    await expect.poll(async () => last === (last = await page.evaluate(() => scrollY)), { interval: 200, timeout: 8000 }).toBe(true)
+    await page.evaluate(() => scrollTo(0, 0))
+    await touch('touchStart', 60, 80)
+    await page.locator('[data-held]').waitFor()
+    for (const x of [90, 130, 170, 200]) await touch('touchMove', x, 80)
+    await touch('touchEnd')
+    await settle()
+    expect([await order(), await page.evaluate(() => scrollY)]).toEqual(['bacde', 0])
+  })
+
+  it('file-upload/tap: two taps give a new sequence', async () => {
+    await open({ touch: true })
+    await tile('a').tap({ position: { x: 40, y: 80 } })
+    expect(await page.locator('[aria-pressed="true"]').getAttribute('aria-label')).toBe('a.jpg, 1 of 5')
+    await tile('e').tap({ position: { x: 40, y: 80 } })
+    await settle()
+    expect(await order()).toBe('bcdea')
+  })
+
+  it('file-upload/tap: the file keeps the focus and its ring when it moves', async () => {
+    await open()
+    await page.keyboard.press('Tab')
+    const focus = () => page.evaluate(() => [document.activeElement?.getAttribute('aria-label'), getComputedStyle(document.activeElement as Element).outlineWidth])
+    expect(await focus()).toEqual(['a.jpg, 1 of 5', '2px'])
+    await page.keyboard.press('Space')
+    await page.keyboard.press('ArrowRight')
+    expect(await focus()).toEqual(['a.jpg, 2 of 5', '2px'])
+    // The arrow down key goes to the next row: three files in a row.
+    await page.keyboard.press('ArrowDown')
+    expect(await focus()).toEqual(['a.jpg, 5 of 5', '2px'])
+    await page.keyboard.press('Space')
+    await settle()
+    expect([await order(), await read('sequence')]).toEqual(['bcdea', 'bcdea'])
+  })
+
+  it('file-upload/motion: spring-quick for the other files, spring-sheet at the release', async () => {
+    await open()
+    const time = (id: string) => tile(id).evaluate((el) => getComputedStyle(el).transitionDuration)
+    expect([await time('b'), await tile('b').evaluate((el) => getComputedStyle(el).transitionProperty)]).toEqual(['0.186s', 'translate'])
+    await page.mouse.move(60, 80)
+    await page.mouse.down()
+    await page.mouse.move(70, 80)
+    await page.mouse.move(202, 80)
+    await page.mouse.up()
+    expect([await time('a'), await tile('a').getAttribute('data-release')]).toEqual(['0.372s', ''])
+    await settle()
+  })
+
+  it('file-upload/motion: with reduced motion, the file follows the pointer, and each file goes to its position immediately', async () => {
+    await open({ reducedMotion: true })
+    await page.mouse.move(60, 80)
+    await page.mouse.down()
+    await page.mouse.move(70, 80)
+    await page.mouse.move(202, 100)
+    expect([await at('a'), await at('b')]).toEqual([{ x: 152, y: 40 }, { x: 20, y: 20 }])
+    await page.mouse.up()
+    await expect.poll(order).toBe('bacde')
+    expect([await at('a'), await page.evaluate(() => document.getAnimations().length)]).toEqual([{ x: 152, y: 20 }, 0])
+  })
+
+  it('file-upload/direction: in right-to-left, the sequence starts at the right', async () => {
+    await open({}, { dir: 'rtl' })
+    const [a, b] = [await at('a'), await at('b')]
+    expect(a.x - b.x).toBe(132)
+    const remove = await tile('a').locator('[data-part="remove"]').boundingBox()
+    expect((remove?.x ?? 0) - a.x).toBe(6)
+    await page.mouse.move(a.x + 60, 80)
+    await page.mouse.down()
+    await page.mouse.move(a.x + 50, 80)
+    await page.mouse.move(a.x + 50 - 132, 80)
+    await page.mouse.up()
+    await settle()
+    expect(await order()).toBe('bacde')
+  })
+
+  it('file-upload/target: the remove button has a target of 24 px for pointer and 44 px for touch', async () => {
+    for (const [density, size] of [['pointer', 24], ['touch', 44]] as const) {
+      await open({}, { 'data-density': density })
+      const target = await tile('a')
+        .locator('[data-part="remove"]')
+        .evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          const [cx, cy] = [x + width / 2, y + height / 2]
+          const hit = (dx: number, dy: number) => el.contains(document.elementFromPoint(cx + dx, cy + dy))
+          let half = 0
+          while (hit(-half - 1, 0) && hit(0, half + 1) && half < 60) half += 1
+          return { width, target: half * 2 }
+        })
+      expect(target.width).toBe(24)
+      expect(Math.abs(target.target - size)).toBeLessThanOrEqual(2)
+    }
+  })
+
+  it('file-upload/add: a drag shows the accent colors, a real file starts its upload, and each density has its texts', async () => {
+    const text = () => page.locator('[data-part="area"]').evaluate((el) => (el as HTMLElement).innerText.split('\n').filter(Boolean))
+    await open({}, { 'data-density': 'touch' }, 0)
+    expect(await text()).toEqual(['Add photos and videos', 'Images up to 15 MB. Videos up to 60 seconds and 100 MB.', 'Select files'])
+    await open({}, {}, 0)
+    expect(await text()).toEqual(['Drag photos and videos here', 'Images up to 15 MB. Videos up to 60 seconds and 100 MB.', 'Select files', 'You can also paste an image.'])
+    const area = page.locator('[data-part="area"]')
+    const fill = () => area.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const rest = await fill()
+    await page.evaluate(() => {
+      const data = new DataTransfer()
+      data.items.add(new File(['x'], 'a.png', { type: 'image/png' }))
+      document.querySelector('[data-part="area"]')?.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: data }))
+    })
+    await expect.poll(fill).not.toBe(rest)
+    await page.locator('input[type="file"]').setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: Buffer.from('x') })
+    await page.evaluate(() => (window as unknown as { runs: { onProgress: (n: number) => void }[] }).runs[0]?.onProgress(0.64))
+    await expect.poll(() => page.locator('[data-part="amount"]').textContent()).toBe('64%')
+    const [bar, value] = [await page.locator('[data-part="bar"]').boundingBox(), page.locator('[data-part="bar"] > *')]
+    expect([bar?.width, bar?.height]).toEqual([100, 4])
+    await expect.poll(async () => Math.round((await value.boundingBox())?.width ?? 0)).toBe(64)
+  })
+
+  it('file-upload/failed: a failed file with long texts keeps its name and its action, and a long word breaks', async () => {
+    for (const density of ['pointer', 'touch']) {
+      await open({ viewport: { width: 320, height: 700 } }, { 'data-density': density }, 0, 'long')
+      await page.evaluate(() => ((document.getElementById('app') as HTMLElement).style.width = '320px'))
+      const failed = await tile('f').evaluate((el) => {
+        const [box, message, name, remove] = [el, ...['message', 'name', 'remove'].map((part) => el.querySelector(`[data-part="${part}"]`) as HTMLElement)].map((e) => (e as HTMLElement).getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect, DOMRect]
+        const line = document.createRange()
+        line.selectNodeContents([...(el.querySelector('[data-part="message"]')?.childNodes ?? [])].find((node) => node.nodeType === 3) as Node)
+        // The text of the action. Its button has the padding of each button.
+        const action = document.createRange()
+        action.selectNodeContents(el.querySelector('[data-part="message"] button') as Node)
+        const retry = action.getBoundingClientRect()
+        const text = el.querySelector('[data-part="name"]') as HTMLElement
+        return {
+          // The first line is below the middle of the remove button, and the text is above the name.
+          lines: line.getBoundingClientRect().top > remove.top + remove.height / 2 && line.getBoundingClientRect().bottom <= name.top,
+          name: text.scrollHeight <= text.clientHeight && name.left >= box.left && name.right <= box.right,
+          retry: retry.top >= name.bottom && retry.bottom <= box.bottom && retry.left >= box.left && retry.right <= box.right,
+          message: message.height,
+        }
+      })
+      expect(failed).toEqual({ lines: true, name: true, retry: true, message: 120 })
+      expect(await page.locator('[data-mono="file-upload"]').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+  })
+
+  it('file-upload/refuse: the tile and the line have the colors of the theme', async () => {
+    const colors = async (theme: string) => {
+      await open({}, { 'data-theme': theme })
+      await page.locator('input[type="file"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('x') })
+      await page.locator('[data-state="refused"]').waitFor()
+      expect(await axeFindings(page)).toEqual([])
+      return [
+        await page.locator('[data-state="refused"]').evaluate((el) => getComputedStyle(el).backgroundColor),
+        await page.locator('[data-part="problems"]').evaluate((el) => getComputedStyle(el).color),
+      ]
+    }
+    const [dark, light] = [await colors('dark'), await colors('light')]
+    expect(dark).not.toEqual(light)
+    expect(new Set([...dark, ...light]).size).toBe(4)
+  })
+})
