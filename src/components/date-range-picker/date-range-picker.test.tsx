@@ -57,10 +57,9 @@ const Form = ({ onSend, children }: { onSend?: () => void; children: ReactNode }
   </form>
 )
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
-/** A phone. The result turns it: then the window has the width of a tablet. */
-function phone() {
+/** A phone in portrait, or in landscape. The result turns it: a phone in landscape has the width of a tablet. */
+function phone(narrow = true) {
   const listeners = new Set<() => void>()
-  let narrow = true
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: narrow && query === '(width < 768px)',
     addEventListener: (_type: string, run: () => void) => listeners.add(run),
@@ -68,7 +67,7 @@ function phone() {
   }))
   return () =>
     act(() => {
-      narrow = false
+      narrow = !narrow
       for (const run of listeners) run()
     })
 }
@@ -221,7 +220,7 @@ describe('Date range picker', () => {
     expect(part('presets')).toBeNull()
   })
 
-  it('date-range-picker/pick: the first press sets the first day, the second press the last day, and the next press starts again', async () => {
+  it('date-range-picker/pick, date-range-picker/band: the first press sets the first day, the second press the last day; each day of the range is pressed; the next press starts again', async () => {
     const user = userEvent.setup()
     render(<Period />)
     await open(user)
@@ -229,7 +228,9 @@ describe('Date range picker', () => {
     await user.click(day('2026-10-05'))
     expect(pressed()).toEqual(['2026-10-05'])
     await user.click(day('2026-10-09'))
-    expect(pressed()).toEqual(['2026-10-05', '2026-10-09'])
+    expect(pressed()).toEqual(['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09'])
+    // Only the two ends have the look of a selected day.
+    expect([...document.querySelectorAll('[data-day][data-selected]')].map((element) => element.getAttribute('data-day'))).toEqual(['2026-10-05', '2026-10-09'])
     await user.click(day('2026-10-20'))
     expect(pressed()).toEqual(['2026-10-20'])
     await user.click(day('2026-10-20'))
@@ -465,11 +466,16 @@ describe('Date range picker', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger()))
   })
 
-  it('date-range-picker/sheet: a phone that turns keeps the sheet and its days', async () => {
+  it('date-range-picker/sheet: a phone that turns keeps the sheet and its days, and the sheet closes as usual', async () => {
     const turn = phone()
     const user = userEvent.setup()
     const onValueChange = vi.fn()
-    render(<Period container={undefined} onValueChange={onValueChange} />)
+    const moments: string[] = []
+    render(
+      <MomentProvider onMoment={({ moment, source }) => void (source === 'bottom-sheet' && moments.push(moment))}>
+        <Period container={undefined} onValueChange={onValueChange} />
+      </MomentProvider>,
+    )
     await open(user)
     const sheet = screen.getByRole('dialog')
     await user.click(press('Last 7 days'))
@@ -479,6 +485,22 @@ describe('Date range picker', () => {
     await user.click(press('Apply'))
     expect(onValueChange.mock.calls).toEqual([[{ start: '2026-10-22', end: '2026-10-28' }]])
     await waitFor(() => expect(document.activeElement).toBe(trigger()))
+    expect(moments).toEqual(['open', 'close'])
+  })
+
+  it('date-range-picker/calendar: a limit and a current day with a time count with their day', async () => {
+    const user = userEvent.setup()
+    const time = 'T09:00:00.000Z'
+    const { rerender } = render(<Period min={`2026-10-05${time}`} max={`2026-10-29${time}`} today={`2026-10-28${time}`} />)
+    await open(user)
+    expect(['2026-10-04', '2026-10-05', '2026-10-29', '2026-10-30'].map((iso) => day(iso).getAttribute('aria-disabled'))).toEqual(['true', null, null, 'true'])
+    await user.click(press('This month'))
+    await user.click(press('Apply'))
+    expect(document.querySelector('[data-part="value"]')?.textContent).toMatch(/^5\s?\u2013\s?28 Oct 2026$/)
+    // After the last permitted day, the calendar shows the month of that day.
+    rerender(<Period key="late" max={`2026-10-29${time}`} today={`2026-12-01${time}`} />)
+    await open(user)
+    expect(titles().at(-1)).toBe('October 2026')
   })
 
   it('date-range-picker/field: the icon, the dates, and the chevron are in the trigger, from the start side to the end side', () => {
