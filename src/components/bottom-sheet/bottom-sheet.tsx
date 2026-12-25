@@ -22,12 +22,13 @@ import {
 import { IconButton } from '../icon-button/icon-button'
 import { SheetDrag, type SheetHost } from './bottom-sheet.drag'
 import { useBackEntry } from './bottom-sheet.history'
-import { SheetCloseIcon } from './bottom-sheet.icons'
 import { type BottomSheetSnap, type SheetMeasure, snapPoints, stepFrom } from './bottom-sheet.snap'
 import { SheetSurface } from './bottom-sheet.surface'
 import { sheetBottom, sheetLow, sheetScrim, sheetSide, sheetTitle } from './bottom-sheet.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { IconClose } from '@monorithm/react/icons'
 
 export type { BottomSheetSnap } from './bottom-sheet.snap'
 
@@ -157,10 +158,6 @@ const opensKeyboard = (el: EventTarget | null): boolean =>
   (el instanceof HTMLInputElement && !NO_KEYBOARD.has(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable)
 
-const reducedMotion = (el: Element | null): boolean =>
-  !!el?.closest('[data-motion=reduced]') ||
-  (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-
 interface SheetOptions {
   variant: 'modal' | 'persistent'
   open: boolean
@@ -248,7 +245,7 @@ function useSheet(o: SheetOptions) {
     snap: () => current,
     closable: () => o.variant === 'modal',
     enabled: () => o.open && bottom && points.length > 0,
-    reduced: () => reducedMotion(sheetRef.current),
+    reduced: () => prefersReducedMotion(sheetRef.current),
     slop: () => {
       const el = sheetRef.current
       return (el && Number.parseFloat(getComputedStyle(el).getPropertyValue('--mono-bottom-sheet-drag-slop'))) || 0
@@ -445,7 +442,7 @@ function ModalSheet(props: BottomSheetModalProps) {
             }
             count={count}
             // bottom-sheet/close-ways: the close button at the end side of the header.
-            close={<IconButton label={closeLabel} icon={<SheetCloseIcon />} onClick={() => setOpen(false)} className="shrink-0" />}
+            close={<IconButton label={closeLabel} icon={<IconClose />} onClick={() => setOpen(false)} className="shrink-0" />}
             footer={footer}
             handleLabel={handleLabel}
             {...sheet.surface}

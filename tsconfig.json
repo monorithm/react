@@ -18,5 +18,5 @@
       "@monorithm/react/*": ["./src/*"]
     }
   },
-  "include": ["src", "test", "emit", "*.config.ts"]
+  "include": ["src", "test", "emit", "playground", "*.config.ts"]
 }

@@ -3,6 +3,8 @@
 //   src/tokens/tokens.css   the CSS custom properties: --mono-<token path>, for each context of the axes
 //   src/tokens/theme.css    the Tailwind 4 theme: the utility names of the tokens, mapped to the custom properties
 //   src/tokens/values.ts    the plain values as TypeScript, for code that needs a number (a spring, a duration)
+//   src/icons/index.ts      one component for each icon, on createIcon
+//   src/icons/grid.ts       the grid and the stroke of the icons
 //
 //   node emit/emit.ts           write the files
 //   node emit/emit.ts --check   fail if the IR does not match the checksums of its manifest, or if a committed file
@@ -29,6 +31,16 @@ interface Entry {
   axes?: string[]
   values?: Record<string, Json>
   extensions?: Record<string, Json>
+}
+
+interface IconEntry {
+  name: string
+  mirror: string
+  meaning: string
+  path: string
+  rtlPath?: string
+  cut?: string
+  fill?: boolean
 }
 
 const ir = (file: string): Json => JSON.parse(fs.readFileSync(path.join(IR_DIR, file), 'utf8'))
@@ -59,6 +71,8 @@ export function springLinear(spring: { stiffness: number; damping: number; mass:
   return `linear(${pts.join(', ')})`
 }
 
+const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'system-ui', 'ui-monospace', 'ui-sans-serif'])
+
 /** The CSS form of a plain value. A spring gives two properties: the curve and its duration. */
 function css(p: string, e: Entry, value: Json): [string, string][] {
   switch (e.type) {
@@ -76,6 +90,9 @@ function css(p: string, e: Entry, value: Json): [string, string][] {
     case 'number':
     case 'fontWeight':
       return [[cssName(p), String(value)]]
+    case 'fontFamily':
+      // A generic family, for example monospace or system-ui, has no quotes in CSS.
+      return [[cssName(p), (value as string[]).map((f) => (GENERIC_FAMILIES.has(f) ? f : `'${f}'`)).join(', ')]]
     case 'cubicBezier':
       return [[cssName(p), `cubic-bezier(${(value as number[]).join(', ')})`]]
     case 'shadow': {
@@ -161,6 +178,7 @@ export function emit(): Map<string, string> {
     // A text size with a line height of the same name gets the pair: text-mono-body sets the two (Tailwind 4).
     if (parts[0] === 'font-size' && canonical[`line-height.${parts.slice(1).join('.')}`])
       theme.push([`--text-mono-${parts.slice(1).join('-')}--line-height`, `var(${cssName(`line-height.${parts.slice(1).join('.')}`)})`])
+    if (e.type === 'fontFamily') theme.push([`--font-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
     if (e.type === 'fontWeight') theme.push([`--font-weight-mono-${parts.slice(1).join('-')}`, `var(${cssName(p)})`])
   }
   // The breakpoints: a media query cannot read a custom property, thus each breakpoint is a fixed value in a second
@@ -190,12 +208,27 @@ export function emit(): Map<string, string> {
     components += block(`[data-mono='${c.id}']`, geo)
   }
 
+  // The icons: one component for each icon. The comment PURE lets a bundler remove an icon that the app does not use.
+  const source = ir('icons.json') as unknown as { grid: number; stroke: number; icons: IconEntry[] }
+  const drawing = ({ name, mirror, path: line, rtlPath, cut, fill }: IconEntry): string => JSON.stringify({ name, mirror, path: line, rtlPath, cut, fill })
+  const icons =
+    `${head('The icons.')}import { createIcon } from './create-icon'\n\nexport type { IconProps } from './create-icon'\n` +
+    source.icons.map((i) => `\n/** ${i.meaning} */\nexport const ${iconName(i.name)} = /* @__PURE__ */ createIcon(${drawing(i)})\n`).join('')
+  const grid = `${head('The drawing of the icons.')}/** The width and the height of the grid, and the width of the line on it. */\nexport const iconGrid = ${JSON.stringify({ size: source.grid, stroke: source.stroke })} as const\n`
+
   return new Map([
+    ['src/icons/index.ts', icons],
+    ['src/icons/grid.ts', grid],
     ['src/tokens/components.css', components],
     ['src/tokens/tokens.css', tokens],
     ['src/tokens/theme.css', themeCss],
     ['src/tokens/values.ts', values],
   ])
+}
+
+/** The name of the component of an icon: Icon and the name in PascalCase, for example IconChevronRight. */
+export function iconName(name: string): string {
+  return `Icon${name.replace(/(^|-)([a-z0-9])/g, (_, __, c: string) => c.toUpperCase())}`
 }
 
 /** Stops with an error if a file of the IR does not match its checksum in the manifest, or if the versions differ. */

@@ -1,8 +1,10 @@
-# CI: the checks of @monorithm/react on each pull request and each push to main.
-#   check       the IR of the language matches its manifest, and the drift check of the generated tokens
-#   typecheck   TypeScript
-#   test        the clause tests in jsdom, and the browser tests in the Chrome of the runner (no browser download)
+# CI: the checks of @monorithm/react on each pull request and each push to main. The jobs run at the same time:
+#   static      the IR of the language matches its manifest, the drift check of the generated files, and TypeScript
 #   build       the library
+#   unit        the clause tests in jsdom, in shards
+#   browser     the browser tests in the Chrome of the runner (no browser download), in shards
+#   result      the required check: it fails if a different job fails, stops, or does not run
+# To change the number of the shards, change the list of the matrix. The total comes from the list.
 # Each action has a full commit SHA and a comment with its version.
 name: CI
 
@@ -15,37 +17,95 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: Check, type check, test, and build
+  static:
+    name: Tokens and types
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
+      - name: Set up
+        uses: ./.github/actions/setup
 
-      # Node 26 does not include Corepack. Corepack reads the field packageManager of package.json.
-      - name: Install Corepack
-        run: npm install -g corepack@0.36.0 && corepack enable
-
-      - name: Install the dependencies
-        run: yarn install --immutable
-
-      - name: Check the language and the generated tokens
+      - name: Check the language and the generated files
         run: yarn check
 
       - name: Type check
         run: yarn typecheck
 
-      - name: Test
-        run: yarn test
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up
+        uses: ./.github/actions/setup
 
       - name: Build
         run: yarn build
+
+  unit:
+    name: Unit tests ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Test in jsdom
+        run: yarn test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  browser:
+    name: Browser tests ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Test in Chrome
+        run: yarn test:browser --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # The ruleset of the branch main needs this name. A job that does not run counts as a success for a ruleset, thus this
+  # job always runs and examines the result of each job.
+  result:
+    name: Check, type check, test, and build
+    if: always()
+    needs: [static, build, unit, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Examine the result of each job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "The results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

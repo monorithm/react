@@ -1,0 +1,25 @@
+/// <reference types="vite/client" />
+// The tests of the playground: each page loads, has a title and a group, and renders with no error.
+import { render } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { loadPages, pageIds } from './pages'
+import { apply } from './settings'
+
+describe('the playground', () => {
+  it.each(pageIds)('the page %s loads and renders', async (id) => {
+    const page = (await loadPages()).find((p) => p.id === id)
+    expect(page?.error).toBeUndefined()
+    const Sample = page?.module?.default
+    if (!Sample) throw new Error('The page has no component')
+    const { container } = render(<Sample />)
+    expect(container.childElementCount).toBeGreaterThan(0)
+  })
+
+  it('the settings go on the root element; the value system removes the attribute', () => {
+    const root = document.createElement('html')
+    apply(root, { theme: 'light', density: 'touch', dir: 'rtl', motion: 'reduced' })
+    expect([root.dir, root.dataset.theme, root.dataset.density, root.dataset.motion]).toEqual(['rtl', 'light', 'touch', 'reduced'])
+    apply(root, { theme: 'system', density: 'system', dir: 'ltr', motion: 'system' })
+    expect(root.getAttributeNames()).toEqual(['dir'])
+  })
+})

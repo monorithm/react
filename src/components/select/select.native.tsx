@@ -4,9 +4,9 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { IconChevron } from '@monorithm/react/icons'
 import type { SelectProps } from './select'
 import { SelectLabelText, SelectMessage } from './select.field'
-import { SelectChevron } from './select.icons'
 import { selectChevron, selectField, selectLabel, selectNativeChevron, selectNativeEnd, selectTrigger } from './select.variants'
 
 /** The media of a phone: touch is the primary input, and the device has no hover. */
@@ -134,7 +134,7 @@ export function SelectNative(props: SelectProps) {
           ))}
         </select>
         <span aria-hidden="true" data-part="chevron" className={cx(selectChevron, selectNativeChevron)}>
-          <SelectChevron />
+          <IconChevron />
         </span>
       </div>
       <SelectMessage help={help} error={error} id={messageId} />

@@ -2,16 +2,23 @@
 
 The React package of the Monorithm Experience Language. It gives the components of the language on Base UI, styled with the tokens of the language through Tailwind 4.
 
-The package has the 20 components of version 1 of the language. A test examines each clause of the contract of each component.
+The package has the 20 components of version 1 of the language. The components after version 1 come in parts. A test examines each clause of the contract of each component.
 
 | Group | Components |
 | --- | --- |
-| Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl` |
+| Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl`, `ActionBar` |
 | Forms | `TextField`, `Select`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `CodeEntry` |
-| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `Avatar`, `AvatarGroup`, `AvatarButton`, `Card` and its parts |
+| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `KeyValueList`, `Timeline`, `DeadlineNotice` |
 | Navigation | `Tabs`, `TabBar` |
-| Overlays | `Menu`, `Dialog`, `BottomSheet`, `ToastProvider` and `useToast` |
+| Overlays | `Menu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `ToastProvider` and `useToast` |
 | Moments | `MomentProvider`, `useMoment` |
+
+Some parts have their own entry point, thus an app loads only the parts that it uses:
+
+| Entry point | Contents |
+| --- | --- |
+| `@monorithm/react/icons` | The 142 icons of the language, for example `IconClose`. An icon has the size of the text and its color. The prop `title` gives an accessible name |
+| `@monorithm/react/media` | `ImageFrame` |
 
 ## Use the package
 
@@ -48,7 +55,7 @@ The language is the dev dependency `@monorithm/design`, at one exact version. Un
 | Step | Command | Result |
 | --- | --- | --- |
 | Change the version | `yarn up "@monorithm/design@github:monorithm/design#tag=v<version>"` | Installs the language of that version |
-| Emit | `yarn emit` | Writes `src/tokens/` from `ir/<version>/` of the package: the CSS custom properties, the Tailwind theme, the geometry of the contracts, and the typed values |
+| Emit | `yarn emit` | Writes `src/tokens/` and `src/icons/` from `ir/<version>/` of the package: the CSS custom properties, the Tailwind theme, the geometry of the contracts, and the typed values |
 | Drift check | `yarn check` | Stops with an error if a file of the IR does not match its checksum in the manifest. Also stops if a generated file differs from the output of the emitter |
 
 Do not edit a file in `src/tokens/`. Change the language source in `monorithm/design`, tag a version, then change the version here and emit again.
@@ -59,6 +66,7 @@ Do not edit a file in `src/tokens/`. Change the language source in `monorithm/de
 | --- | --- |
 | `src/components/` | One folder for each component |
 | `src/contexts/` | The contexts from outside one component, and their providers, for example `MomentProvider`. The context of one component stays in its folder |
+| `src/icons/` | The icons. The emitter writes `index.ts` and `grid.ts`. Do not edit these two files |
 | `src/hooks/` | The hooks that many components use, for example `useMoment` |
 | `src/lib/` | The helpers and the types that many components use |
 | `src/tokens/` | The generated tokens. Do not edit them |
@@ -77,10 +85,14 @@ A relative import starts with `./` or `../`, for example `./button.spinner` or `
 
 ## The tests
 
-`yarn test` runs two kinds of tests. Each test name starts with the id of a clause of the contract, for example `switch/keyboard`.
+`yarn test` runs two kinds of tests. `yarn test:unit` and `yarn test:browser` run one kind. Each test name starts with the id of a clause of the contract, for example `switch/keyboard`.
 
 - In jsdom: the role, the name, the keyboard, the target, the moment, the disabled state, and an axe audit.
 - In the Chrome of the computer: the sizes of each density, the right-to-left layout, and the focus ring. Also the colors of each theme, the states, and the motion. These tests compile the real CSS with Tailwind and measure the rendered components.
+
+## The playground
+
+`yarn playground` starts a page for each component, with its variants and its states. The switches at the top change the theme, the density, the direction, and the motion. The bar at the bottom shows the moments.
 
 ## The text
 

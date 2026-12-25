@@ -7,8 +7,8 @@ import { Select as Base } from '@base-ui/react/select'
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { IconChevron } from '@monorithm/react/icons'
 import { SelectLabelText, SelectMessage } from './select.field'
-import { SelectChevron } from './select.icons'
 import { SelectNative, useSystemPicker } from './select.native'
 import { SelectItem, type SelectOption } from './select.option'
 import {
@@ -194,7 +194,7 @@ function SelectListbox(props: SelectProps) {
         >
           <Base.Value data-part="value" placeholder={placeholder} className={selectValue} />
           <Base.Icon data-part="chevron" className={selectChevron}>
-            <SelectChevron />
+            <IconChevron />
           </Base.Icon>
         </Base.Trigger>
         <SelectMessage help={help} error={error} id={messageId} />
