@@ -10,8 +10,9 @@ export const multiVars = [
   '[--field-border:var(--mono-multi-combobox-field-border)] [--field-gap:var(--mono-multi-combobox-field-gap)]',
   '[--field-icon:var(--mono-multi-combobox-error-icon)] [--field-icon-gap:var(--mono-multi-combobox-error-gap)]',
   // The height of one line inside the border, and the space above and below a chip: a box with one line has the medium height.
-  '[--mc-line:calc(var(--mono-size-control-md)-var(--mono-multi-combobox-field-border)*2)]',
-  '[--mc-space:calc((var(--mc-line)-var(--mono-multi-combobox-chip-height))/2)]',
+  // At a large text size, a line has the height of its text.
+  '[--mc-line:max(calc(var(--mono-size-control-md)-var(--mono-multi-combobox-field-border)*2),var(--mono-line-height-body))]',
+  '[--mc-space:calc((var(--mc-line)-max(var(--mono-multi-combobox-chip-height),var(--mono-line-height-small)))/2)]',
 ].join(' ')
 
 /** The box: it grows when the chips use more than one line (multi-combobox/chip). */
@@ -48,14 +49,15 @@ export const multiRemove = [
   'after:min-h-(--mono-size-target-min) after:min-w-(--mono-size-target-min)',
 ].join(' ')
 
+// In a field that is narrower than its minimum width, the input gets narrower too.
 const line = [
-  'h-(--mc-line) min-w-(--mono-multi-combobox-input-min-width) flex-1 bg-transparent px-(--mono-multi-combobox-field-padding) text-start text-mono-body outline-none',
+  'min-w-[min(100%,var(--mono-multi-combobox-input-min-width))] flex-1 bg-transparent px-(--mono-multi-combobox-field-padding) text-start text-mono-body outline-none',
   'disabled:cursor-not-allowed',
 ].join(' ')
 /** The input, after the chips. */
-export const multiInput = `${line} text-mono-fg placeholder:text-mono-fg-muted`
+export const multiInput = `${line} h-(--mc-line) text-mono-fg placeholder:text-mono-fg-muted`
 /** The trigger of the full-screen search. The target is the full box, below the remove buttons (multi-combobox/screen). */
-export const multiTrigger = `${line} cursor-pointer truncate text-mono-fg-muted after:absolute after:inset-0 after:content-['']`
+export const multiTrigger = `${line} min-h-(--mc-line) cursor-pointer wrap-break-word text-mono-fg-muted after:absolute after:inset-0 after:content-['']`
 
 /** The place of the open button: the first line. */
 export const multiEnd = 'flex h-(--mc-line) shrink-0 items-center'
