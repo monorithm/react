@@ -4,16 +4,26 @@
 import type { Browser, Page } from 'playwright-core'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Badge, BadgeCount, type BadgeVariant } from '@monorithm/react/components/badge'
+import { Badge, BadgeCount, type BadgeLook } from '@monorithm/react/components/badge'
+import { contrast } from './contrast'
 import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
 let page: Page
-const variants: BadgeVariant[] = ['neutral', 'outline', 'info', 'success', 'warning', 'danger', 'highlight']
+/** The look of each variant of the contract. */
+const looks = {
+  neutral: { tone: 'neutral' },
+  outline: { variant: 'outline' },
+  info: { tone: 'info' },
+  success: { tone: 'success' },
+  warning: { tone: 'warning' },
+  danger: { tone: 'danger' },
+  highlight: { tone: 'highlight' },
+} satisfies Record<string, BadgeLook>
 const all = renderToStaticMarkup(
   <>
-    {variants.map((v) => (
-      <Badge key={v} className={v} variant={v} dot>
+    {Object.entries(looks).map(([name, look]) => (
+      <Badge key={name} className={name} {...look} dot>
         Status
       </Badge>
     ))}
@@ -30,7 +40,13 @@ beforeAll(async () => {
       cell('pointer', 'data-density="pointer"', all),
       cell('touch', 'data-density="touch"', all),
       cell('rtl', 'data-density="pointer" dir="rtl"', all),
+      `<div id="long-rtl" dir="rtl" style="width:90px">${renderToStaticMarkup(<Badge>A long status of an item</Badge>)}</div>`,
       ...['dark', 'light'].map((t) => `<div id="${t}" data-theme="${t}" style="${surface}">${all}</div>`),
+      // A selected row: the soft accent fill above the surface. The row gives the ground of its badges.
+      ...['dark', 'light'].map(
+        (t) =>
+          `<div data-theme="${t}" style="${surface}"><div id="${t}-row" style="background:var(--mono-color-role-accent-soft);--badge-ground:var(--mono-color-role-surface)">${all}</div></div>`,
+      ),
     ].join(''),
   ))
 }, 60_000)
@@ -38,23 +54,19 @@ afterAll(async () => {
   await browser?.close()
 })
 
-/** The contrast of the text of an element on its fill, over the surface of its cell. */
-const contrast = (selector: string) =>
+/** The first letter of a text is in the box of its element. Thus the ellipsis is at the end of the text. */
+const startShows = (selector: string) =>
   page.locator(selector).first().evaluate((el) => {
-    const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number)
-    const over = (under: number[], c: string) => {
-      const [r = 0, g = 0, b = 0, a = 1] = parse(c)
-      return [r, g, b].map((v, i) => v * a + (under[i] ?? 0) * (1 - a))
-    }
-    const luminance = (rgb: number[]) => {
-      const [r = 0, g = 0, b = 0] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-    const s = getComputedStyle(el)
-    const fill = over(parse(getComputedStyle(el.parentElement as Element).backgroundColor), s.backgroundColor)
-    const [a, b] = [luminance(fill), luminance(over(fill, s.color))]
-    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, 1)
+    const [letter, edge] = [range.getBoundingClientRect(), text.parentElement!.getBoundingClientRect()]
+    return letter.left >= edge.left - 0.5 && letter.right <= edge.right + 0.5
   })
+
+/** The fill of a signal is one color: the two ends of its gradient are the same. */
+const signalFill = async (selector: string) => [...new Set((await style(page, selector, 'background-image')).match(/rgba?\([^)]+\)/g))]
 
 describe('Badge in Chrome', () => {
   it('badge/size: 22 px high for pointer, 26 px for touch, with the caption size and the strong weight', async () => {
@@ -67,25 +79,28 @@ describe('Badge in Chrome', () => {
   })
 
   it('badge/variant: the soft fill and the text color of the signal in each theme', async () => {
-    expect(await style(page, '#dark .neutral', 'background-color')).toBe('rgb(37, 37, 37)')
+    expect(await signalFill('#dark .neutral')).toEqual(['rgb(37, 37, 37)'])
     expect(await style(page, '#dark .success', 'color')).toBe('rgb(47, 199, 156)')
     expect(await style(page, '#light .success', 'color')).toBe('rgb(8, 118, 88)')
     expect(await style(page, '#dark .highlight', 'color')).toBe('rgb(176, 142, 255)')
     expect(await style(page, '#light .highlight', 'color')).toBe('rgb(110, 70, 217)')
-    expect(await style(page, '#dark .info', 'background-color')).toBe('rgba(92, 163, 255, 0.14)')
+    expect(await signalFill('#dark .info')).toEqual(['rgba(92, 163, 255, 0.14)'])
+    expect(await style(page, '#dark .info', 'background-color')).toBe('rgba(0, 0, 0, 0)')
   })
 
   it('badge/outline: no fill, an inset border of 1 px, and the same height', async () => {
-    expect(await style(page, '#dark .outline', 'background-color')).toBe('rgba(0, 0, 0, 0)')
+    for (const row of ['#dark', '#dark-row']) {
+      expect([await style(page, `${row} .outline`, 'background-color'), await style(page, `${row} .outline`, 'background-image')]).toEqual(['rgba(0, 0, 0, 0)', 'none'])
+    }
     expect(await style(page, '#dark .outline', 'box-shadow')).toContain('0px 0px 0px 1px inset')
     expect((await box(page, '#pointer .outline')).height).toBe(22)
   })
 
-  it('badge/contrast: each label has a contrast of 4.5 to 1 or more on its fill', async () => {
+  it('badge/contrast: each label has a contrast of 4.5 to 1 or more on its fill, also in a selected row', async () => {
     const low: string[] = []
-    for (const t of ['dark', 'light']) {
-      for (const v of [...variants, 'count', 'quiet']) {
-        const c = await contrast(`#${t} .${v}`)
+    for (const t of ['dark', 'light', 'dark-row', 'light-row']) {
+      for (const v of [...Object.keys(looks), 'count', 'quiet']) {
+        const c = await contrast(page, `#${t} .${v}`)
         if (c < 4.5) low.push(`${t} ${v}: ${c.toFixed(2)}`)
       }
     }
@@ -113,5 +128,7 @@ describe('Badge in Chrome', () => {
     const label = await box(page, '#rtl .success [data-part="label"]')
     expect(dot.x).toBeGreaterThan(label.x + label.width)
     expect(await style(page, '#rtl .more [data-part="count"]', 'direction')).toBe('ltr')
+    // A label keeps the direction of its script: the ellipsis does not take the start of a left-to-right label.
+    expect(await startShows('#long-rtl [data-part="label"]')).toBe(true)
   })
 })
