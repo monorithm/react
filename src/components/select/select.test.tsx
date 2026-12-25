@@ -814,6 +814,25 @@ describe('Select', () => {
     expect(await layer('Category')).toEqual(['z-(--mono-layer-dialog)'])
   })
 
+  it('select/layer: the open list follows the theme, the direction, and the layer of the trigger', async () => {
+    const page = (theme: string, dir: string, layer?: string) => (
+      <div data-theme={theme} dir={dir} className={layer}>
+        <Category defaultOpen />
+      </div>
+    )
+    const axes = () => {
+      const list = screen.getByRole('listbox').closest('[data-mono="select"]') as HTMLElement
+      return [list.dataset.theme, list.dir, list.classList.contains('z-(--mono-layer-dialog)')]
+    }
+    const { rerender } = render(page('light', 'ltr'))
+    await waitFor(() => expect(axes()).toEqual(['light', 'ltr', false]))
+    rerender(page('dark', 'rtl'))
+    await waitFor(() => expect(axes()).toEqual(['dark', 'rtl', false]))
+    // A side sheet becomes a modal sheet when the window becomes narrow.
+    rerender(page('dark', 'rtl', 'z-(--mono-layer-dialog)'))
+    await waitFor(() => expect(axes()).toEqual(['dark', 'rtl', true]))
+  })
+
   it('select/picker-change: when the primary input changes, the value and the focus stay', async () => {
     let phone = false
     const listeners = new Set<() => void>()
