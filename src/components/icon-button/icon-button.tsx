@@ -7,14 +7,26 @@ import { buttonBase, buttonHeights, buttonVariants, type Size } from '../button/
 import { iconButtonWidths } from './icon-button.variants'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { IconChange } from '@monorithm/react/lib/icon-change'
 
 export interface IconButtonProps extends ButtonNativeProps {
   /** The accessible name: the action, for example "Search". The icon is not the name (icon-button/name). */
   label: string
   /** The icon. Assistive technology does not read it (icon-button/icon). */
   icon: ReactNode
-  /** ghost for toolbars (the default). round only for search and for the account (icon-button/round). */
-  variant?: 'ghost' | 'outline' | 'secondary' | 'round'
+  /**
+   * For an action with two states, for example Save: true when it is on. Assistive technology tells the state, and a press
+   * emits the moment toggle in place of press (icon-button/moment). Keep the same label in the two states.
+   */
+  pressed?: boolean
+  /** The icon when pressed is true, for example the filled icon. One icon changes into the other (icon-button/motion). */
+  pressedIcon?: ReactNode
+  /**
+   * ghost for toolbars (the default). round only for search and for the account (icon-button/round). primary for the main
+   * action of a row that has no space for a label, for example Send (icon-button/primary). destructive for an action that
+   * removes data, for example Delete (icon-button/destructive).
+   */
+  variant?: 'ghost' | 'outline' | 'secondary' | 'round' | 'primary' | 'destructive'
   size?: Size
   /**
    * A dot badge that shows new items. The text goes into the accessible name, for example "New items" gives the name
@@ -36,6 +48,8 @@ export interface IconButtonProps extends ButtonNativeProps {
 export function IconButton({
   label,
   icon,
+  pressed,
+  pressedIcon,
   variant = 'ghost',
   size = 'md',
   badge,
@@ -63,11 +77,13 @@ export function IconButton({
       data-size={size}
       type={type}
       aria-label={badge ? `${label}, ${badge}` : label}
+      aria-pressed={pressed ?? native['aria-pressed']}
       disabled={disabled}
       focusableWhenDisabled
       aria-describedby={describedBy(describedByProp, reason)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        emit('press')
+        if (pressed === undefined) emit('press')
+        else emit('toggle', pressed ? 'off' : 'on')
         onClick?.(event)
       }}
       className={cx(
@@ -76,13 +92,13 @@ export function IconButton({
         buttonVariants[variant],
         buttonHeights[size],
         iconButtonWidths[size],
-        variant === 'round' ? 'rounded-mono-full' : 'rounded-mono-md',
+        variant === 'round' || variant === 'primary' ? 'rounded-mono-full' : 'rounded-mono-md',
         '[--btn-press:var(--mono-scale-press-icon)] [--btn-border-width:var(--mono-icon-button-border)]',
         className,
       )}
     >
       <span aria-hidden="true" data-part="icon" className="inline-flex size-(--mono-size-icon) items-center justify-center [&>svg]:size-full">
-        {icon}
+        {pressedIcon ? <IconChange icons={{ off: icon, on: pressedIcon }} shown={pressed ? 'on' : 'off'} /> : icon}
       </span>
       {badge ? (
         <span
