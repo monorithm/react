@@ -11,7 +11,7 @@ export const isClientModule = (code: string): boolean =>
 
 // The library build: ESM with type declarations, one file for each module. React, React DOM, and Base UI stay external.
 export default defineConfig({
-  entry: { index: 'src/index.ts', icons: 'src/icons/index.ts', charts: 'src/charts.ts', 'rich-text': 'src/rich-text.ts', media: 'src/media.ts' },
+  entry: { index: 'src/index.ts', icons: 'src/icons/index.ts', charts: 'src/charts.ts', 'rich-text': 'src/rich-text.ts', 'rich-text-editor': 'src/rich-text-editor.ts', media: 'src/media.ts' },
   format: 'esm',
   dts: true,
   platform: 'neutral',
