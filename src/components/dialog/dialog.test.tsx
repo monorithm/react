@@ -498,6 +498,16 @@ describe('Dialog', () => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete Shirt' }))
     })
 
+    it('dialog/lost-origin: an item that the layout hides, for example a link of the tab bar, does not get the focus', async () => {
+      render(<Products initial={['Shirt', 'Lamp', 'Mug']} />)
+      const user = userEvent.setup()
+      // jsdom has no layout, and thus no checkVisibility().
+      const hidden = screen.getByRole('button', { name: 'Delete Mug' })
+      Object.defineProperty(hidden, 'checkVisibility', { value: () => false })
+      await deleteRow(user, 'Lamp')
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete Shirt' }))
+    })
+
     it('dialog/lost-origin: with no item, the focus goes to the container, never to the top of the page', async () => {
       render(
         <section aria-label="Products">
@@ -638,6 +648,21 @@ describe('Dialog', () => {
     await closed()
     expect(matchMedia).toHaveBeenCalledWith('(width < 768px)')
     expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('dialog/phone-close: the press that closes an overlay of the dialog does not also close the dialog', async () => {
+    phoneWindow(true)
+    render(<Delete />)
+    await openDialog(userEvent.setup())
+    const scrim = document.querySelector('[data-part="viewport"]') as HTMLElement
+    // The overlay goes away at the pointer down. The click then goes to the scrim of the dialog.
+    fireEvent.pointerDown(document.body)
+    fireEvent.click(scrim)
+    await tick()
+    expect(dialog()).toBeTruthy()
+    fireEvent.pointerDown(scrim)
+    fireEvent.click(scrim)
+    await closed()
   })
 
   it('dialog/phone-close: on the web form, a press on the scrim does not close the dialog', async () => {

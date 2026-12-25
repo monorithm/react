@@ -34,9 +34,14 @@ function tabbable(el: HTMLElement): boolean {
   return !el.closest('[hidden], [inert], [data-base-ui-focus-guard]')
 }
 
+/** False for an element that the layout hides now, for example a link of the tab bar on a wide window. */
+const shows = (el: HTMLElement): boolean => typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true })
+
 /** Keeps the place of the control. The elements in `skip` (the dialog) are not items of the page. */
 function placeOf(control: HTMLElement, skip?: Element | null): Origin {
-  const items = [...control.ownerDocument.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+  // A control in an overlay: only the items of this overlay. When the overlay also closes, it gives the focus back itself.
+  const area: ParentNode = control.closest('[role="dialog"], [role="alertdialog"]') ?? control.ownerDocument
+  const items = [...area.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (el) => el !== control && !control.contains(el) && !skip?.contains(el) && tabbable(el),
   )
   const containers: HTMLElement[] = []
@@ -54,8 +59,9 @@ function placeOf(control: HTMLElement, skip?: Element | null): Origin {
 /** The element that gets the focus at the close, or null if no element of the page is there. */
 function returnTarget(origin: Origin): HTMLElement | null {
   const { control } = origin
-  if (control.isConnected && !control.matches(':disabled') && !control.closest('[hidden], [inert]')) return control
-  const item = origin.after.find(tabbable) ?? origin.before.find(tabbable)
+  if (control.isConnected && shows(control) && !control.matches(':disabled') && !control.closest('[hidden], [inert]')) return control
+  const canTake = (el: HTMLElement) => tabbable(el) && shows(el)
+  const item = origin.after.find(canTake) ?? origin.before.find(canTake)
   if (item) return item
   const near = origin.containers.find((el) => el.isConnected)
   // When the app replaced the page, only the frame of the app is there. Then the main element is the container.
