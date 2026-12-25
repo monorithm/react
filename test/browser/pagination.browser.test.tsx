@@ -5,7 +5,10 @@ import type { Browser, Page } from 'playwright-core'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Pagination } from '@monorithm/react/components/pagination'
+import { openClient } from './bundle'
 import { box, openPage, style } from './harness'
+import { forceColors, styles } from './navigation'
+import { asShown } from './text'
 
 let browser: Browser
 let page: Page
@@ -20,6 +23,7 @@ beforeAll(async () => {
       at('rtl', 'data-density="pointer" dir="rtl"'),
       at('light', 'data-theme="light"'),
       at('dark', 'data-theme="dark"'),
+      `<div id="more-rtl" dir="rtl">${renderToStaticMarkup(<Pagination layout="load-more" shown={20} total={86} messages={{ count: (shown, total) => `${shown} of ${total} orders` }} />)}</div>`,
     ].join(''),
   ))
   await page.setViewportSize({ width: 1024, height: 800 })
@@ -76,6 +80,8 @@ describe('Pagination in Chrome', () => {
     expect(await style(page, `${part('rtl', 'next')} svg`, 'scale')).toBe('-1 1')
     expect(await style(page, `${part('pointer', 'next')} svg`, 'scale')).toBe('none')
     expect(await style(page, `${part('pointer', 'previous')} span`, 'rotate')).toBe('180deg')
+    // The count keeps its direction.
+    expect(await asShown(page, part('more-rtl', 'count'))).toBe('20 of 86 orders')
   })
 
   it('pagination/layouts: the pages from 768 px, the count and Load more below 768 px', async () => {
@@ -87,5 +93,53 @@ describe('Pagination in Chrome', () => {
     await page.setViewportSize({ width: 320, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
     expect(await page.locator(`${part('pointer', 'more')} button`).innerText()).toContain('Load more')
+  })
+
+  it('pagination/focus-stays: when the window crosses 768 px, the focus goes to the part that shows, and a focus ring comes into view', async () => {
+    const client = await openClient({ list: '' }, `
+import { Pagination } from '@monorithm/react/components/pagination'
+const space = <div style={{ height: 1500 }} />
+const cells = { list: <>{space}<Pagination page={2} pageCount={12} shown={20} total={240} /><button>After</button>{space}</> }`)
+    const live = await client.open({ width: 800 })
+    /** The control with the focus, and if it is fully in the window. */
+    const focused = () =>
+      live.evaluate(() => {
+        const control = document.activeElement as HTMLElement
+        const { top, bottom } = control.getBoundingClientRect()
+        return [control.getAttribute('aria-label') ?? control.dataset.part, top >= 0 && bottom <= innerHeight]
+      })
+    /** Puts the pagination at the bottom of a window of 720 px. */
+    const atTheBottom = () => live.evaluate(() => document.querySelector('[data-mono="pagination"]')!.scrollIntoView({ block: 'end' }))
+    // The user of a keyboard: the new window is so low that the place of the pagination is out of it.
+    await live.keyboard.press('Shift')
+    await live.getByRole('button', { name: 'Next page' }).focus()
+    await atTheBottom()
+    await live.setViewportSize({ width: 700, height: 300 })
+    await expect.poll(focused, { timeout: 5_000 }).toEqual(['count', true])
+    await live.setViewportSize({ width: 700, height: 720 })
+    await live.getByRole('button', { name: 'Load more' }).focus()
+    await atTheBottom()
+    await live.setViewportSize({ width: 800, height: 300 })
+    await expect.poll(focused, { timeout: 5_000 }).toEqual(['Page 2', true])
+    // After a press with a pointer, the user reads the top of the page. The page stays there.
+    await live.setViewportSize({ width: 700, height: 720 })
+    await live.getByRole('button', { name: 'Load more' }).click()
+    await live.evaluate(() => window.scrollTo({ top: 0 }) as unknown as undefined)
+    await live.setViewportSize({ width: 800, height: 300 })
+    await expect.poll(focused, { timeout: 5_000 }).toEqual(['Page 2', false])
+    expect(await live.evaluate(() => scrollY)).toBe(0)
+    await client.browser.close()
+  })
+
+  // The last test: it changes the colors of the page.
+  it('pagination/forced-colors: system colors show the current page and its focus ring', async () => {
+    await page.setViewportSize({ width: 1024, height: 800 })
+    const system = await forceColors(page)
+    const current = page_('dark', 2)
+    // The last key was Tab, thus the control shows its ring.
+    await page.locator(current).focus()
+    const look = () => styles(page, [current, 'background-color'], [current, 'color'], [current, 'outline-style'], [current, 'outline-color'])
+    // The colors change in 150 ms.
+    await expect.poll(look, { timeout: 10_000 }).toEqual([system.Highlight, system.HighlightText, 'solid', system.CanvasText])
   })
 })

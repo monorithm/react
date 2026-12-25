@@ -11,7 +11,7 @@ export const row = 'm-0 flex list-none flex-wrap items-center gap-(--mono-pagina
 
 /** A control of the pages: a page, Previous, or Next (pagination/target). */
 export const control = [
-  'inline-flex h-(--mono-size-control-md) min-w-(--mono-size-control-md) items-center justify-center rounded-mono-md',
+  'inline-flex min-h-(--mono-size-control-md) min-w-(--mono-size-control-md) items-center justify-center rounded-mono-md',
   'select-none border-0 px-(--mono-pagination-page-padding) text-mono-small tabular-nums no-underline',
   'transition-[background-color,color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
 ].join(' ')
@@ -19,8 +19,12 @@ export const control = [
 /** The state of a control. A component picks one of them, thus two classes never set the same property. */
 export const controls = {
   default: 'cursor-pointer bg-transparent hover:bg-mono-hover active:bg-mono-pressed',
-  // pagination/current: the selected fill, a border of 1 px, and the strong weight.
-  current: 'cursor-pointer bg-mono-selected font-mono-strong shadow-[inset_0_0_0_var(--mono-pagination-current-border)_var(--mono-color-role-line)]',
+  // pagination/current: the selected fill, a border of 1 px, and the strong weight. pagination/forced-colors: the browser
+  // removes the fill and the shadow. The system colors then show the current page and its focus ring.
+  current: [
+    'cursor-pointer bg-mono-selected font-mono-strong shadow-[inset_0_0_0_var(--mono-pagination-current-border)_var(--mono-color-role-line)]',
+    'forced-colors:forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:focus-visible:outline-[CanvasText]',
+  ].join(' '),
   disabled: 'cursor-not-allowed bg-transparent opacity-(--mono-opacity-disabled)',
 } as const
 /** The color of a control: an arrow has the text color, and a page has the secondary text color. */
