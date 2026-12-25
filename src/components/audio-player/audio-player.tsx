@@ -11,6 +11,7 @@ import { IconChange } from '@monorithm/react/lib/icon-change'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Announcer } from '../progress/progress.announcer'
 import { Spinner } from '../progress/progress.spinner'
+import { Tooltip } from '../tooltip/tooltip'
 import { type AudioPlayerMessages, ENGLISH } from './audio-player.messages'
 import { useAudio } from './audio-player.state'
 import { formatTime } from './audio-player.time'
@@ -83,6 +84,7 @@ export function AudioPlayer({
   const state = failed ? 'failed' : waiting ? 'loading' : playing ? 'playing' : 'paused'
   const text = (seconds: number) => formatTime(seconds, locale)
   const speedText = `${new Intl.NumberFormat(locale).format(speed)}\u00d7`
+  const action = failed ? messages.retry : playing ? messages.pause : messages.play
   return (
     // audio-player/role: a group with the name of the item.
     <div
@@ -100,21 +102,23 @@ export function AudioPlayer({
       <audio ref={audio} src={src} preload="metadata" {...handlers} />
       <span className={playPlace}>
         {/* One button in each state, thus it keeps the focus (audio-player/failed). */}
-        <Base
-          ref={playRef}
-          type="button"
-          data-part="play"
-          data-state={state}
-          aria-label={failed ? messages.retry : playing ? messages.pause : messages.play}
-          onClick={() => {
-            emit('press')
-            if (failed) retry()
-            else toggle()
-          }}
-          className={playButton}
-        >
-          <IconChange icons={{ play: <IconPlayFilled />, pause: <IconPause />, retry: <IconRetry /> }} shown={failed ? 'retry' : playing ? 'pause' : 'play'} className={playIcon} />
-        </Base>
+        <Tooltip label={action}>
+          <Base
+            ref={playRef}
+            type="button"
+            data-part="play"
+            data-state={state}
+            aria-label={action}
+            onClick={() => {
+              emit('press')
+              if (failed) retry()
+              else toggle()
+            }}
+            className={playButton}
+          >
+            <IconChange icons={{ play: <IconPlayFilled />, pause: <IconPause />, retry: <IconRetry /> }} shown={failed ? 'retry' : playing ? 'pause' : 'play'} className={playIcon} />
+          </Base>
+        </Tooltip>
         {/* The spinner is on the button and not in it: assistive technology can ignore a live region in a button. */}
         {state === 'loading' ? (
           <span className={playSpinner}>
