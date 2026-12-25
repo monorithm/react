@@ -5,12 +5,18 @@
 export const BARS = 72
 
 /** The height of each bar, from 0 to 1. With more peaks than bars, a bar has the largest peak of its part of the item. */
-export function barsOf(peaks: readonly number[], count: number = BARS): number[] {
-  if (peaks.length === 0) return []
+export function barsOf(peaks: ArrayLike<number>, count: number = BARS): number[] {
+  const { length } = peaks
+  if (length === 0) return []
   return Array.from({ length: count }, (_, i) => {
-    const from = Math.floor((i * peaks.length) / count)
-    const to = Math.max(from + 1, Math.floor(((i + 1) * peaks.length) / count))
-    const top = Math.max(...peaks.slice(from, to).map((p) => (Number.isFinite(p) ? p : 0)))
-    return Math.min(Math.max(top, 0), 1)
+    const from = Math.floor((i * length) / count)
+    const to = Math.max(from + 1, Math.floor(((i + 1) * length) / count))
+    // A loop, because one part can have more values than a call of a function can take.
+    let top = 0
+    for (let at = from; at < to; at += 1) {
+      const peak = peaks[at] ?? 0
+      if (peak > top && peak < Infinity) top = peak
+    }
+    return Math.min(top, 1)
   })
 }

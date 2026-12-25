@@ -7,12 +7,14 @@ import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconPause, IconPlayFilled, IconRetry } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
+import { IconChange } from '@monorithm/react/lib/icon-change'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Announcer } from '../progress/progress.announcer'
 import { Spinner } from '../progress/progress.spinner'
 import { type AudioPlayerMessages, ENGLISH } from './audio-player.messages'
 import { useAudio } from './audio-player.state'
 import { formatTime } from './audio-player.time'
-import { container, message, playButton, playPlace, playSpinner, speedButton, timeText } from './audio-player.variants'
+import { container, message, playButton, playIcon, playPlace, playSpinner, speedButton, timeText } from './audio-player.variants'
 import { Waveform } from './audio-player.waveform'
 
 export interface AudioPlayerProps {
@@ -22,15 +24,19 @@ export interface AudioPlayerProps {
   title: string
   /** The length of the item, in seconds. Give it when the app knows it: the time then shows before the file loads. */
   duration?: number
-  /** The peaks of the sound, from 0 to 1. The media processing gives them. With none, a line shows (audio-player/waveform). */
-  peaks?: readonly number[]
+  /**
+   * The peaks of the sound, from 0 to 1. The media processing gives them. A Float32Array is also possible, with any number
+   * of values. Give the same list at each render: the player then reads it one time. With none, a line shows
+   * (audio-player/waveform).
+   */
+  peaks?: ArrayLike<number>
   /** The locale of the digits, for example "ar-EG". The default is the locale of the runtime. */
   locale?: Intl.LocalesArgument
   /** Called when the item starts to play. */
   onPlay?: () => void
   /** Called when the item stops before its end: the user paused it, a different item started, or the player got a new address. */
   onPause?: () => void
-  /** Called when an item that plays comes to its end. An item that does not play, and that the user moves to its end, does not call it. */
+  /** Called when the item comes to its end while it plays, also when the user moves it there. A move of an item that does not play does not call it. */
   onEnded?: () => void
   /** Called when the item cannot play (audio-player/failed). */
   onError?: () => void
@@ -61,7 +67,7 @@ export function AudioPlayer({
   ...data
 }: AudioPlayerProps) {
   const emit = useMoment('audio-player')
-  const messages = { ...ENGLISH, ...own }
+  const messages = withMessages(ENGLISH, own)
   const root = useRef<HTMLDivElement>(null)
   const playRef = useRef<HTMLButtonElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
@@ -105,7 +111,7 @@ export function AudioPlayer({
           }}
           className={playButton}
         >
-          {failed ? <IconRetry /> : playing ? <IconPause /> : <IconPlayFilled />}
+          <IconChange icons={{ play: <IconPlayFilled />, pause: <IconPause />, retry: <IconRetry /> }} shown={failed ? 'retry' : playing ? 'pause' : 'play'} className={playIcon} />
         </Base>
         {/* The spinner is on the button and not in it: assistive technology can ignore a live region in a button. */}
         {state === 'loading' ? (

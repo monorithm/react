@@ -4,16 +4,17 @@
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { box, style } from './harness'
-import { axeFindings, type Live, live, longWord, ROOT } from './media.live'
+import { misfits } from './fits'
+import { axeFindings, iconMotion, iconSize, live, type Live, longWord, ROOT, SHOW, textSize } from './media.live'
 
 const ENTRY = `
 import { createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
 import { AudioPlayer } from '${ROOT}/src/components/audio-player'
+${SHOW}
 const peaks = Array.from({ length: 36 }, (_, i) => 0.2 + ((i * 7) % 9) / 10)
 const cell = (id, attrs, props, width = 480) =>
   h('div', { id, key: id, style: { width, padding: 8 }, ...attrs }, h(AudioPlayer, { title: id, peaks, locale: 'en', ...props }))
-window.mount = (cells) => createRoot(document.getElementById('app')).render(cells.map((c) => cell(...c)))
+window.mount = (cells) => show(cells.map((c) => cell(...c)))
 `
 
 /** A sound file (WAV, 8 kHz, 16 bit) with a low tone. */
@@ -58,7 +59,7 @@ type Cell = [id: string, attrs: Record<string, string>, props: Record<string, un
 let env: Live
 let page: Page
 const PLAYER = '[data-mono="audio-player"]'
-/** Renders the players, and waits for the last one: React renders after the call. */
+/** Renders the players, and waits for the last one. */
 const mount = async (cells: Cell[]) => {
   await page.evaluate((c) => (window as unknown as { mount: (c: unknown) => void }).mount(c), cells)
   await page.waitForSelector(`#${cells.at(-1)?.[0]} ${PLAYER}`)
@@ -85,6 +86,7 @@ describe('AudioPlayer in Chrome', () => {
     ])
     const [pointer, touch] = [await box(page, '#pointer [data-part="play"]'), await box(page, '#touch [data-part="play"]')]
     expect([pointer.width, pointer.height, touch.width, touch.height]).toEqual([40, 40, 44, 44])
+    for (const id of ['pointer', 'touch']) expect(await iconSize(page.locator(`#${id} [data-part="play"]`))).toEqual([18, 18])
     for (const part of ['waveform', 'speed']) {
       expect(Number.parseFloat(await style(page, `#touch [data-part="${part}"]`, 'height', '::after'))).toBeGreaterThanOrEqual(44)
       expect(Number.parseFloat(await style(page, `#touch [data-part="${part}"]`, 'width', '::after'))).toBeGreaterThanOrEqual(44)
@@ -127,6 +129,12 @@ describe('AudioPlayer in Chrome', () => {
     const [bar, area] = [await box(page, '#small [data-part="bar"]'), await box(page, '#small [data-part="waveform"]')]
     expect(bar.width).toBeGreaterThanOrEqual(2)
     expect(area.height).toBe(32)
+    // With a text size of 200 %, the other parts are wider. The bars stay in the waveform, and no text is cut.
+    await page.locator('#small').evaluate((el) => (el.style.width = '260px'))
+    await textSize(page, 200)
+    const [last, small, time] = [await page.locator('#small [data-part="bar"]:visible').last().boundingBox(), await box(page, '#small [data-part="waveform"]'), await box(page, '#small [data-part="time"]')]
+    expect([await visible('small'), (last?.x ?? 0) + (last?.width ?? 0) <= small.x + small.width, small.x + small.width <= time.x]).toEqual([9, true, true])
+    expect(await misfits(page, '#small')).toEqual([])
   })
 
   it('audio-player/seek: a press and a drag on the waveform move to the time, and the arrow keys continue from there', async () => {
@@ -209,9 +217,9 @@ describe('AudioPlayer in Chrome', () => {
     await page.mouse.move(5, 500)
     await state('a', 'loading')
     // Before the delay of the spinner, the control keeps its icon. Thus a short wait shows no flash.
-    expect(await style(page, '#a [data-part="play"] > svg', 'visibility')).toBe('visible')
+    expect(await style(page, '#a [data-part="play"] [data-current] > svg', 'visibility')).toBe('visible')
     await page.waitForSelector('#a [data-part="spinner"]:not(.invisible)')
-    expect(await style(page, '#a [data-part="play"] > svg', 'visibility')).toBe('hidden')
+    expect(await style(page, '#a [data-part="play"] [data-current] > svg', 'visibility')).toBe('hidden')
     await page.waitForFunction(() => getComputedStyle(document.querySelector('#a [data-part="play"]') as Element).backgroundColor === 'rgb(37, 37, 37)')
     expect(await line()).toBe('rgb(37, 37, 37)')
     slow = false
@@ -277,6 +285,9 @@ describe('AudioPlayer in Chrome', () => {
     await page.mouse.down()
     await page.waitForTimeout(200)
     expect(await box(page, '#a [data-part="play"]')).toEqual(play)
+    await page.mouse.move(play.x - 5, play.y - 5)
     await page.mouse.up()
+    // The icon of play fades out, and the icon of pause fades in.
+    expect(await iconMotion(page.locator('#a [data-part="play"]'))).toEqual([['opacity 100'], ['opacity 100'], []])
   })
 })

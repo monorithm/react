@@ -85,6 +85,13 @@ export function useAudio(ref: RefObject<HTMLAudioElement | null>, options: Audio
     setKnown(undefined)
   }
   useLayoutEffect(() => {
+    // The user pressed play before the app gave the address: the browser starts the item now, with no new event play.
+    const el = ref.current
+    if (el && !el.paused) {
+      setPlaying(true)
+      setWaiting(el.readyState < HAVE_FUTURE_DATA)
+      return
+    }
     // A new address stops the item, and the browser sends no event pause.
     if (running.current) onPause?.()
     running.current = false

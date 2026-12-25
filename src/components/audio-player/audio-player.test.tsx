@@ -7,6 +7,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { AudioPlayer } from './audio-player'
 import { stopPlayback } from './audio-player.exclusive'
 import { BARS, barsOf } from './audio-player.peaks'
@@ -34,6 +35,12 @@ beforeEach(() => {
     playing.delete(this)
     fireEvent.pause(this)
   })
+  // A new address stops an element that had one, and the browser sends no event.
+  const { setAttribute } = Element.prototype
+  vi.spyOn(HTMLMediaElement.prototype, 'setAttribute').mockImplementation(function (this: HTMLMediaElement, name: string, value: string) {
+    if (name === 'src' && this.hasAttribute('src')) playing.delete(this)
+    setAttribute.call(this, name, value)
+  })
   // A new load puts the element back to the start.
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function (this: HTMLMediaElement) {
     this.currentTime = 0
@@ -53,7 +60,7 @@ const moveTo = (el: HTMLAudioElement, time: number) => {
 describe('AudioPlayer', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
-      ['role', 'no-autoplay', 'one-item', 'waveform', 'seek', 'direction', 'time', 'end', 'speed', 'loading', 'failed', 'size', 'keyboard', 'density', 'motion', 'moment'].map(
+      ['role', 'no-autoplay', 'one-item', 'waveform', 'seek', 'direction', 'time', 'end', 'speed', 'loading', 'failed', 'size', 'keyboard', 'density', 'motion', 'moment', 'forced-colors'].map(
         (c) => `audio-player/${c}`,
       ),
     )
@@ -128,7 +135,31 @@ describe('AudioPlayer', () => {
     expect(barsOf([0.1, 0.9, 0.2, 0.3], 2)).toEqual([0.9, 0.3])
     expect(barsOf([0.5], 3)).toEqual([0.5, 0.5, 0.5])
     expect(barsOf([2, -1, Number.NaN], 3)).toEqual([1, 0, 0])
+    expect(barsOf([0.5, Infinity], 1)).toEqual([0.5])
     expect(barsOf([])).toEqual([])
+  })
+
+  it('audio-player/waveform: the peaks can be a typed array, with millions of values', () => {
+    // One bar has 277,777 values. A call of a function cannot take this number of values.
+    const peaks = new Float32Array(20_000_000)
+    peaks[0] = 0.5
+    peaks[peaks.length - 1] = 0.25
+    const bars = barsOf(peaks)
+    expect([bars.length, bars[0], bars[1], bars.at(-1)]).toEqual([BARS, 0.5, 0, 0.25])
+  })
+
+  it('audio-player/waveform: the player reads the peaks one time, and not at each change of the time', () => {
+    let reads = 0
+    const peaks = new Proxy([0.5, 1], {
+      get: (list, key) => {
+        if (key === '0') reads += 1
+        return Reflect.get(list, key)
+      },
+    })
+    const { container } = render(<AudioPlayer src="note.mp3" title="Voice note" duration={40} peaks={peaks} />)
+    const first = reads
+    moveTo(audioOf('Voice note'), 20)
+    expect([played(container), first, reads]).toEqual([BARS / 2, BARS / 2, BARS / 2])
   })
 
   it('audio-player/seek: the waveform is a slider with the time as text, and the keys move it', async () => {
@@ -251,6 +282,20 @@ describe('AudioPlayer', () => {
     expect(button('Play audio')).toBeTruthy()
   })
 
+  it('audio-player/loading: after a press before the address, the item starts when the address comes', async () => {
+    const onPause = vi.fn()
+    // An app that has no types can give the address later.
+    const item = (src?: string) => <AudioPlayer src={src as string} title="Voice note" duration={42} onPause={onPause} />
+    const { rerender } = render(item())
+    await userEvent.click(button('Play audio'))
+    // The browser starts the item with no new event play.
+    rerender(item('note.mp3'))
+    fireEvent.playing(audioOf('Voice note'))
+    expect(onPause).not.toHaveBeenCalled()
+    await userEvent.click(button('Pause audio'))
+    expect([onPause.mock.calls.length, button('Play audio') !== null]).toEqual([1, true])
+  })
+
   it('audio-player/speed: 1, 1.5, 2, and then 1 again', async () => {
     render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} locale="en" />)
     const audio = audioOf('Voice note')
@@ -334,7 +379,9 @@ describe('AudioPlayer', () => {
 
   it('audio-player/keyboard: Tab goes to the control, the waveform, and the speed; Space and Enter operate the buttons', async () => {
     const user = userEvent.setup()
-    render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} />)
+    const { container } = render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} />)
+    // Safari goes past a native control that does not have this value.
+    expect([...container.querySelectorAll('button, input')].map((el) => el.getAttribute('tabindex'))).toEqual(['0', '0', '0'])
     await user.tab()
     expect(document.activeElement).toBe(button('Play audio'))
     await user.keyboard(' ')
@@ -351,6 +398,7 @@ describe('AudioPlayer', () => {
     expect(playButton).toContain('size-[max(var(--mono-audio-player-play-size),var(--mono-size-target-min))]')
     expect(waveBars).toContain(`@max-[${contract.geometry['waveform.wide-from-width']?.value}px]`)
     expect(waveBars).toContain(`@max-[${contract.geometry['waveform.compact-below-width']?.value}px]`)
+    expect(waveBars).toContain(`@max-[${contract.geometry['waveform.small-below-width']?.value}px]`)
   })
 
   it('audio-player/motion: reduced motion removes the press scale', () => {
@@ -358,9 +406,8 @@ describe('AudioPlayer', () => {
     expect(playButton).toContain('[[data-motion=reduced]_&]:[--audio-press:1]')
   })
 
-  it('audio-player/moment: press for the control, select for the speed, and no direct haptic', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('audio-player/moment: press for the control, select for the speed, no haptic, and no sound but the item', async () => {
+    const feedback = watchFeedback()
     const events: MomentEvent[] = []
     render(
       <MomentProvider onMoment={(e) => events.push(e)}>
@@ -374,6 +421,12 @@ describe('AudioPlayer', () => {
       ['audio-player', 'press'],
       ['audio-player', 'select'],
     ])
-    expect(vibrate).not.toHaveBeenCalled()
+    // The one sound is the item of the player.
+    expect(feedback.calls).toEqual(['play'])
+  })
+
+  it('audio-player/role: a translation that is missing keeps the English text', () => {
+    render(<AudioPlayer src="note.mp3" title="Voice note" duration={42} messages={{ play: undefined, seekValue: undefined, speed: () => 'Vitesse' }} />)
+    expect([button('Play audio') !== null, button('Vitesse') !== null, screen.getByRole('slider').getAttribute('aria-valuetext')]).toEqual([true, true, '0:00 of 0:42'])
   })
 })
