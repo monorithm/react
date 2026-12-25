@@ -112,25 +112,25 @@ export type AlertLayout = 'beside' | 'below'
 /** The text and the action, 12 px apart. The two layouts have the same elements, thus a change keeps the focus. */
 export const alertContents: Record<AlertLayout, string> = {
   // alert/action-space: with too little space for the text, the action goes below it.
-  beside: 'flex min-w-0 flex-1 flex-wrap items-start gap-(--mono-alert-icon-gap)',
+  beside: 'flex min-w-0 flex-1 flex-wrap items-start gap-x-[calc(var(--mono-alert-icon-gap)_-_var(--alert-end,0px))] gap-y-(--mono-alert-icon-gap)',
   below: 'flex min-w-0 flex-1 flex-col gap-(--mono-alert-icon-gap)',
 }
 /** The box of the title and the text. */
 export const alertMessages: Record<AlertLayout, string> = {
-  beside: 'min-w-0 flex-[1_1_min(100%,var(--mono-alert-text-min-width))]',
-  below: 'min-w-0',
+  beside: 'min-w-0 flex-[1_1_min(100%,calc(var(--mono-alert-text-min-width)_+_var(--alert-end,0px)))] pe-[var(--alert-end,0px)]',
+  below: 'min-w-0 pe-[var(--alert-end,0px)]',
 }
 /** The box of the action. alert/action-space: a long label goes to a second line. */
 export const alertAction = 'flex min-w-0 max-w-full'
 
-/** alert/gaps: 4 px between the action and the close button, 12 px between the text and the close button. */
-export const alertCloseGaps = {
-  action: 'ms-(--mono-alert-actions-gap)',
-  text: 'ms-(--mono-alert-icon-gap)',
-}
+/**
+ * alert/gaps: 4 px between the action and the close button, 12 px between the text and the close button. The text of an alert
+ * with a close button has the difference as a space at its end. Thus the two gaps are correct when the action goes below the text.
+ */
+export const alertEnd = '[--alert-end:calc(var(--mono-alert-icon-gap)_-_var(--mono-alert-actions-gap))]'
 /** The box of the close button: a small ghost Icon button on the fill of the tone. */
 export const alertClose = [
-  'inline-flex shrink-0',
+  'inline-flex shrink-0 ms-(--mono-alert-actions-gap)',
   // alert/hover: the icon has the secondary text color, and the strong text color at hover. Tailwind puts hover: in
   // @media (hover: hover), thus only a device with hover shows it. The ghost variant does not set --btn-label.
   '[--btn-label:var(--mono-color-role-fg-2)] hover:[--btn-label:var(--mono-color-role-fg-strong)]',
