@@ -23,7 +23,10 @@ describe('Steps', () => {
 
   it('steps/role: a list with its name and an item for each step, and axe finds no violation', async () => {
     const { container } = render(<Steps label="Checkout steps" steps={steps} current={1} />)
-    expect(within(screen.getByRole('list', { name: 'Checkout steps' })).getAllByRole('listitem')).toHaveLength(3)
+    const list = screen.getByRole('list', { name: 'Checkout steps' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3)
+    // Safari removes the role from a list with no bullets, thus the list has the role itself.
+    expect(list.getAttribute('role')).toBe('list')
     expect(await violations(container)).toEqual([])
   })
 
@@ -36,6 +39,11 @@ describe('Steps', () => {
   it('steps/state-text: the app gives the states in its language', () => {
     render(<Steps label="Checkout steps" steps={steps} current={1} doneLabel="Fait" currentLabel="En cours" upcomingLabel="Pas fait" />)
     expect(items().map((el) => el.textContent)).toEqual(['1 Delivery, Fait', '2 Payment, En cours', '3 Confirm, Pas fait'])
+  })
+
+  it('steps/state-text: the numbers have the digits of the locale', () => {
+    render(<Steps label="Checkout steps" steps={steps} current={1} locale="ar-EG" />)
+    expect(items().map((el) => el.textContent?.[0])).toEqual(['\u0661', '\u0662', '\u0663'])
   })
 
   it('steps/one-current: the steps before the current step are completed; at the end, all have the check', () => {

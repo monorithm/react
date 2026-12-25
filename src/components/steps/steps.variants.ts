@@ -33,20 +33,30 @@ export const narrowLines: Record<StepCount, string> = {
   few: '@max-md:[--mono-steps-line-min-length:var(--mono-steps-line-min-length-narrow)]',
   many: '@max-xl:[--mono-steps-line-min-length:var(--mono-steps-line-min-length-narrow)]',
 }
-export const lineColors = { done: 'bg-mono-accent', rest: 'bg-mono-line' } as const
+export const lineColors = { done: 'bg-mono-accent forced-colors:bg-[Highlight]', rest: 'bg-mono-line forced-colors:bg-[CanvasText]' } as const
 
 export const body = 'flex min-w-0 items-center gap-(--mono-steps-label-gap)'
 export const mark = [
   'inline-flex size-(--mono-steps-mark-size) shrink-0 items-center justify-center rounded-mono-full',
-  'text-mono-caption tabular-nums',
+  // steps/style: a larger text of the user makes the number larger only while it stays in the mark.
+  'text-(length:--steps-number) leading-none tabular-nums [--steps-number:min(var(--mono-font-size-caption),var(--mono-steps-number-max-size))]',
   // steps/motion: the colors change in dur-fast. Nothing moves.
   'transition-[background-color,box-shadow,color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
 ].join(' ')
-/** steps/state-sign: the accent fill with a check, the ring of 2 px, and the ring of 1 px. */
+/**
+ * steps/state-sign: the accent fill with a check, the ring of 2 px, and the ring of 1 px. steps/forced-colors: the browser
+ * removes the fill and the shadow. A system color and a border of the same width then show them.
+ */
 export const marks: Record<StepsState, string> = {
-  done: 'bg-mono-accent text-mono-accent-fg',
-  current: 'text-mono-accent-text shadow-[inset_0_0_0_var(--mono-steps-current-ring)_var(--mono-color-role-accent)]',
-  upcoming: 'text-mono-fg-muted shadow-[inset_0_0_0_var(--mono-steps-upcoming-ring)_var(--mono-color-role-line-strong)]',
+  done: 'bg-mono-accent text-mono-accent-fg forced-colors:forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]',
+  current: [
+    'text-mono-accent-text shadow-[inset_0_0_0_var(--mono-steps-current-ring)_var(--mono-color-role-accent)]',
+    'forced-colors:border-(length:--mono-steps-current-ring) forced-colors:border-[Highlight]',
+  ].join(' '),
+  upcoming: [
+    'text-mono-fg-muted shadow-[inset_0_0_0_var(--mono-steps-upcoming-ring)_var(--mono-color-role-line-strong)]',
+    'forced-colors:border-(length:--mono-steps-upcoming-ring) forced-colors:border-[CanvasText]',
+  ].join(' '),
 }
 export const check = 'size-(--mono-steps-check-size)'
 
