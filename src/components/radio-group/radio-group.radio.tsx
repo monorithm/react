@@ -87,7 +87,7 @@ export function Radio({
         {control}
         {text}
         {detail ? (
-          <span data-part="detail" className="shrink-0 whitespace-nowrap text-mono-small text-mono-fg-strong tabular-nums">
+          <span data-part="detail" className="shrink-0 whitespace-nowrap text-mono-small text-mono-fg-strong tabular-nums [label:has([data-disabled])_&]:opacity-(--mono-opacity-disabled)">
             {detail}
           </span>
         ) : null}

@@ -3,9 +3,10 @@
 /** The sizes of the icon of the error, for the shared look of the error of a field (radio-group/error). */
 export const radioGroupVars = '[--field-icon:var(--mono-radio-group-error-icon)] [--field-icon-gap:var(--mono-radio-group-error-icon-gap)]'
 
-/** The name of the group. The word optional has the muted text color (radio-group/optional). */
-export const radioGroupLabel = 'mb-1 text-mono-small text-mono-fg-2'
-export const radioGroupOptional = 'text-mono-fg-muted'
+/** The name of the group, 6 px above the options (radio-group/label). The word optional has the muted text color (radio-group/optional). */
+export const radioGroupLabel = { list: 'mb-(--mono-radio-group-label-gap)', cards: '-mb-[calc(var(--mono-radio-group-cards-gap)-var(--mono-radio-group-label-gap))]' } as const
+export const radioGroupName = 'text-mono-small font-mono-strong text-mono-fg-2'
+export const radioGroupOptional = 'font-mono-regular text-mono-fg-muted'
 
 /** The help text or the error, below the options. The gap of the cards is there in the cards variant. */
 export const radioGroupMessage = { list: 'mt-(--mono-radio-group-help-gap)', cards: '' } as const
@@ -25,7 +26,8 @@ export const radioRing = [
 
 /** The dot: the sign of the selected option. */
 export const radioDot = [
-  'size-(--mono-radio-group-dot-size) rounded-mono-full bg-mono-accent',
+  // radio-group/forced-colors: the browser removes the fill. The highlight color of the system then shows the dot.
+  'size-(--mono-radio-group-dot-size) rounded-mono-full bg-mono-accent forced-colors:bg-[Highlight]',
   // radio-group/motion: the dot grows with spring-control, or with spring-quick when the keyboard moves the selection.
   'scale-0 data-[checked]:scale-100',
   'transition-[scale] duration-(--mono-spring-control-duration) ease-(--mono-spring-control)',

@@ -11,7 +11,7 @@ import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { focusOption, useFocusRef } from '@monorithm/react/hooks/use-focus-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { RadioGroupContext, type RadioGroupVariant } from './radio-group.context'
-import { radioGroupLabel, radioGroupMessage, radioGroupOptional, radioGroupVars } from './radio-group.variants'
+import { radioGroupLabel, radioGroupMessage, radioGroupName, radioGroupOptional, radioGroupVars } from './radio-group.variants'
 
 export interface RadioGroupProps {
   /** The name of the group, for example "Delivery method" (radio-group/name). */
@@ -127,7 +127,7 @@ export function RadioGroup({
       }}
       className={cx('flex flex-col', variant === 'cards' && 'gap-(--mono-radio-group-cards-gap)', radioGroupVars, className)}
     >
-      <span id={labelId} data-part="label" className={radioGroupLabel}>
+      <span id={labelId} data-part="label" className={cx(radioGroupName, radioGroupLabel[variant])}>
         {label}
         {optional ? (
           <>
