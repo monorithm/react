@@ -1,15 +1,16 @@
-// The App bar of the language (contract: ir/contracts/app-bar.json): the header of the web shell, and the two bars of the
-// phone layout. The buttons in the bar bring their behavior and their moment press (app-bar/moment).
-import type { MouseEvent, ReactNode, Ref } from 'react'
+// The App bar of the language (contract: ir/contracts/app-bar.json): the header of the web shell, and the three bars of the
+// phone layout. The buttons in the bar bring their behavior and their moment press (app-bar/moment). The switcher of the
+// account is in app-bar.switcher.tsx.
+import type { HTMLAttributes, MouseEvent, ReactNode, Ref } from 'react'
 import { IconButton } from '../icon-button'
 import { IconBack } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
-import { bar, barLines, content, end, phoneEnd, rows, separator, start, titles } from './app-bar.variants'
+import { bar, barLines, brand as brandClass, content, end, phoneEnd, rows, separator, start, switcherSlot, titles, titleText, type AppBarVariant } from './app-bar.variants'
 
-interface CommonProps {
+/** The other attributes, for example data-testid, go to the root. */
+interface CommonProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title'> {
   /** The actions at the end side. In the header: search, then the account (app-bar/end). */
   end?: ReactNode
-  id?: string
   className?: string
   ref?: Ref<HTMLElement>
 }
@@ -19,7 +20,10 @@ export interface AppBarHeaderProps extends CommonProps {
   variant?: 'header'
   /** The control of the sidebar. A line separates it from the mark and the breadcrumb. */
   start?: ReactNode
-  /** The mark of the product. */
+  /**
+   * The mark of the product, with its name. A text stays on one line and ends with an ellipsis (app-bar/long-title). In an
+   * element, give the name one line, for example `<Text inline strong lines={1}>`.
+   */
   brand?: ReactNode
   /** The breadcrumb. */
   children?: ReactNode
@@ -37,6 +41,13 @@ export interface AppBarPrimaryProps extends PhoneProps {
   variant: 'primary'
 }
 
+/** The bar of the first screen of an account in the phone layout. Put the main heading in the content (app-bar/switcher). */
+export interface AppBarAccountProps extends CommonProps {
+  variant: 'account'
+  /** An AppBarSwitcher, or an overlay with an AppBarSwitcher as its trigger. */
+  switcher: ReactNode
+}
+
 /** The bar of a detail screen in the phone layout (app-bar/detail). */
 export interface AppBarDetailProps extends PhoneProps {
   variant: 'detail'
@@ -46,16 +57,30 @@ export interface AppBarDetailProps extends PhoneProps {
   onBack: (event: MouseEvent<HTMLButtonElement>) => void
 }
 
-export type AppBarProps = AppBarHeaderProps | AppBarPrimaryProps | AppBarDetailProps
+export type AppBarProps = AppBarHeaderProps | AppBarPrimaryProps | AppBarAccountProps | AppBarDetailProps
+
+/** The props of all the variants. A prop of a different variant has no value. */
+type AllProps = CommonProps & { variant?: AppBarVariant } & Omit<AppBarHeaderProps, keyof CommonProps | 'variant'> &
+  Partial<Omit<AppBarAccountProps & AppBarDetailProps, keyof CommonProps | 'variant'>>
 
 export function AppBar(props: AppBarProps) {
-  const { id, className, ref } = props
-  const variant = props.variant ?? 'header'
+  const { variant = 'header', start, brand, children, switcher, title, headingLevel, backLabel, onBack, end, className, ref, ...native } = props as AllProps
   return (
     // app-bar/role: a header element is the banner when it is not in an article, a main, or a section.
-    <header ref={ref} id={id} data-mono="app-bar" data-variant={variant} className={cx(bar, barLines[variant], className)}>
+    <header {...native} ref={ref} data-mono="app-bar" data-variant={variant} className={cx(bar, barLines[variant], className)}>
       <div data-part="row" className={rows[variant]}>
-        {props.variant === 'primary' || props.variant === 'detail' ? <PhoneRow {...props} /> : <HeaderRow {...props} />}
+        {props.variant === 'primary' || props.variant === 'detail' ? (
+          <PhoneRow {...props} />
+        ) : variant === 'account' ? (
+          <>
+            <div className={switcherSlot}>{switcher}</div>
+            <div data-part="end" className={phoneEnd}>
+              {end}
+            </div>
+          </>
+        ) : (
+          <HeaderRow {...{ start, brand, children, end }} />
+        )}
       </div>
     </header>
   )
@@ -71,8 +96,8 @@ function HeaderRow({ start: startSlot, brand, children, end: endSlot }: AppBarHe
         </div>
       ) : null}
       {brand ? (
-        <div data-part="brand" className={start}>
-          {brand}
+        <div data-part="brand" className={brandClass}>
+          {typeof brand === 'string' ? <bdi className={titleText}>{brand}</bdi> : brand}
         </div>
       ) : null}
       <div data-part="content" className={content}>
@@ -103,7 +128,8 @@ function PhoneRow(props: AppBarPrimaryProps | AppBarDetailProps) {
         </div>
       ) : null}
       <Heading data-part="title" className={titles[props.variant]}>
-        {props.title}
+        {/* app-bar/direction: bdi keeps the direction of the script. Thus the ellipsis is at the end of the title. */}
+        <bdi className={titleText}>{props.title}</bdi>
       </Heading>
       {actions}
     </>
