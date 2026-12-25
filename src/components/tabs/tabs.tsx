@@ -3,8 +3,9 @@
 // tokens and the geometry of the contract give the look (tabs.variants.ts).
 import { DirectionProvider, type TextDirection, useDirection } from '@base-ui/react/direction-provider'
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
-import { type FocusEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type FocusEvent, type HTMLAttributes, type ReactNode, type Ref, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
+import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { TabsPanel } from './tabs.panel'
 import { revealTab } from './tabs.scroll'
@@ -12,7 +13,7 @@ import { TabsTab } from './tabs.tab'
 import { indicator, indicatorHeights, list, panels, root, scroller, type Size } from './tabs.variants'
 
 /** One view of the tabs. */
-export interface TabItem {
+export interface TabsItem {
   value: string
   /** The name of the view, for example "Products": a short label (tabs/name). The accessible name starts with it. */
   label: string
@@ -25,11 +26,12 @@ export interface TabItem {
   disabledReason?: string
 }
 
-export interface TabsProps {
+/** The description (aria-describedby) goes to the tab list. The other attributes, for example data-testid, go to the root. */
+export interface TabsProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'defaultValue'> {
   /** The name of the tab list, for example "Storefront" (tabs/name). */
   label: string
   /** The views: two to six tabs (tabs/use). */
-  tabs: readonly TabItem[]
+  tabs: readonly TabsItem[]
   value?: string
   /** The selected tab at the start. The default is the first tab that is not disabled. */
   defaultValue?: string
@@ -39,20 +41,37 @@ export interface TabsProps {
   size?: Size
   /** The locale of the number format of a count, for example "ar-EG". The default is the locale of the runtime (tabs/count). */
   locale?: Intl.LocalesArgument
-  id?: string
   className?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 /** The direction of the layout of an element: the CSS direction, or the dir attribute of an ancestor. */
 const directionOf = (element: HTMLElement): TextDirection =>
   getComputedStyle(element).direction === 'rtl' || element.closest('[dir]')?.getAttribute('dir')?.toLowerCase() === 'rtl' ? 'rtl' : 'ltr'
 
-export function Tabs({ label, tabs, value, defaultValue, onValueChange, size = 'md', locale, id, className }: TabsProps) {
+export function Tabs({
+  label,
+  tabs,
+  value,
+  defaultValue,
+  onValueChange,
+  size = 'md',
+  locale,
+  className,
+  ref: outerRef,
+  onFocusCapture,
+  'aria-describedby': describedBy,
+  ...native
+}: TabsProps) {
   const emit = useMoment('tabs')
   const ref = useRef<HTMLDivElement>(null)
+  useImperativeHandle(outerRef, () => ref.current as HTMLDivElement, [])
   const scrollRef = useRef<HTMLDivElement>(null)
-  // tabs/panel: one tab is selected at all times. With no value, the first tab that is not disabled.
-  const [inner, setInner] = useState(() => defaultValue ?? (tabs.find((t) => !t.disabled) ?? tabs[0])?.value)
+  // tabs/panel: one tab is selected at all times. With no value, or when the app removes the selected tab, the first tab
+  // that is not disabled.
+  const first = (tabs.find((t) => !t.disabled) ?? tabs[0])?.value
+  const [inner, setInner] = useState(defaultValue ?? first)
+  if (inner !== first && !tabs.some((t) => t.value === inner)) setInner(first)
   const current = value ?? inner
   // tabs/motion-keyboard: the last input. A key selects spring-quick for the indicator, a pointer spring-control.
   const [input, setInput] = useState<'pointer' | 'keyboard'>('pointer')
@@ -73,6 +92,14 @@ export function Tabs({ label, tabs, value, defaultValue, onValueChange, size = '
     if (ref.current) setLayoutDirection(directionOf(ref.current))
   }
   useLayoutEffect(readDirection, [])
+  // tabs/focus-stays: the item with the focus goes away with its panel, or the app removes the tab with the focus.
+  // If the app keeps the value of a tab that is not there, the focus goes to the first tab, and this selects it.
+  useKeptFocus(
+    ref,
+    () =>
+      scrollRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+      scrollRef.current?.querySelector<HTMLElement>('[role="tab"]:not([aria-disabled="true"])'),
+  )
   // tabs/overflow-focus: at a change of the selection, the list scrolls until all of the selected tab shows.
   useLayoutEffect(() => {
     const selected = scrollRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
@@ -81,8 +108,8 @@ export function Tabs({ label, tabs, value, defaultValue, onValueChange, size = '
   return (
     <DirectionProvider direction={layoutDirection ?? contextDirection}>
       <BaseTabs.Root
+        {...native}
         ref={ref}
-        id={id}
         data-mono="tabs"
         data-size={size}
         data-input={input}
@@ -96,7 +123,10 @@ export function Tabs({ label, tabs, value, defaultValue, onValueChange, size = '
           setInner(next as string)
           onValueChange?.(next as string)
         }}
-        onFocusCapture={readDirection}
+        onFocusCapture={(event: FocusEvent<HTMLDivElement>) => {
+          readDirection()
+          onFocusCapture?.(event)
+        }}
         className={cx(root, className)}
       >
         <div ref={scrollRef} data-part="scroller" className={scroller}>
@@ -104,6 +134,7 @@ export function Tabs({ label, tabs, value, defaultValue, onValueChange, size = '
             // tabs/arrow-keys: the selection follows the focus.
             activateOnFocus
             aria-label={label}
+            aria-describedby={describedBy}
             data-part="list"
             onKeyDownCapture={() => startInput('keyboard')}
             onPointerDownCapture={() => startInput('pointer')}
