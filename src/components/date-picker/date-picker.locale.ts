@@ -331,6 +331,8 @@ export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory
       .formatToParts(toDate(SAMPLE))
       .map(({ type, value }) => ({ type: typeOf(type), value: value.replace(MARKS, '') }))
 
+  /** The field can read the numbers of a date in the sequence of the locale. */
+  let operates: boolean | undefined
   /** The date of a text in the calendar of the field. */
   const read = (clean: string) => (gregorian ? (typed(clean) ?? own(clean)) : (own(clean) ?? typed(clean)))
   /** The date of the numbers and of the name of a month. */
@@ -407,14 +409,18 @@ export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory
     addMonths,
     addYears,
     dayOfWeek: (iso) => (weekdayOf(iso) - first + 7) % 7,
-    pattern: (letters) =>
-      // The Hebrew calendar has no month numbers.
-      Number.isNaN(Number.parseInt(parts(SAMPLE).month, 10))
-        ? short().format(toDate(SAMPLE))
-        : sequence()
-            .map(({ type, value }) => (type === 'day' || type === 'month' || type === 'year' ? letters[type] : value))
-            .join('')
-            .trim(),
+    pattern: (letters) => {
+      const fill = (texts: Record<string, string>) =>
+        sequence()
+          .map(({ type, value }) => texts[type] ?? value)
+          .join('')
+          .trim()
+      const { year, month, day } = parts(SAMPLE)
+      // The Hebrew calendar has no month numbers. In Chinese, the numbers of the Chinese calendar have no sign between them. The
+      // field cannot read such a sequence, thus the placeholder is a full date.
+      operates ??= gregorian || japanese || (!Number.isNaN(Number.parseInt(month, 10)) && parse(fill({ year: String(year), month, day: String(day) })) === SAMPLE)
+      return operates ? fill({ ...letters }) : short().format(toDate(SAMPLE))
+    },
     read,
     parse,
   }

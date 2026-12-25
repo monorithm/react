@@ -36,7 +36,8 @@ const defaults: DatePickerMessages = {
 
 /** The text of the user, while the field does not show its date with the month as a word (date-picker/format). */
 interface TypedText {
-  text: string
+  /** null: a part of a date in the date picker of the system. Only the browser knows it. */
+  text: string | null
   /** The date of the text in ISO 8601, also when it is not permitted. null: the text is not a date. */
   iso: string | null
   /** The date that the app got for the text. */
@@ -53,15 +54,15 @@ export interface DatePickerState {
   typed: TypedText | null
   /** The field has a text, and the text gives no date or a date that is not permitted (date-picker/not-permitted). */
   wrong: boolean
-  /** Sets the text of the user, and its date. The result tells if the date of the field changes. */
-  write: (text: string, iso: string | null) => boolean
+  /** Sets the text of the user, and its date. null is a part of a date. The result tells if the date of the field changes. */
+  write: (text: string | null, iso: string | null) => boolean
   /** Sets the date, and removes the text of the user. The result tells if the date changes. */
   select: (iso: string | null) => boolean
   /** Removes the text of the user: the field shows its date. */
   settle: () => void
   /** The cause that a date in ISO 8601 is not permitted, or undefined. null is a text that is not a date. */
   problem: (iso: string | null) => string | undefined
-  /** The sequence of a typed date. */
+  /** The text of the empty input. The default is the sequence of a typed date: "DD/MM/YYYY". */
   placeholder: string
 }
 
@@ -126,7 +127,7 @@ export function useDatePicker(props: DatePickerProps, root: RefObject<Element | 
     limits,
     selected,
     typed,
-    wrong: !disabled && typed !== null && typed.text.trim() !== '' && date === null,
+    wrong: !disabled && typed !== null && typed.text?.trim() !== '' && date === null,
     write: (text, iso) => {
       const told = permitted(iso)
       setTyped({ text, iso, told })
