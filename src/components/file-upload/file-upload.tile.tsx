@@ -154,7 +154,8 @@ export function Tile({ item, messages, position, count, cover, held, lifted, dis
       ) : null}
       {disabled ? null : (
         <span className={look.remove}>
-          <MediaButton label={(pending ? messages.cancelName : messages.removeName)(name)} icon={<IconClose />} data-part="remove" onClick={() => onRemove(id)} />
+          {/* The button has its own tip, thus the browser does not show the title of the tile at the button. */}
+          <MediaButton title="" label={(pending ? messages.cancelName : messages.removeName)(name)} icon={<IconClose />} data-part="remove" onClick={() => onRemove(id)} />
         </span>
       )}
     </li>
