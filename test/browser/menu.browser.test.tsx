@@ -174,6 +174,8 @@ async function openMenu(id: string, popup = MENU) {
   await page.locator(trigger(id)).click()
   await page.locator(popup).waitFor()
   await page.waitForTimeout(400)
+  // On a computer with much work, the motion can be later than this time.
+  await page.locator(popup).evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((motion) => motion.finished)))
 }
 
 /** The computed values of the motion of an element in a state: the transition, and the values at the start. */
