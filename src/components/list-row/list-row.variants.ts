@@ -74,4 +74,5 @@ export const chevron =
  * list-row/list: plain rows have no line and no gap between them, and outline rows have a gap.
  */
 export const list = 'm-0 flex min-w-0 list-none flex-col p-0'
-export const item = 'min-w-0 not-first:has-[>[data-variant=outline]]:mt-(--mono-list-row-list-gap)'
+/** The trigger of a menu is not a direct child of the item: the menu has an element of its own around it. */
+export const item = 'min-w-0 not-first:has-[[data-mono=list-row][data-variant=outline]]:mt-(--mono-list-row-list-gap)'

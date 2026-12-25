@@ -8,11 +8,12 @@ import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevronRight } from '@monorithm/react/icons'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { isEmpty } from '@monorithm/react/lib/is-empty'
+import { useRowFocus } from './list-row.focus'
 import { chevron as chevronClass, content, end, type ListRowVariant, row, rows, rowStates, start as startClass, text as textClass, textCode, texts, title as titleClass, value as valueClass } from './list-row.variants'
 
 /**
- * The other attributes and handlers go to the row. Thus the row can be the trigger of an overlay, and a row with a URL can
- * have the attributes of a link, for example `download` or `target`.
+ * The other attributes and handlers go to the row. Thus the row can be the trigger of an overlay. A row with a URL can have
+ * the attributes of a link, for example `download` or `target`.
  */
 export interface ListRowProps extends Omit<AnchorHTMLAttributes<HTMLElement>, 'children' | 'title' | 'type' | 'onClick'> {
   /** An avatar, an image, or an icon at the start side. Assistive technology does not read it (list-row/name). */
@@ -68,6 +69,7 @@ export function ListRow({
   const own = useRef<HTMLElement>(null)
   // list-row/disabled: a disabled link does not use the link of the router. The new element keeps the focus.
   const control = useControlRef(own, ref)
+  const keepFocus = useRowFocus(own)
   const reason = disabled && disabledReason ? reasonId : undefined
   const props = {
     ...native,
@@ -78,6 +80,7 @@ export function ListRow({
     'aria-describedby': describedBy(describedByProp, reason),
     className: cx(row, rows[variant], rowStates[disabled ? 'disabled' : 'default'], className),
     onClick(event: MouseEvent<HTMLElement>) {
+      keepFocus(event)
       // list-row/moment: the click comes at the release, or at Enter.
       emit('press')
       onClick?.(event)

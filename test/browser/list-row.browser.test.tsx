@@ -76,9 +76,13 @@ const low = renderToStaticMarkup(
     ))}
   </div>,
 )
+/** The second row is the trigger of a menu: the menu has an element of its own around it. */
 const edges = renderToStaticMarkup(
   <List label="Orders" style={{ marginInline: -8 }}>
     <ListRow className="info" {...order} />
+    <span style={{ display: 'contents' }}>
+      <ListRow className="trigger" variant="outline" title="Sequence" />
+    </span>
   </List>,
 )
 
@@ -166,6 +170,8 @@ describe('List row in Chrome', () => {
     expect(second.y - (first.y + first.height)).toBe(0)
     const a = await box(page, '#dark .outline')
     expect((await box(page, '#dark .second')).y - (a.y + a.height)).toBe(8)
+    const above = await box(page, '#edges .info')
+    expect((await box(page, '#edges .trigger')).y - (above.y + above.height)).toBe(8)
     // A list with a negative margin goes to the two edges of the screen, thus the fill of its rows also does.
     const [screen, row] = [await box(page, '#edges'), await box(page, '#edges .info')]
     expect([row.x, row.width]).toEqual([screen.x, screen.width])
