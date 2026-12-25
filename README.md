@@ -46,6 +46,8 @@ import { Button, FeedbackProvider, Switch } from '@monorithm/react'
 </FeedbackProvider>
 ```
 
+The build has one file for each module. A module that uses a hook or a handler starts with `'use client'`, thus a server component of React can import the package. The helpers with no state, for example `formatMinor` and `dataTableView`, and the icons also run on the server.
+
 The axes of the language: `data-theme` (`dark`, `light`) and `data-density` (`pointer`, `touch`) on an element apply to the elements in it. With no attribute, the system setting applies. `data-motion="reduced"` stops the motion, as the reduced-motion setting of the system does.
 
 ## How the package gets the language
@@ -85,7 +87,7 @@ A relative import starts with `./` or `../`, for example `./button.spinner` or `
 
 ## The tests
 
-`yarn test` runs two kinds of tests. `yarn test:unit` and `yarn test:browser` run one kind. Each test name starts with the id of a clause of the contract, for example `switch/keyboard`.
+`yarn test` runs two kinds of tests. `yarn test:unit` and `yarn test:browser` run one kind. After `yarn build`, `yarn test:server` examines the build as a React server sees it. Each test name starts with the id of a clause of the contract, for example `switch/keyboard`.
 
 - In jsdom: the role, the name, the keyboard, the target, the moment, the disabled state, and an axe audit.
 - In the Chrome of the computer: the sizes of each density, the right-to-left layout, and the focus ring. Also the colors of each theme, the states, and the motion. These tests compile the real CSS with Tailwind and measure the rendered components.

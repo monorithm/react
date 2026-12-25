@@ -52,6 +52,9 @@ jobs:
       - name: Build
         run: yarn build
 
+      - name: The build in a React server
+        run: yarn test:server
+
   unit:
     name: Unit tests ${{ matrix.shard }}
     runs-on: ubuntu-latest
