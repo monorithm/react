@@ -9,7 +9,7 @@ import { Alert } from '../alert'
 import { dataOf } from '../combobox/combobox.control'
 import type { PhoneFieldMessages } from '../phone-field'
 import { isCountry, regionWords } from '../phone-field/phone-field.number'
-import { type AddressFieldFormat, type AddressFieldTexts, countryName, hasLocation, isPersonal, type PartErrors } from './address-field.format'
+import { type AddressFieldFormat, type AddressFieldTexts, autofillOf, countryName, hasLocation, isPersonal, type PartErrors } from './address-field.format'
 import {
   type AddressFieldLocation,
   AddressLocationField,
@@ -72,6 +72,16 @@ export interface AddressFieldProps {
    */
   locale?: Intl.LocalesArgument
   messages?: Partial<AddressFieldMessages>
+  /**
+   * The errors of the app, for example of the server: `{ city: 'We do not deliver to this city.' }`. The names are the parts of
+   * the country, `country`, and `location`. The error of the field itself comes first (address-field/error-timing).
+   */
+  errors?: Partial<Record<string, string>>
+  /**
+   * The autofill group, when a form has two addresses: "shipping" or "billing". Without it, the browser fills the two with the
+   * same address. "off" is no autofill (address-field/autofill).
+   */
+  autoComplete?: string
   disabled?: boolean
   /** The cause of the disabled state. It shows below the country (address-field/disabled). */
   disabledReason?: string
@@ -100,6 +110,8 @@ export function AddressField(props: AddressFieldProps) {
   const { format, sent, round } = address
   const { country } = address.value
   const parts = format?.parts ?? []
+  /** address-field/disabled: a disabled address shows no error. */
+  const errorOf = (part: string) => (disabled ? undefined : props.errors?.[part])
 
   const language = locale === undefined ? undefined : String(locale)
   const countries = useMemo(() => {
@@ -132,9 +144,9 @@ export function AddressField(props: AddressFieldProps) {
           onChange={address.changeCountry}
           help={format?.note}
           // address-field/country: the app has no format for the country of a saved address.
-          error={address.shown.includes(COUNTRY) ? messages.missingOption : undefined}
+          error={address.shown.includes(COUNTRY) ? messages.missingOption : errorOf(COUNTRY)}
           required
-          autoComplete="country"
+          autoComplete={autofillOf(props.autoComplete, 'country')}
           disabled={disabled}
           disabledReason={props.disabledReason}
           name={nameOf(COUNTRY)}
@@ -155,7 +167,17 @@ export function AddressField(props: AddressFieldProps) {
           data-name={part.part}
           className={cx(addressCell, addressShare[part.width ?? 'full'])}
         >
-          <AddressPartField part={part} address={address} messages={messages} locale={locale} disabled={disabled} name={nameOf(part.part)} form={form} />
+          <AddressPartField
+            part={part}
+            address={address}
+            messages={messages}
+            locale={locale}
+            error={errorOf(part.part)}
+            group={props.autoComplete}
+            disabled={disabled}
+            name={nameOf(part.part)}
+            form={form}
+          />
         </div>
       ))}
       {spec && hasLocation(spec, address.value) ? (
@@ -164,6 +186,7 @@ export function AddressField(props: AddressFieldProps) {
           spec={spec}
           address={address}
           messages={messages}
+          error={errorOf(LOCATION)}
           optionalLabel={messages.optional}
           disabled={disabled}
           name={name}

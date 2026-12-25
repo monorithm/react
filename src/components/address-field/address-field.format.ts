@@ -84,8 +84,12 @@ export const usualParts: Record<string, Pick<AddressFieldPart, 'autoComplete' | 
   city: { autoComplete: 'address-level2' },
   region: { autoComplete: 'address-level1' },
   postalCode: { autoComplete: 'postal-code' },
+  phone: { autoComplete: 'tel-national' },
   instructions: { autoComplete: 'off' },
 }
+/** The autofill value of a part in the group of the address: "shipping postal-code" (address-field/autofill). */
+export const autofillOf = (group: string | undefined, value: string | undefined): AutoComplete =>
+  (group === 'off' ? group : !group || !value || value === 'off' ? value : `${group} ${value}`) as AutoComplete
 /** The parts that a different country keeps (address-field/keep). */
 const PERSONAL = ['name', 'phone', 'instructions']
 export const isPersonal = (part: string): boolean => PERSONAL.includes(part)
