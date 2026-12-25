@@ -12,6 +12,10 @@ let browser: Browser
 let page: Page
 const html = renderToStaticMarkup(<Breadcrumb items={[{ label: 'Sales', href: '#sales', icon: <IconStore /> }, { label: 'Overview' }]} />)
 const long = renderToStaticMarkup(<Breadcrumb items={[{ label: 'An area with a very long name in the header', href: '#a' }, { label: 'The current page' }]} />)
+const longPage = renderToStaticMarkup(
+  <Breadcrumb items={[{ label: 'Sales', href: '#a' }, { label: 'Orders', href: '#b' }, { label: 'A long name of the current page in the header' }]} />,
+)
+const action = renderToStaticMarkup(<Breadcrumb items={[{ label: 'Sales', onClick: () => {} }, { label: 'Overview' }]} />)
 
 beforeAll(async () => {
   ;({ browser, page } = await openPage(
@@ -22,6 +26,9 @@ beforeAll(async () => {
       cell('light', 'data-theme="light"', html),
       cell('dark', 'data-theme="dark"', html),
       cell('long', 'data-density="pointer"', long),
+      cell('long-rtl', 'data-density="pointer" dir="rtl"', long),
+      cell('action', 'data-density="pointer"', action),
+      ...[240, 320, 420].map((width) => `<div id="w${width}" data-density="pointer" style="width:${width}px">${longPage}</div>`),
     ].join(''),
   ))
 }, 60_000)
@@ -30,6 +37,17 @@ afterAll(async () => {
 })
 
 const current = (id: string) => `#${id} [aria-current="page"]`
+
+/** The first letter of a text is in the box of its element. Thus the ellipsis is at the end of the text. */
+const startShows = (selector: string) =>
+  page.locator(selector).first().evaluate((el) => {
+    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, 1)
+    const [letter, edge] = [range.getBoundingClientRect(), text.parentElement!.getBoundingClientRect()]
+    return letter.left >= edge.left - 0.5 && letter.right <= edge.right + 0.5
+  })
 
 describe('Breadcrumb in Chrome', () => {
   // The first test: the first link of the page gets the focus.
@@ -47,6 +65,10 @@ describe('Breadcrumb in Chrome', () => {
     expect(await style(page, '#dark a', 'color')).toBe('rgb(158, 158, 158)')
     expect(await style(page, current('dark'), 'color')).toBe('rgb(224, 224, 224)')
     expect(await style(page, current('light'), 'color')).toBe('rgb(30, 30, 30)')
+    // A level with an action and no URL has the look of a link.
+    for (const prop of ['color', 'font-size', 'font-family', 'padding', 'border-width', 'background-color', 'text-align', 'cursor', 'height']) {
+      expect([prop, await style(page, '#action button', prop)]).toEqual([prop, await style(page, '#pointer a', prop)])
+    }
   })
 
   it('breadcrumb/separator: 20 px wide, in the faint text color', async () => {
@@ -81,7 +103,21 @@ describe('Breadcrumb in Chrome', () => {
     expect(await page.locator('#long').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   })
 
+  it('breadcrumb/long: next to a long page, each level shows the start of its name and nothing overlaps', async () => {
+    for (const width of [240, 320, 420]) {
+      const items = await page.locator(`#w${width} li`).evaluateAll((list) => list.map((li) => {
+        const [item, name] = [li.getBoundingClientRect(), li.querySelector('[data-part="label"]')!.getBoundingClientRect()]
+        return { start: item.left, end: item.right, name: name.width, content: Math.max(...[...li.querySelectorAll('*')].map((el) => el.getBoundingClientRect().right)) }
+      }))
+      expect(items.slice(0, 2).every((item) => item.name >= 24)).toBe(true)
+      expect(items.every((item, i) => item.content <= item.end + 0.5 && item.end <= (items[i + 1]?.start ?? Infinity) + 0.5)).toBe(true)
+      expect(await page.locator(`#w${width}`).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    }
+  })
+
   it('breadcrumb/direction: in right-to-left, the area is at the right of the page', async () => {
     expect((await box(page, '#rtl a')).x).toBeGreaterThan((await box(page, current('rtl'))).x)
+    // A name keeps the direction of its script: the ellipsis does not take the start of a left-to-right name.
+    expect(await startShows('#long-rtl a [data-part="label"]')).toBe(true)
   })
 })
