@@ -3,6 +3,7 @@
 // With this condition, react has no hook and no context. A framework replaces each module with 'use client' by a
 // reference, and this script does the same. Thus the import stops if a module with a hook has no mark.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { registerHooks } from 'node:module'
 
 const REFERENCE = Symbol.for('react.client.reference')
@@ -26,9 +27,12 @@ registerHooks({
 })
 
 const isReference = (value: unknown): boolean => (value as { $$typeof?: symbol } | undefined)?.$$typeof === REFERENCE
-const entries = ['index', 'icons', 'media']
-const loaded = await Promise.all(entries.map((entry) => import(new URL(`../dist/${entry}.js`, import.meta.url).href) as Promise<Record<string, unknown>>))
-const [main = {}, icons = {}] = loaded
+const root = new URL('../', import.meta.url)
+const { exports } = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8')) as { exports: Record<string, { import?: string }> }
+const load = (entry: string): Promise<Record<string, unknown>> => import(new URL(exports[entry]?.import ?? entry, root).href) as Promise<Record<string, unknown>>
+const entries = Object.keys(exports).filter((entry) => exports[entry]?.import)
+await Promise.all(entries.map(load))
+const [main, icons] = [await load('.'), await load('./icons')]
 
 // A component with a hook or a handler is a reference.
 for (const name of ['Button', 'Dialog', 'TextField', 'DataTable', 'FeedbackProvider']) assert.ok(isReference(main[name]), `${name} must be a client component`)
@@ -38,4 +42,4 @@ for (const helper of [formatMinor, dataTableView, icons.IconClose]) assert.ok(ty
 assert.equal(typeof formatMinor(4800, 'EUR', 'en'), 'string')
 assert.ok(dataTableView(new URLSearchParams('page=2')))
 assert.ok(Object.keys(tokens).length > 100)
-console.log(`server components: ${client} client modules and ${server} server modules load, and the helpers run on the server.`)
+console.log(`server components: ${client} client modules and ${server} server modules of ${entries.length} entries load, and the helpers run on the server.`)
