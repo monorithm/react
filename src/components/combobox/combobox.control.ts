@@ -22,6 +22,9 @@ export const dataOf = (props: object): { [name: `data-${string}`]: unknown } =>
 /** The portal of an element: a list, a sheet, or a dialog. null: the element is in the page. */
 const portalOf = (element: EventTarget | null | undefined) => (element as Element | null | undefined)?.closest?.('[data-base-ui-portal]') ?? null
 
+/** The element with the focus. An app can render the field in a shadow root: the active element of the document is then its host. */
+const activeOf = (element: Element): Element | null => (element.getRootNode() as Partial<DocumentOrShadowRoot>).activeElement ?? element.ownerDocument.activeElement
+
 export interface FieldFocus {
   /** The root of the field. It is always in the document, thus it also finds the form for a reset. */
   root: RefObject<HTMLDivElement | null>
@@ -74,27 +77,51 @@ export function useFieldFocus({ onFocus, onBlur, disabled = false, control }: Fi
   /** The place of the focus. null: no element has it. */
   const place = (): 'field' | 'list' | 'other' | null => {
     const field = root.current
-    const now = field?.ownerDocument.activeElement
+    const now = field && activeOf(field)
     if (!field || !now || now === field.ownerDocument.body) return null
     // At Tab in the list, the focus goes through a hidden element of Base UI. It is in the field, and it goes away with the list.
     if (field.contains(now)) return now.hasAttribute('data-base-ui-focus-guard') ? 'list' : 'field'
     return portal.current !== null && portalOf(now) === portal.current ? 'list' : 'other'
   }
-  // The user can give the focus to the field before the page runs. There is no event for it, but the blur comes.
+  // The user can give the focus to the field before the page runs. There is no event for it, but the blur comes. When only a
+  // part of the page waited, React sends the event after this.
+  const early = useRef<EventTarget | null>(null)
   useEffect(() => {
-    const now = root.current?.ownerDocument.activeElement
+    const now = root.current && activeOf(root.current)
     if (inside.current || place() !== 'field') return
     own.current = now as HTMLElement
+    early.current = now as HTMLElement
     inside.current = true
     setFocused(true)
   }, [])
+  const told = useRef<Event | null>(null)
   const end = (event: FocusEvent<HTMLElement>) => {
+    told.current = event.nativeEvent
     left.current = null
     inside.current = false
     // When the user goes to a different window, the control stays the active element of its document.
-    setFocused(root.current?.contains(root.current.ownerDocument.activeElement) ?? false)
+    setFocused(root.current !== null && root.current.contains(activeOf(root.current)))
     latest.current?.(event)
   }
+  /** Ends the focus with the last event. With no event, the field makes one. */
+  const leave = (next: Element | null) => {
+    if (left.current) end(left.current)
+    else root.current?.dispatchEvent(new globalThis.FocusEvent('focusout', { bubbles: true, relatedTarget: next }))
+  }
+  /** A list is in a portal. A control that is in the same portal as the field, or in the page with it, is not in the list. */
+  const isBeside = (element: Element) => !root.current?.contains(element) && portalOf(element) === portalOf(root.current)
+  // The focus can go out of a list in two steps, for example at a press on the label of a different field: first no element has
+  // it. This listener runs before React: the app gets the blur before the focus of the next field.
+  useEffect(() => {
+    const page = root.current?.ownerDocument
+    const enter = (event: globalThis.FocusEvent) => {
+      // For an element in a shadow root, the target of the event is the host.
+      const target = event.composedPath()[0]
+      if (inside.current && target instanceof Element && isBeside(target) && !target.hasAttribute('data-base-ui-focus-guard')) leave(target)
+    }
+    page?.addEventListener('focusin', enter, true)
+    return () => page?.removeEventListener('focusin', enter, true)
+  }, [])
   return {
     root,
     off: disabled && !focused,
@@ -105,18 +132,19 @@ export function useFieldFocus({ onFocus, onBlur, disabled = false, control }: Fi
       // A handler can move the focus again before this one: at Tab in the list, Base UI moves it out of the field.
       if (place() === 'other') return
       left.current = null
-      if (inside.current) return
+      const late = early.current === event.target
+      early.current = null
+      if (inside.current && !late) return
       inside.current = true
       setFocused(true)
       onFocus?.(event)
     },
     onBlur: (event) => {
       const next = event.relatedTarget
-      // React can send an event of a portal two times.
-      if (!inside.current || (next !== null && root.current?.contains(next))) return
-      // A list is in a portal. A control that is in the same portal as the field, or in the page with it, is not in the list:
-      // the app gets the blur before the focus of the next field.
-      if (lists.current > 0 && (next === null || portalOf(next) !== portalOf(root.current))) left.current = event
+      // React can send an event of a portal two times. In its handler, the app can give the focus back to the field between them.
+      if (!inside.current || told.current === event.nativeEvent || (next !== null && root.current?.contains(next))) return
+      // The app gets the blur before the focus of the next field.
+      if (lists.current > 0 && (next === null || !isBeside(next))) left.current = event
       else end(event)
     },
     list: () => {
@@ -127,13 +155,10 @@ export function useFieldFocus({ onFocus, onBlur, disabled = false, control }: Fi
           lists.current -= 1
           const field = root.current
           if (lists.current > 0 || !inside.current || !field) return
-          if (left.current) {
-            end(left.current)
-            return
-          }
-          // The element with the focus went away with the list, and there is no event for that: the field makes the event.
-          const { activeElement: now, body } = field.ownerDocument
-          if (!field.contains(now)) field.dispatchEvent(new globalThis.FocusEvent('focusout', { bubbles: true, relatedTarget: now === body ? null : now }))
+          // The element with the focus went away with the list, and there is no event for that. For example, the device changed,
+          // and the field has no calendar now. The control gets the focus.
+          if (!left.current && place() === null) control.current?.focus({ preventScroll: true })
+          if (left.current || place() !== 'field') leave(null)
         })
       }
     },
@@ -227,8 +252,15 @@ export function useOpenList({ disabled, focus, onChange, backTo }: OpenListOptio
   return [open, toggle]
 }
 
+/**
+ * The property autoHighlight of Base UI. The first result is active, also when the list opens with a text: a key on the closed
+ * field, or a text from before the page ran. The types of Base UI have "always" only for its Autocomplete, but its Combobox
+ * has the same root. With no text, the selected option is active and not the first one.
+ */
+export const firstResult = (query: string): boolean => (query.trim() === '' ? true : ('always' as unknown as boolean))
+
 /** The element is the active element of its document. */
-export const hasFocus = (element: Element): boolean => element.ownerDocument.activeElement === element
+export const hasFocus = (element: Element): boolean => activeOf(element) === element
 
 /**
  * Before the page runs, the user or the browser can write a text in the HTML of the server. React keeps this text only until

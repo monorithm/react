@@ -53,6 +53,29 @@ export function useFormCheck(root: RefObject<Element | null>, check: (form: Elem
   }, [root])
 }
 
+/**
+ * True from the reset of the form of the field until each field did its own reset. In this time, no new error shows: the user
+ * pressed the reset button, and the focus went out of a field with a wrong text.
+ */
+export function useResetting(root: RefObject<Element | null>, form?: string): RefObject<boolean> {
+  const resetting = useRef(false)
+  useEffect(() => {
+    const start = (event: Event) => {
+      if (event.target !== (form === undefined ? root.current?.closest('form') : document.getElementById(form))) return
+      resetting.current = true
+      // Each field resets in a task that starts at this event. The second timeout is after all of them.
+      setTimeout(() =>
+        setTimeout(() => {
+          resetting.current = false
+        }),
+      )
+    }
+    document.addEventListener('reset', start, true)
+    return () => document.removeEventListener('reset', start, true)
+  }, [root, form])
+  return resetting
+}
+
 export interface TextError {
   /** The text is wrong, and the user knows it: the error shows. */
   shown: boolean
@@ -75,6 +98,7 @@ export interface TextErrorOptions {
 export function useTextError({ root, input, wrong, form }: TextErrorOptions): TextError {
   const [examined, setExamined] = useState(false)
   const afterPress = useAfterPress()
+  const resetting = useResetting(root, form)
   const latest = useRef(wrong)
   useLayoutEffect(() => {
     latest.current = wrong
@@ -89,7 +113,7 @@ export function useTextError({ root, input, wrong, form }: TextErrorOptions): Te
   )
   return {
     shown: examined && wrong,
-    examine: () => afterPress(() => setExamined(latest.current)),
+    examine: () => afterPress(() => setExamined(latest.current && !resetting.current)),
     clear: () => setExamined(false),
   }
 }
