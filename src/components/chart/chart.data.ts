@@ -8,8 +8,17 @@ export type ChartCategory = string | Date
 export interface ChartSeries {
   /** The name of the series, for example "Bus" (chart/point-name). Each series has a different name. */
   label: string
+  /** The id of the series for the selection, when its name can change, for example with the language. The default is the name. */
+  id?: string
   /** One value for each category, in the same order. null is a missing value: the line has a gap (chart/missing). */
   values: readonly (number | null)[]
+}
+
+/** A goal or a limit: one value with its name (chart/goal). */
+export interface ChartGoal {
+  /** The name, for example "Goal". */
+  label: string
+  value: number
 }
 
 /** The maximum number of colored series (chart/series-limit). */
@@ -17,13 +26,19 @@ export const MAX_SERIES = 5
 
 /** A series on the plot. The slot gives its color, its marker, and its fill: 0 to 4, or 5 for Other. */
 export interface PlotSeries {
+  /** The id of a series of the app. null is the group of the sixth and later series. */
+  id: string | null
   label: string
   slot: number
   values: (number | null)[]
 }
 
+/** The lowest and the highest value. A loop: a call of Math.min with more than about 120,000 values stops the browser. */
+export const lowest = (values: readonly number[]): number => values.reduce((a, b) => (b < a ? b : a), Infinity)
+export const highest = (values: readonly number[]): number => values.reduce((a, b) => (b > a ? b : a), -Infinity)
+
 /** The missing value: null, or a value that is not a number (chart/missing). */
-const clean = (value: number | null | undefined): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+export const clean = (value: number | null | undefined): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
 const cleanSeries = (series: ChartSeries, count: number): (number | null)[] => Array.from({ length: count }, (_, i) => clean(series.values[i]))
 
@@ -31,7 +46,9 @@ const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b
 
 /**
  * The series of the plot, and the series that go into Other (chart/series-limit). The first five series keep their order
- * and their color. The sixth and later series go into one series, the last. Its value is the sum of their values.
+ * and get the five colors. The other series go into one series, the last. Its value is the sum of their values. When the
+ * app has a series with the same name, it goes into Other too. Thus each name on the plot is different: the names are the
+ * keys of the selection.
  */
 export function plotSeries(
   series: readonly ChartSeries[],
@@ -39,14 +56,16 @@ export function plotSeries(
   otherLabel: string,
   otherValue: (values: readonly number[]) => number = sum,
 ): { series: PlotSeries[]; rest: PlotSeries[] } {
-  const all = series.map((s, slot) => ({ label: s.label, slot, values: cleanSeries(s, count) }))
-  const rest = all.slice(MAX_SERIES).map((s) => ({ ...s, slot: MAX_SERIES }))
-  if (!rest.length) return { series: all, rest }
+  const all = series.map((s) => ({ id: s.id ?? s.label, label: s.label, values: cleanSeries(s, count) }))
+  const first = (all.length > MAX_SERIES ? all.filter((s) => s.label !== otherLabel) : all).slice(0, MAX_SERIES)
+  const colored = first.map((s, slot) => ({ ...s, slot }))
+  const rest = all.filter((s) => !first.includes(s)).map((s) => ({ ...s, slot: MAX_SERIES }))
+  if (!rest.length) return { series: colored, rest }
   const values = Array.from({ length: count }, (_, i) => {
     const present = rest.map((s) => s.values[i]).filter((v) => v != null)
     return present.length ? clean(otherValue(present)) : null
   })
-  return { series: [...all.slice(0, MAX_SERIES), { label: otherLabel, slot: MAX_SERIES, values }], rest }
+  return { series: [...colored, { id: null, label: otherLabel, slot: MAX_SERIES, values }], rest }
 }
 
 export interface Scale {
@@ -65,16 +84,27 @@ export const LABELS_MOBILE: LabelRange = [3, 5]
 /** The steps of the axis: 1, 2, or 5 times a power of 10 (chart/value-axis). */
 const STEPS = [1, 2, 5]
 
-/** Removes the noise of a floating-point product: 3 * 0.1 is 0.3. */
-const exact = (value: number): number => Number(value.toPrecision(12)) + 0
+/** The number of digits after the decimal separator that a step needs. */
+const digitsOf = (step: number): number => Math.max(0, -Math.floor(Math.log10(step) + 1e-9))
+
+/** A multiple of a step, with no noise of the calculation: 3 * 0.1 is 0.3. A large value keeps each of its digits. */
+const multiple = (count: number, step: number): number => Number((count * step).toFixed(digitsOf(step))) + 0
+
+/** The number of steps in a value, with no noise of the calculation: 0.3 / 0.1 is 3. A real difference stays. */
+function stepsIn(value: number, step: number): number {
+  const count = value / step
+  const whole = Math.round(count)
+  return Math.abs(count - whole) <= Math.min(Math.abs(count) * 1e-12, 1e-3) ? whole : count
+}
 
 /**
  * The value axis: round steps, and a number of labels in the range (chart/value-axis, chart/axis-labels). With zero, the
- * axis includes zero. When each value is a whole number, the step is a whole number too.
+ * axis includes zero. When each value is a whole number, the step is a whole number too. The step is never smaller than
+ * the precision of the values: two labels are never equal.
  */
 export function scaleOf(values: readonly number[], zero: boolean, [least, most]: LabelRange = LABELS): Scale {
-  let low = values.length ? Math.min(...values) : 0
-  let high = values.length ? Math.max(...values) : 0
+  let low = values.length ? lowest(values) : 0
+  let high = values.length ? highest(values) : 0
   if (zero || !values.length) {
     low = Math.min(low, 0)
     high = Math.max(high, 0)
@@ -85,14 +115,14 @@ export function scaleOf(values: readonly number[], zero: boolean, [least, most]:
     high += space
     if (!zero && values.length) low -= space
   }
-  const whole = values.every(Number.isInteger)
-  const lines = (step: number) => ({ first: Math.floor(exact(low / step)), last: Math.ceil(exact(high / step)) })
+  const smallest = Math.max(values.every(Number.isInteger) ? 1 : 0, Math.max(Math.abs(low), Math.abs(high)) * Number.EPSILON)
+  const lines = (step: number) => ({ first: Math.floor(stepsIn(low, step)), last: Math.ceil(stepsIn(high, step)) })
   let power = Math.floor(Math.log10((high - low) / most))
   let k = 0
   let step = STEPS[0]! * 10 ** power
   for (;;) {
     const { first, last } = lines(step)
-    if (last - first + 1 <= most && (!whole || step >= 1)) break
+    if (last - first + 1 <= most && step >= smallest) break
     k += 1
     if (k === STEPS.length) {
       k = 0
@@ -106,8 +136,8 @@ export function scaleOf(values: readonly number[], zero: boolean, [least, most]:
     if (last === 0 && first < 0) first -= 1
     else last += 1
   }
-  const ticks = Array.from({ length: last - first + 1 }, (_, i) => exact((first + i) * step))
-  return { min: ticks[0]!, max: ticks[ticks.length - 1]!, step: exact(step), ticks }
+  const ticks = Array.from({ length: last - first + 1 }, (_, i) => multiple(first + i, step))
+  return { min: ticks[0]!, max: ticks[ticks.length - 1]!, step: multiple(1, step), ticks }
 }
 
 /** The position of a value on the plot, in percent from the top edge. */
@@ -122,7 +152,7 @@ const DAY = 86_400_000
 function dateStyles(dates: readonly Date[]): { name: Intl.DateTimeFormatOptions; tick: Intl.DateTimeFormatOptions } {
   const times = dates.map((d) => d.getTime()).sort((a, b) => a - b)
   const gaps = times.slice(1).map((t, i) => t - times[i]!)
-  const gap = gaps.length ? Math.min(...gaps) : DAY
+  const gap = gaps.length ? lowest(gaps) : DAY
   if (gap >= 360 * DAY) return { name: { year: 'numeric' }, tick: { year: 'numeric' } }
   if (gap >= 28 * DAY) return { name: { month: 'long', year: 'numeric' }, tick: { month: 'short' } }
   // 23 hours: the shortest day of a time zone with summer time.
@@ -153,9 +183,6 @@ export function plotCategories(categories: readonly ChartCategory[], { locale, t
   return categories.map((c) => (c instanceof Date ? { name: name.format(c), axis: axis.format(c), time: true } : { name: c, axis: c, time: false }))
 }
 
-/** The number of digits after the decimal separator that a step needs. */
-const digitsOf = (step: number): number => Math.max(0, -Math.floor(Math.log10(step) + 1e-9))
-
 /**
  * The format of the labels of the value axis (chart/axis-labels). The unit is in the title of the axis. Thus a label has
  * no currency and no unit. It shows the digits that the step needs. From one million, it uses the short form of the locale.
@@ -171,10 +198,27 @@ export function axisFormat({ step, min, max }: Scale, format: Intl.NumberFormatO
   return step * 10 >= group ? { notation: 'compact', maximumFractionDigits: 1 } : options
 }
 
+const DIGITS = ['minimumFractionDigits', 'maximumFractionDigits', 'minimumSignificantDigits', 'maximumSignificantDigits'] as const
+
+/**
+ * The format of the values (chart/table). The platform rounds to three digits, and a percentage to none: 0.0004 is then 0,
+ * and 12.8% is 13%. Thus a value has the digits that the step of the axis needs, and two more. A currency keeps its own
+ * digits while the axis shows no decimals. When the app gives a number of digits or a short form, its format does not
+ * change.
+ */
+function exactFormat({ step }: Scale, locale?: Intl.LocalesArgument, format: Intl.NumberFormatOptions = {}): Intl.NumberFormatOptions {
+  if (DIGITS.some((name) => format[name] !== undefined) || (format.notation ?? 'standard') !== 'standard') return format
+  const digits = digitsOf(format.style === 'percent' ? step * 100 : step)
+  if (format.style === 'currency' && digits === 0) return format
+  const usual = new Intl.NumberFormat(locale, format).resolvedOptions().maximumFractionDigits ?? 0
+  return { ...format, maximumFractionDigits: Math.max(usual, digits + 2) }
+}
+
 /** The formats of the values: the value, its change with a sign, and the label of the axis (chart/locale). */
 export function valueFormats(scale: Scale, locale?: Intl.LocalesArgument, format?: Intl.NumberFormatOptions, axis?: Intl.NumberFormatOptions) {
-  const value = new Intl.NumberFormat(locale, format)
-  const change = new Intl.NumberFormat(locale, { ...format, signDisplay: 'exceptZero' })
+  const exact = exactFormat(scale, locale, format)
+  const value = new Intl.NumberFormat(locale, exact)
+  const change = new Intl.NumberFormat(locale, { ...exact, signDisplay: 'exceptZero' })
   const label = new Intl.NumberFormat(locale, axis ?? axisFormat(scale, format))
   return { value: (v: number) => value.format(v), change: (v: number) => change.format(v), axis: (v: number) => label.format(v) }
 }
@@ -229,7 +273,7 @@ export function spread(wanted: readonly number[], heights: readonly number[], li
   const starts = blocks.flatMap(({ mean, count }) => Array.from({ length: count }, () => mean))
   const centers = new Array<number>(wanted.length)
   // A label can go half its height out of the plot, as the name of a line at the top value does.
-  const edge = heights.length ? Math.max(...heights) / 2 : 0
+  const edge = heights.length ? highest(heights) / 2 : 0
   order.forEach((i, rank) => {
     centers[i] = Math.min(Math.max(starts[rank]!, -edge), Math.max(limit + edge - total, -edge)) + offsets[rank]!
   })

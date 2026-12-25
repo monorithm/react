@@ -17,6 +17,10 @@ export interface Layout {
   /** The width and the height of the plot, in px. 0 before the first measurement. */
   width: number
   height: number
+  /** The width that the frame gives to the plot. A plot with many bars can be wider, and it scrolls (chart/target). */
+  space: number
+  /** The smallest width of a bar with its gap. */
+  bar: number
   /** The space between the edges of the plot and the first and the last point. */
   inset: number
   /** The names of the series have the space at the ends of the lines (chart/labels). */
@@ -29,7 +33,7 @@ export interface Layout {
   step: number
 }
 
-const DEFAULT: Layout = { width: 0, height: 0, inset: 0, names: true, heights: [], label: 0, step: 0 }
+const DEFAULT: Layout = { width: 0, height: 0, space: 0, bar: 0, inset: 0, names: true, heights: [], label: 0, step: 0 }
 
 const same = (a: Layout, b: Layout): boolean => (Object.keys(a) as (keyof Layout)[]).every((key) => String(a[key]) === String(b[key]))
 
@@ -47,6 +51,8 @@ function measure(body: HTMLElement): Layout {
   return {
     width: plot.offsetWidth,
     height: plot.offsetHeight,
+    space,
+    bar: 2 * size('bar-min-width'),
     inset: size('label-gap'),
     names: space >= size('plot-min-width'),
     heights: [...(names?.children ?? [])].map((name) => (name as HTMLElement).offsetHeight),

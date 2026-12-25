@@ -57,18 +57,32 @@ function next(series: readonly PlotSeries[], from: PointAt, key: string, forward
 
 const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
 
+/** The point, or the nearest point of its series with a value (chart/focus-stays). */
+function near(series: readonly PlotSeries[], at: PointAt | null): PointAt | null {
+  if (!at) return null
+  let best: number | null = null
+  for (const [index, value] of (series[at.series]?.values ?? []).entries()) {
+    if (value !== null && (best === null || Math.abs(index - at.index) < Math.abs(best - at.index))) best = index
+  }
+  return best === null ? null : { series: at.series, index: best }
+}
+
 interface Options {
   series: readonly PlotSeries[]
   selected: PointAt | null
+  /** The last point with the focus. The plot does not show during a load, and the place of the user stays. */
+  memory: RefObject<PointAt | null>
   plot: RefObject<HTMLElement | null>
+  /** The plot scrolls along the axis. A touch then moves the plot, and it is not a scrub. */
+  scrolls: boolean
   emit: (moment: Moment) => void
   onSelect: (point: PointAt) => void
 }
 
-export function usePoints({ series, selected, plot, emit, onSelect }: Options) {
+export function usePoints({ series, selected, memory, plot, scrolls, emit, onSelect }: Options) {
   const [focused, setFocused] = useState<PointAt | null>(null)
   const [hovered, setHovered] = useState<PointAt | null>(null)
-  const [last, setLast] = useState<PointAt | null>(null)
+  const [last, setLast] = useState(memory.current)
   const [dismissed, setDismissed] = useState(false)
   /** The start of a touch. A movement along the axis is a scrub, a movement across it is a scroll of the page. */
   const touch = useRef<{ x: number; y: number; scrub: PointAt | null } | null>(null)
@@ -83,7 +97,7 @@ export function usePoints({ series, selected, plot, emit, onSelect }: Options) {
     const index = series[s]!.values.findIndex((v) => v !== null)
     if (index >= 0) first = { series: s, index }
   }
-  const stop = present(last) ?? present(selected) ?? first
+  const stop = near(series, last) ?? present(selected) ?? first
 
   // chart/value-label: Escape hides the value label, also when the focus is out of the chart. The key does not go to a
   // dialog around the chart.
@@ -99,7 +113,15 @@ export function usePoints({ series, selected, plot, emit, onSelect }: Options) {
     return () => document.removeEventListener('keydown', onKeyDown, true)
   }, [open])
 
-  const focus = (at: PointAt) => plot.current?.querySelector<HTMLElement>(`[data-point="${pointKey(at)}"]`)?.focus()
+  const show = (at: PointAt) => {
+    setFocused(at)
+    setDismissed(false)
+  }
+  // The user moves the focus: the value label shows, also after a press with a pointer.
+  const focus = (at: PointAt, preventScroll = false) => {
+    plot.current?.querySelector<HTMLElement>(`[data-point="${pointKey(at)}"]`)?.focus({ preventScroll })
+    show(at)
+  }
   const hover = (at: PointAt | null) => {
     if (samePoint(at, hovered) || (at === null && hovered === null)) return
     setHovered(at)
@@ -110,9 +132,12 @@ export function usePoints({ series, selected, plot, emit, onSelect }: Options) {
     onFocus: (event: FocusEvent) => {
       const at = pointOf(event.target)
       if (!at) return
-      setFocused(at)
+      memory.current = at
       setLast(at)
-      setDismissed(false)
+      // The chart also moves the focus (chart/focus-stays). After a press with a pointer, the user did not ask for the
+      // value label of the new point: only the keyboard focus shows it.
+      if (event.target.matches(':focus-visible')) show(at)
+      else setFocused(null)
     },
     onBlur: () => setFocused(null),
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
@@ -134,12 +159,13 @@ export function usePoints({ series, selected, plot, emit, onSelect }: Options) {
       // A click with no pointer comes from Enter, Space, or assistive technology. It is for its own point.
       const at = event.detail === 0 ? pointOf(event.target) : nearest(event.currentTarget, event)
       if (!at) return
-      focus(at)
+      // The user sees the point below the pointer: the plot and the page do not move.
+      focus(at, event.detail !== 0)
       onSelect(at)
       emit('select')
     },
     onPointerDown: (event: PointerEvent) => {
-      touch.current = event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY, scrub: null } : null
+      touch.current = event.pointerType === 'touch' && !scrolls ? { x: event.clientX, y: event.clientY, scrub: null } : null
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       if (event.pointerType !== 'touch') {
@@ -157,7 +183,7 @@ export function usePoints({ series, selected, plot, emit, onSelect }: Options) {
       // The value label stays after a scrub: the last point gets the focus.
       const at = touch.current?.scrub
       touch.current = null
-      if (at) focus(at)
+      if (at) focus(at, true)
     },
     onPointerCancel: () => {
       touch.current = null

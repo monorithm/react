@@ -11,7 +11,7 @@ import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
-import { Chart, type ChartProps } from '.'
+import { Chart, type ChartProps, ChartShare } from '.'
 import { linesOf, plotSeries, scaleOf, spread } from './chart.data'
 import { easeOut } from './chart.motion'
 
@@ -99,6 +99,36 @@ describe('Chart', () => {
     // The app can also control the view.
     rerender(<Chart {...base} view="chart" />)
     expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('chart/table: small values keep their digits, and the digits of the app have priority', () => {
+    const show = (values: number[], numberFormat?: Intl.NumberFormatOptions, view: ChartProps['view'] = 'table') => (
+      <Chart {...base} view={view} numberFormat={numberFormat} series={[{ label: 'Bus', values }]} />
+    )
+    const texts = () => screen.getAllByRole('cell').map((c) => c.textContent)
+    const small = [0.0004, 0.0012, 0.0014, 0.0031]
+    const { rerender } = render(show(small))
+    expect(texts()).toEqual(['0.0004', '0.0012', '0.0014', '0.0031'])
+    expect(part('summary')[0]?.textContent).toContain('The lowest value is 0.0004 trips: January 2026.')
+    const cases: [number[], Intl.NumberFormatOptions, string[]][] = [
+      [[0.128, 0.131, 0.03, 0.2], { style: 'percent' }, ['12.8%', '13.1%', '3%', '20%']],
+      [[0.128, 0.131, 0.03, 0.2], { style: 'percent', maximumFractionDigits: 0 }, ['13%', '13%', '3%', '20%']],
+      // A currency keeps its own digits, until the axis needs more.
+      [[1200.5, 800, 950, 1000], { style: 'currency', currency: 'JPY' }, ['\u00a51,201', '\u00a5800', '\u00a5950', '\u00a51,000']],
+      [[1200.5, 800, 950, 1000], { style: 'currency', currency: 'EUR' }, ['\u20ac1,200.50', '\u20ac800.00', '\u20ac950.00', '\u20ac1,000.00']],
+      [[0.0042, 0.0051, 0.004, 0.003], { style: 'currency', currency: 'EUR' }, ['\u20ac0.0042', '\u20ac0.0051', '\u20ac0.004', '\u20ac0.003']],
+      [[1234567, 2e6, 3e6, 4e6], { notation: 'compact' }, ['1.2M', '2M', '3M', '4M']],
+      // The noise of a calculation does not show.
+      [[0.1 + 0.2, 0.1, 0.2, 0.7], {}, ['0.3', '0.1', '0.2', '0.7']],
+    ]
+    for (const [values, format, expected] of cases) {
+      rerender(show(values, format))
+      expect(texts(), JSON.stringify(format)).toEqual(expected)
+    }
+    // The name of a point and the change have the same digits.
+    rerender(show(small, undefined, 'chart'))
+    act(() => point('Bus, March 2026, 0.0014 trips').focus())
+    expect(label()).toContain('+0.0002 from February 2026')
   })
 
   it('chart/point-name: the name of a point tells the series, the category, the value, and the unit', () => {
@@ -199,7 +229,55 @@ describe('Chart', () => {
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Month', 'A', 'B', 'C', 'D', 'E', 'Other', 'F (Other)', 'G (Other)'])
     // Five series have no Other. A rate can have a different function.
     expect(plotSeries(series.slice(0, 5), 4, 'Other').series.map((s) => s.slot)).toEqual([0, 1, 2, 3, 4])
-    expect(plotSeries(series, 4, 'Other', (values) => Math.max(...values)).series.at(-1)).toEqual({ label: 'Other', slot: 5, values: [7, 10, null, 1] })
+    expect(plotSeries(series, 4, 'Other', (values) => Math.max(...values)).series.at(-1)).toEqual({ id: null, label: 'Other', slot: 5, values: [7, 10, null, 1] })
+  })
+
+  it('chart/series-limit: a series of the app with the name Other goes into the group Other, thus each name is different', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const series = ['Bus', 'Train', 'Tram', 'Bicycle', 'Other', 'Ferry', 'Taxi'].map((name, i) => ({ label: name, values: [i + 1, 1, 1, 1] }))
+    const onSelectedChange = vi.fn()
+    const { rerender } = render(<Chart {...base} series={series} onSelectedChange={onSelectedChange} />)
+    expect([...part('names')[0]!.children].map((n) => n.textContent)).toEqual(['Bus', 'Train', 'Tram', 'Bicycle', 'Ferry', 'Other'])
+    // 5 (the series of the app) + 7 (Taxi).
+    act(() => point('Other, January 2026, 12 trips').focus())
+    await userEvent.keyboard('{Enter}')
+    expect(onSelectedChange).toHaveBeenCalledExactlyOnceWith({ series: null, index: 0 })
+    expect(points().filter((p) => p.getAttribute('aria-pressed') === 'true')).toEqual([document.activeElement])
+    rerender(<Chart {...base} series={series} view="table" />)
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Month', 'Bus', 'Train', 'Tram', 'Bicycle', 'Ferry', 'Other', 'Other (Other)', 'Taxi (Other)'])
+    // With five series or less, the name has no effect. React tells of no two elements with the same key.
+    expect(plotSeries(series.slice(2), 4, 'Other')).toMatchObject({ series: ['Tram', 'Bicycle', 'Other', 'Ferry', 'Taxi'].map((name, slot) => ({ label: name, slot })), rest: [] })
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+  })
+
+  it('chart/selected: the id of a series selects its point, and null selects a point of the group Other', () => {
+    const series = ['Bus', 'Train', 'Tram', 'Bicycle', 'Ferry', 'Taxi', 'Walk'].map((name, i) => ({ id: `s${i}`, label: name, values: [1, 1, i, 1] }))
+    const pressed = () => points().filter((p) => p.getAttribute('aria-pressed') === 'true').map((p) => p.getAttribute('aria-label'))
+    const { rerender } = render(<Chart {...base} series={series} selected={{ series: 's1', index: 2 }} />)
+    expect(pressed()).toEqual(['Train, March 2026, 1 trips'])
+    // A new name, for example in a different language, keeps the selection.
+    rerender(<Chart {...base} series={series.map((s) => (s.id === 's1' ? { ...s, label: 'Zug' } : s))} selected={{ series: 's1', index: 2 }} />)
+    expect(pressed()).toEqual(['Zug, March 2026, 1 trips'])
+    rerender(<Chart {...base} series={series} selected={{ series: null, index: 2 }} />)
+    expect(pressed()).toEqual(['Other, March 2026, 11 trips'])
+    rerender(<Chart {...base} series={series} selected={{ series: 'Train', index: 2 }} />)
+    expect(pressed()).toEqual([])
+  })
+
+  it('chart/not-color: with more than eight categories, only the last actual point, the end, and the active point show a marker', () => {
+    const bus = (count: number) => ({ categories: months(count), series: [{ label: 'Bus', values: months(count).map((_, i) => i + 1) }] })
+    const marked = (inside: string) => points().filter((p) => p.querySelector(inside)).map((p) => p.dataset.point)
+    const { rerender } = render(<Chart {...base} {...bus(9)} />)
+    expect(marked('[data-part=marker]')).toEqual(['0-8'])
+    act(() => points()[3]!.focus())
+    expect(marked('[data-part=marker]')).toEqual(['0-3', '0-8'])
+    // The last actual point before a projection is a ring (chart/projected).
+    rerender(<Chart {...base} {...bus(9)} projectedFrom={6} />)
+    expect(marked('[data-part=marker]')).toEqual(['0-3', '0-5', '0-8'])
+    expect(marked('circle')).toEqual(['0-5'])
+    rerender(<Chart {...base} {...bus(8)} />)
+    expect(marked('[data-part=marker]')).toHaveLength(8)
   })
 
   it('chart/not-color: each series has its own shape of the marker, or its own fill of the bar', () => {
@@ -231,6 +309,58 @@ describe('Chart', () => {
     expect(part('projected')).toHaveLength(0)
   })
 
+  it('chart/projected: with one series, the last actual point shows its value until a different point is active', () => {
+    const one: ChartProps = { ...base, series: base.series.slice(0, 1), projectedFrom: 3 }
+    const text = () => part('last-value')[0]?.textContent
+    const { rerender } = render(<Chart {...one} />)
+    expect(text()).toBe('33,000 trips \u00b7 Mar')
+    expect(part('last-value')[0]?.closest('[aria-hidden=true]')).toBeTruthy()
+    act(() => points()[0]!.focus())
+    expect([label() === null, text()]).toEqual([false, undefined])
+    press('Escape')
+    expect(text()).toBe('33,000 trips \u00b7 Mar')
+    // Two series, bars, and a chart with only actual or only projected values do not have it.
+    for (const props of [base, { ...one, variant: 'bar' }, { ...one, projectedFrom: undefined }, { ...one, projectedFrom: 0 }] as const) {
+      rerender(<Chart {...props} {...(props === base ? { projectedFrom: 3 } : {})} />)
+      expect(text()).toBeUndefined()
+    }
+  })
+
+  it('chart/goal: the axis includes the goal, and its text, the table, and the summary tell it', async () => {
+    const goal = { label: 'Goal', value: 70000 }
+    const { container, rerender } = render(<Chart {...base} goal={goal} />)
+    const text = part('goal-label')[0]!
+    expect([text.textContent, text.closest('[aria-hidden=true]')]).toEqual(['Goal 70,000 trips', null])
+    expect(part('value-axis')[0]?.textContent).toContain('80,000')
+    expect(part('summary')[0]?.textContent).toMatch(/\. Goal: 70,000 trips\.$/)
+    expect(await violations(container)).toEqual([])
+    rerender(<Chart {...base} goal={goal} view="table" />)
+    expect(within(part('goal-row')[0]!).getByRole('rowheader').textContent).toBe('Goal')
+    expect(cells(part('goal-row')[0]!)).toEqual(['70,000 trips'])
+    expect(await violations(container)).toEqual([])
+    // A goal with no number does not show.
+    rerender(<Chart {...base} goal={{ label: 'Goal', value: Number.NaN }} />)
+    expect([part('goal').length, part('goal-label').length, part('summary')[0]?.textContent?.includes('Goal')]).toEqual([0, 0, false])
+  })
+
+  it('chart/share: a list gives the name, the value, and the percentage of each part, and the remaining parts go into Other', async () => {
+    const rows = () => screen.getAllByRole('listitem').map((row) => row.textContent)
+    const parts = [40, 25, 15, 10, 5, 3, 2].map((value, i) => ({ label: 'ABCDEFG'[i]!, value }))
+    const { container, rerender } = render(<ChartShare label="Storage" locale="en-US" unit="GB" parts={parts} />)
+    expect(screen.getByRole('group', { name: 'Storage' })).toBeTruthy()
+    expect(rows()).toEqual(['A 40 GB 40%', 'B 25 GB 25%', 'C 15 GB 15%', 'D 10 GB 10%', 'E 5 GB 5%', 'Other 5 GB 5%'])
+    const shapes = part('marker').map((m) => m.dataset.shape)
+    expect(shapes).toEqual(['0', '1', '2', '3', '4', '5'])
+    expect(part('share-bar')[0]?.getAttribute('aria-hidden')).toBe('true')
+    expect(await violations(container)).toEqual([])
+    // A part with the name of Other has the color of Other. A small part is not 0 %, and a part with no value is not in the bar.
+    rerender(<ChartShare label="Storage" locale="en-US" messages={{ other: 'Other (5)' }} parts={[{ label: 'Other (5)', value: 1 }, { label: 'A', value: 999 }, { label: 'B', value: -4 }]} />)
+    expect(rows()).toEqual(['A 999 100%', 'B 0 0%', 'Other (5) 1 <1%'])
+    expect([part('marker').map((m) => m.dataset.shape), part('mark').length]).toEqual([['0', '1', '5'], 2])
+    rerender(<ChartShare label="Storage" parts={[]} />)
+    expect([part('mark').length, screen.queryAllByRole('listitem').length]).toEqual([0, 0])
+  })
+
   it('chart/labels: the names are at the lines, and a legend shows for two or more series of bars', () => {
     const { rerender } = render(<Chart {...base} />)
     expect(part('names')[0]?.dataset.shown).toBe('')
@@ -251,6 +381,8 @@ describe('Chart', () => {
 
   it('chart/value-axis: the steps are round, and bars and areas start at zero', () => {
     expect(scaleOf([20000, 56000], true).ticks).toEqual([0, 20000, 40000, 60000])
+    // A call of Math.min with so many values stops the browser.
+    expect(scaleOf(Array.from({ length: 300_000 }, (_, i) => i % 1000), true)).toMatchObject({ min: 0, max: 1000 })
     expect(scaleOf([0.1, 0.32], true).ticks).toEqual([0, 0.1, 0.2, 0.3, 0.4])
     expect(scaleOf([-900, 1600], true).ticks).toEqual([-1000, 0, 1000, 2000])
     expect(scaleOf([-5, -80], true).ticks).toEqual([-80, -60, -40, -20, 0])
@@ -275,6 +407,23 @@ describe('Chart', () => {
       rerender(<Chart {...base} series={near} axisStart="data" variant={variant} />)
       expect(ticks()[0]).toBe('0')
     }
+  })
+
+  it('chart/value-axis: large values that are near each other keep different labels, and the noise of a calculation adds none', () => {
+    expect(scaleOf([1e12 + 1, 1e12 + 2, 1e12 + 3], false).ticks).toEqual([1e12 + 1, 1e12 + 2, 1e12 + 3, 1e12 + 4])
+    // From 1e16, two numbers of the computer are 2 or more apart. From 1e17, they are 16 or more apart.
+    const sets = [[1e15 + 1, 1e15 + 3], [1e15 + 1.5, 1e15 + 3], [-1e15 - 3, -1e15 - 1], [1e16, 1e16 + 2], [1e17, 1e17 + 32], [5e-7, 6e-7], [1e12 + 0.1, 1e12 + 0.3]]
+    for (const values of sets) {
+      const { ticks, min, max } = scaleOf(values, false)
+      expect(new Set(ticks).size, String(values)).toBe(ticks.length)
+      expect(min, String(values)).toBeLessThanOrEqual(values[0]!)
+      expect(max, String(values)).toBeGreaterThanOrEqual(values[1]!)
+    }
+    expect(scaleOf([0.1 + 0.2], true).ticks).toEqual([0, 0.1, 0.2, 0.3])
+    // A sum of many numbers, for example 60.00000000000057, is at the label 60.
+    expect(scaleOf([60 + 5.7e-13], true).ticks).toEqual([0, 20, 40, 60])
+    render(<Chart {...base} axisStart="data" series={[{ label: 'Bus', values: [1e12 + 1, 1e12 + 2, 1e12 + 3, 1e12 + 2] }]} />)
+    expect(part('mark')[0]?.getAttribute('d')).toBe('M0 100L33.33 66.67L66.67 33.33L100 66.67')
   })
 
   it('chart/axis-labels: the axes have a small number of labels, and the unit is in the title of the axis', () => {
@@ -374,6 +523,74 @@ describe('Chart', () => {
     }
     rerender(<Chart {...base} categories={[]} series={[{ label: 'Bus', values: [] }]} />)
     expect(part('message')[0]?.textContent).toBe('No data at this time')
+  })
+
+  it('chart/focus-stays: a new state moves the focus to its text or to its busy frame, and then back to the point', () => {
+    const events: MomentEvent[] = []
+    const show = (props?: Partial<ChartProps>) => (
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Chart {...base} action={<button type="button">Try again</button>} {...props} />
+        <button type="button">Next</button>
+      </MomentProvider>
+    )
+    const { rerender } = render(show())
+    const group = () => screen.getByRole('group', { name: 'Trips by month' })
+    const button = (name: string) => screen.getByRole('button', { name })
+    const march = 'Bus, March 2026, 33,000 trips'
+    act(() => point(march).focus())
+    rerender(show({ state: 'loading' }))
+    expect(document.activeElement).toBe(group())
+    rerender(show())
+    expect(document.activeElement).toBe(point(march))
+    // The action of an error goes away when the app loads the data again.
+    for (const props of [{ state: 'error' }, { series: [] }] as const) {
+      rerender(show(props))
+      expect(document.activeElement).toBe(group())
+      act(() => button('Try again').focus())
+      rerender(show({ state: 'loading' }))
+      expect(document.activeElement).toBe(group())
+      rerender(show())
+      expect(document.activeElement).toBe(point(march))
+    }
+    // The view switch goes away with an error. The table has no point.
+    act(() => button('Chart').focus())
+    rerender(show({ state: 'loading' }))
+    expect(document.activeElement).toBe(button('Chart'))
+    rerender(show({ state: 'error' }))
+    expect(document.activeElement).toBe(group())
+    rerender(show({ view: 'table' }))
+    expect(document.activeElement).toBe(button('Table'))
+    // A focus that is not in the chart does not move.
+    act(() => button('Next').focus())
+    for (const state of ['loading', 'error', 'ready'] as const) {
+      rerender(show({ state }))
+      expect(document.activeElement).toBe(button('Next'))
+    }
+    expect(new Set(events.map((e) => e.moment))).toEqual(new Set(['error']))
+  })
+
+  it('chart/focus-stays: when the point with the focus goes away, the focus goes to the nearest point of its series', () => {
+    const events: MomentEvent[] = []
+    const show = (values: (number | null)[]) => (
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Chart {...base} series={[{ label: 'Train', values: [5, 6, 7, 8] }, { label: 'Bus', values }]} />
+      </MomentProvider>
+    )
+    const { rerender } = render(show([1, 2, 3, 4]))
+    const moves: [(number | null)[], string][] = [
+      [[1, 2, null, 4], 'Bus, February 2026, 2 trips'],
+      [[null, null, null, 4], 'Bus, April 2026, 4 trips'],
+      // With no value in the series, the focus goes to the first point of the chart.
+      [[null, null, null, null], 'Train, January 2026, 5 trips'],
+    ]
+    act(() => point('Bus, March 2026, 3 trips').focus())
+    for (const [values, expected] of moves) {
+      rerender(show(values))
+      expect(document.activeElement).toBe(point(expected))
+      expect(points().filter((p) => p.tabIndex === 0)).toEqual([document.activeElement])
+      expect(label()).toContain(expected.split(', ')[1])
+    }
+    expect(events).toEqual([])
   })
 
   it('chart/moment: a move to a different point, a selection, and a change of the view emit select, and an error one time', async () => {

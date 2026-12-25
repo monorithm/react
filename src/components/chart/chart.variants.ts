@@ -36,11 +36,12 @@ const AT_X = 'start-[calc(var(--x)*1%)] -translate-x-1/2 rtl:translate-x-1/2'
 
 /**
  * Puts a text with its center at --x. Near an edge, the text moves in, and it stays in the track plus --room at each side.
- * 1cqi is 1 % of the width of the track.
+ * 1cqi is 1 % of the width of the track. With --align, a different part of the text is at --x: -100% is its end. --from and
+ * --to are the parts of the track that do not show, at its start and at its end.
  */
 const AT_X_INSIDE = [
   'start-[calc(var(--x)*1%)]',
-  '[--shift:clamp(calc(var(--x)*-1cqi-var(--room)),-50%,calc((100-var(--x))*1cqi+var(--room)-100%))]',
+  '[--shift:clamp(calc(var(--from,0px)-var(--x)*1cqi-var(--room)),var(--align,-50%),calc((100-var(--x))*1cqi-var(--to,0px)+var(--room)-100%))]',
   'translate-x-(--shift) rtl:translate-x-[calc(var(--shift)*-1)]',
 ].join(' ')
 
@@ -69,13 +70,18 @@ export const viewButton = [
 ].join(' ')
 
 export const frame = [
-  'relative min-w-0 rounded-mono-lg border-(length:--mono-chart-frame-border) border-mono-line bg-mono-surface p-(--mono-chart-frame-padding)',
+  // chart/height: the frame and its plot use the free height of the chart, for example next to a higher chart.
+  'relative flex min-w-0 grow flex-col rounded-mono-lg border-(length:--mono-chart-frame-border) border-mono-line bg-mono-surface p-(--mono-chart-frame-padding)',
   // chart/states: the height of the plot with its two rows of axis texts. A frame with no chart keeps it.
   '[--frame-size:calc(var(--mono-chart-plot-height)+2*(var(--mono-line-height-micro)+var(--mono-chart-axis-gap)))]',
 ].join(' ')
 
-/** The grid of the plot: the value axis, the plot, and the names. Above them the title of the axis, below them the categories. */
-export const body = 'grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto_var(--mono-chart-plot-height)_auto]'
+/**
+ * The grid of the plot: the value axis, the plot, and the names. Above them the title of the axis, below them the
+ * categories. The rows have names, because the numbers of the rows are different in the grid of the bars.
+ */
+export const body =
+  'grid grow grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_[projected]_auto_[plot]_minmax(var(--mono-chart-plot-height),1fr)_[categories]_auto]'
 /** The space between the edges of the plot and the first and the last point: 16 px for a line on a time axis. */
 export const bodyInset = { edge: '[--inset:var(--mono-chart-label-gap)]', slots: '[--inset:0px]' } as const
 
@@ -85,11 +91,11 @@ export const valueAxis = `${AXIS_TEXT} col-start-1 row-start-3 grid h-full pe-(-
 export const valueTick = 'relative top-[calc(var(--y)*1%)] col-start-1 row-start-1 -translate-y-1/2 self-start justify-self-end whitespace-nowrap'
 
 /** The row of the label Projected, above the plot (chart/projected). */
-export const projectedRow = `${AXIS_TEXT} col-start-2 row-start-2 px-(--inset) pb-(--mono-chart-axis-gap)`
+export const projectedRow = `${AXIS_TEXT} col-start-2 row-start-[projected] px-(--inset) pb-(--mono-chart-axis-gap)`
 export const track = '@container grid min-w-0'
 export const projectedLabel = `col-start-1 row-start-1 relative justify-self-start whitespace-nowrap [--room:var(--inset)] ${AT_X_INSIDE}`
 
-export const categoryAxis = `${AXIS_TEXT} relative col-start-2 row-start-4 px-(--inset) pt-(--mono-chart-axis-gap)`
+export const categoryAxis = `${AXIS_TEXT} relative col-start-2 row-start-[categories] px-(--inset) pt-(--mono-chart-axis-gap)`
 export const categoryLabel = `relative col-start-1 row-start-1 justify-self-start [--room:calc(var(--inset)+var(--mono-chart-axis-gap))] ${AT_X_INSIDE}`
 /**
  * A date is on one line. A name can have two lines in its slot (chart/axis-labels). A word does not break: a long word ends
@@ -100,16 +106,57 @@ export const categoryText = {
   name: 'line-clamp-2 max-w-[calc(var(--every)*100cqi/var(--count)-var(--mono-chart-bar-gap))] text-center text-ellipsis',
 } as const
 /** The longest date. It does not show: its width gives the number of labels. */
-export const categoryProbe = 'invisible absolute whitespace-nowrap'
+export const categoryProbe = 'invisible absolute top-0 whitespace-nowrap'
 
-export const plot = 'relative col-start-2 row-start-3 cursor-pointer touch-pan-y select-none'
+export const plot = 'relative col-start-2 row-start-[plot] cursor-pointer select-none'
+/** A touch along the axis is a scrub. On a plot that scrolls, it moves the plot. */
+export const plotTouch = { scrub: 'touch-pan-y', scroll: 'touch-manipulation' } as const
+
+/**
+ * The box of the parts along the axis of the categories: the label Projected, the plot, and the names of the categories.
+ * For bars, it is a grid in the grid of the body. Its first column is empty, thus each part keeps its column. A bar is 2 px
+ * wide or more, and its gaps have the same width. When the frame has no space for all the bars, the box scrolls along the
+ * axis, and the value axis stays (chart/target).
+ */
+const BARS =
+  'col-start-2 row-start-[projected] row-end-5 grid min-w-0 grid-rows-subgrid grid-cols-[0_minmax(calc(var(--count)*var(--series)*2*var(--mono-chart-bar-min-width)),1fr)]'
+export const along = {
+  line: 'contents',
+  bars: BARS,
+  // The padding has space for the focus ring of a bar. Between the value axis and the box, the usual space stays.
+  scrolls: [
+    BARS,
+    'relative -me-(--mono-space-2) -mt-(--mono-space-2) px-(--mono-space-2) pt-(--mono-space-2)',
+    'overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-px-(--mono-space-16)',
+  ].join(' '),
+} as const
 export const plotTrack = '@container absolute inset-x-(--inset) inset-y-0'
 
 const GRID_LINE = 'pointer-events-none absolute inset-x-0 top-[calc(var(--y)*1%)] h-(--mono-chart-grid-width)'
 export const gridLine = {
   step: `${GRID_LINE} bg-mono-line-subtle`,
   zero: `${GRID_LINE} bg-mono-line-strong forced-colors:bg-[CanvasText]`,
+  goal: `${GRID_LINE} bg-mono-fg-muted forced-colors:bg-[CanvasText]`,
 } as const
+/** The text of the goal (chart/goal). */
+export const goalLabel = 'pointer-events-none absolute max-w-full truncate text-mono-micro tabular-nums text-mono-fg'
+export const goalPlace = {
+  above: 'bottom-[calc((100-var(--y))*1%+var(--mono-space-1))]',
+  below: 'top-[calc(var(--y)*1%+var(--mono-space-1))]',
+} as const
+export const goalSide = { start: 'start-[var(--hidden-start,0px)]', end: 'end-[var(--hidden-end,0px)]' } as const
+
+/** The text of the last actual value: 4 px from the marker (chart/projected). */
+export const lastValue = [
+  'pointer-events-none absolute w-max max-w-[100cqi] whitespace-nowrap text-mono-micro font-mono-strong tabular-nums text-mono-fg',
+  '[--room:var(--inset)] [--space:calc(var(--mono-chart-marker-active-size)/2+var(--mono-space-1))]',
+  AT_X_INSIDE,
+].join(' ')
+export const lastValuePlace = {
+  above: 'bottom-[calc((100-var(--y))*1%+var(--space))]',
+  below: 'top-[calc(var(--y)*1%+var(--space))]',
+} as const
+export const lastValueSide = { center: '', before: '[--align:-100%]', after: '[--align:0%]' } as const
 
 /** The drawing of the lines. Its unit is 1 % of the track. In right-to-left, it is a mirror image (chart/direction). */
 export const drawing = 'pointer-events-none absolute inset-0 size-full overflow-visible rtl:-scale-x-100'
@@ -153,9 +200,13 @@ export const markerHole = 'fill-mono-surface'
 const SELECTED = 'pointer-events-none absolute inset-[calc(-2*var(--mono-chart-marker-ring))] border-(length:--mono-chart-marker-ring) border-mono-fg-strong'
 export const selectedRing = { point: `${SELECTED} rounded-full`, bar: `${SELECTED} rounded-mono-sm` } as const
 
-/** The bars of one category: side by side, 36 px wide or less, with 4 px between them. */
+/**
+ * The bars of one category: side by side, 36 px wide or less, with 4 px between them and at the two sides. In a small
+ * slot, the gaps become smaller: together they have half of the slot or less. Thus each bar is visible (chart/target).
+ */
 export const barSlot = [
-  'absolute inset-y-0 flex w-[calc(100%/var(--count))] justify-center gap-(--mono-chart-bar-gap) px-(--mono-chart-bar-gap)',
+  'absolute inset-y-0 flex w-[calc(100%/var(--count))] justify-center gap-(--gap) px-(--gap)',
+  '[--gap:min(var(--mono-chart-bar-gap),calc(50cqi/var(--count)/(var(--series)+1)))]',
   AT_X,
 ].join(' ')
 const BAR_WIDTH = 'min-w-0 shrink grow-0 basis-(--mono-chart-bar-max-width)'
@@ -194,7 +245,9 @@ export const legendFill = 'relative size-(--mono-chart-legend-fill-size) shrink-
 
 /** The value label of the active point: above the point, or below it when there is no space above (chart/value-label). */
 export const valueLabel = [
-  'pointer-events-none absolute z-2 flex w-max max-w-[100cqi] flex-col gap-(--mono-chart-value-label-gap) [--room:var(--inset)]',
+  'pointer-events-none absolute z-2 flex w-max max-w-[calc(100cqi-var(--from)-var(--to))] flex-col gap-(--mono-chart-value-label-gap) [--room:var(--inset)]',
+  // The label stays in the part of a plot that shows, when the plot scrolls.
+  '[--from:var(--hidden-start,0px)] [--to:var(--hidden-end,0px)]',
   'rounded-mono-lg bg-mono-raised px-(--mono-chart-value-label-padding-inline) py-(--mono-chart-value-label-padding-block) shadow-mono-overlay',
   'forced-colors:border forced-colors:border-[CanvasText]',
   AT_X_INSIDE,
@@ -206,7 +259,7 @@ export const valueLabelSide = {
 export const valueLabelTitle = 'text-mono-body font-mono-strong text-mono-fg-strong'
 export const valueLabelText = 'text-mono-small tabular-nums text-mono-fg-2'
 
-export const scroller = `overflow-x-auto rounded-mono-xs ${FOCUS}`
+export const scroller = `relative overflow-x-auto rounded-mono-xs ${FOCUS}`
 export const table = 'w-full border-collapse text-mono-small tabular-nums text-mono-fg'
 export const tableCaption = `${AXIS_TEXT} text-start`
 const CELL = 'px-[calc(var(--mono-chart-table-cell-gap)/2)]'
@@ -219,11 +272,23 @@ export const tableRowHead = { time: `${ROW_HEAD} whitespace-nowrap`, name: ROW_H
 export const tableProjected = 'ms-(--mono-space-2) text-mono-caption text-mono-fg-muted'
 export const tableCell = `${CELL} text-end whitespace-nowrap`
 
-/** The frame while the data loads: a block with the size of the plot (chart/states). */
-export const loadingBlock = 'h-(--frame-size) rounded-mono-md bg-mono-selected'
-export const message = 'flex min-h-(--frame-size) flex-col items-center justify-center gap-(--mono-space-1) text-center'
+/** The frame while the data loads: a block with the size of the plot (chart/states). It can get the focus, as the message can. */
+export const loadingBlock = `min-h-(--frame-size) grow rounded-mono-md bg-mono-selected ${FOCUS}`
+export const message = `flex min-h-(--frame-size) grow flex-col items-center justify-center gap-(--mono-space-1) rounded-mono-md text-center ${FOCUS}`
 export const messageTitle = { empty: 'text-mono-body text-mono-fg-muted', error: 'text-mono-body font-mono-strong text-mono-danger-text' } as const
 export const messageHelp = 'text-mono-small text-mono-fg-2'
 export const messageAction = 'mt-(--mono-space-3)'
 /** chart/states: the text of a load that failed fades in for 150 ms. */
 export const messageFade = 'transition-opacity duration-(--mono-duration-fast) ease-(--mono-easing-out) starting:opacity-0'
+
+/** The parts of one total: a bar, and a list below it (chart/share). */
+export const share = 'flex min-w-0 flex-col gap-(--mono-chart-share-list-gap)'
+/** The bar. With no value, it has the fill of an empty track. */
+export const shareBar = 'flex h-(--mono-chart-share-height) gap-(--mono-chart-share-gap) empty:rounded-mono-xs empty:bg-mono-selected'
+/** A very small part has the width of the height of the bar. It keeps its color in a page with forced colors. */
+export const sharePart = 'min-w-(--mono-chart-share-height) basis-0 rounded-mono-xs bg-current forced-color-adjust-none'
+export const shareList = 'flex flex-col gap-(--mono-chart-share-row-gap)'
+export const shareRow = 'flex min-h-(--mono-chart-share-row-height) items-center gap-(--mono-chart-share-key-gap) text-mono-small'
+export const shareName = 'min-w-0 grow text-mono-fg [overflow-wrap:anywhere]'
+export const shareValue = 'shrink-0 tabular-nums text-mono-fg-strong'
+export const sharePercent = 'min-w-(--mono-chart-share-percent-width) shrink-0 text-end text-mono-caption tabular-nums text-mono-fg-muted'

@@ -3,7 +3,9 @@
 import {
   baselineOf,
   type ChartCategory,
+  type ChartGoal,
   type ChartSeries,
+  clean,
   type DateFormats,
   LABELS,
   LABELS_MOBILE,
@@ -25,6 +27,7 @@ export interface ModelOptions extends DateFormats {
   categories: readonly ChartCategory[]
   series: readonly ChartSeries[]
   projectedFrom?: number
+  goal?: ChartGoal
   unit?: string
   numberFormat?: Intl.NumberFormatOptions
   axisNumberFormat?: Intl.NumberFormatOptions
@@ -44,6 +47,8 @@ export interface ChartModel {
   rest: PlotSeries[]
   /** The index of the first projected value. The number of categories when each value is actual (chart/projected). */
   projectedFrom: number
+  /** The goal: its name, the text of its value, and its place on the plot (chart/goal). */
+  goal: { label: string; value: string; y: number } | null
   scale: Scale
   positions: Positions
   /** True when the points go from edge to edge, for a line on a time axis. False when each category has an equal slot. */
@@ -67,7 +72,9 @@ export function modelOf(options: ModelOptions): ChartModel {
   const categories = plotCategories(options.categories, options)
   const count = categories.length
   const { series, rest } = plotSeries(options.series, count, text.other, options.otherValue)
-  const values = series.flatMap((s) => s.values.filter((v) => v !== null))
+  const goal = clean(options.goal?.value)
+  // chart/goal: the axis includes the goal.
+  const values = [...series.flatMap((s) => s.values.filter((v) => v !== null)), ...(goal === null ? [] : [goal])]
   // chart/value-axis: bars and an area start at zero. Only the axis of a line can start at a different value.
   const zero = variant !== 'line' || options.axisStart === 'zero'
   const scale = scaleOf(values, zero, options.mobile ? LABELS_MOBILE : LABELS)
@@ -81,6 +88,7 @@ export function modelOf(options: ModelOptions): ChartModel {
     series,
     rest,
     projectedFrom,
+    goal: options.goal && goal !== null ? { label: options.goal.label, value: value(goal), y: positionOf(goal, scale) } : null,
     scale,
     positions: { base: baselineOf(scale), series: series.map((s) => s.values.map((v) => (v === null ? null : positionOf(v, scale)))) },
     edge,

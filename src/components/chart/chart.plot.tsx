@@ -1,7 +1,7 @@
 // The plot of the Chart (contract: ir/contracts/chart.json): the axes, the marks, the points, the names, and the value
 // label. Assistive technology reads the points only: each point is a button with its full name (chart/role).
-import { type CSSProperties, Fragment, useLayoutEffect, useRef } from 'react'
-import { LABELS, LABELS_MOBILE, positionOf, spread } from './chart.data'
+import { type CSSProperties, Fragment, type RefObject, useLayoutEffect, useRef } from 'react'
+import { LABELS, LABELS_MOBILE, lowest, positionOf, spread } from './chart.data'
 import { type Layout, useLayout } from './chart.layout'
 import { Fill, Lines, Marker, Patterns } from './chart.marks'
 import type { ChartModel } from './chart.model'
@@ -12,7 +12,7 @@ import * as look from './chart.variants'
 import type { Moment } from '@monorithm/react/lib/moments'
 
 /** The place of an element, from 0 to 100, and the numbers that the classes use. */
-const vars = (values: { x?: number; y?: number; count?: number; every?: number }): CSSProperties =>
+const vars = (values: { x?: number; y?: number; count?: number; series?: number; every?: number }): CSSProperties =>
   Object.fromEntries(Object.entries(values).map(([name, value]) => [`--${name}`, value])) as CSSProperties
 
 export interface PlotProps {
@@ -24,6 +24,8 @@ export interface PlotProps {
   axisTitle?: string
   mobile: boolean
   selected: PointAt | null
+  /** The last point with the focus. It stays while the plot does not show. */
+  memory: RefObject<PointAt | null>
   onSelect: (point: PointAt) => void
   emit: (moment: Moment) => void
   /** The marks start from the baseline (chart/motion). */
@@ -31,17 +33,31 @@ export interface PlotProps {
   onEntrance: () => void
 }
 
-export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, selected, onSelect, emit, entrance, onEntrance }: PlotProps) {
+export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, selected, memory, onSelect, emit, entrance, onEntrance }: PlotProps) {
   const { categories, series, projectedFrom, variant, x } = model
   const count = categories.length
   const body = useRef<HTMLDivElement>(null)
+  const along = useRef<HTMLDivElement>(null)
   const plot = useRef<HTMLDivElement>(null)
   const bars = variant === 'bar'
   // The texts that have an effect on the measured layout.
   const layout = useLayout(body, [variant, ...series.map((s) => s.label), ...categories.map((c) => c.axis)].join('\n'))
   const positions = usePositions(model.positions, plot, entrance)
   useLayoutEffect(onEntrance, [])
-  const { active, stop, handlers } = usePoints({ series, selected, plot, emit, onSelect })
+  // chart/target: each bar is 2 px wide or more. When the frame has no space for all of them, the plot scrolls along the
+  // axis. Before the first measurement, the number of bars gives the answer.
+  const marks = count * series.length
+  const scrolls = bars && (layout.width > 0 ? layout.space < marks * layout.bar : marks > 120)
+  // The styles know the parts of the plot that do not show: the value label and the name of the goal stay in view.
+  const tellHidden = () => {
+    const node = along.current
+    if (!node) return
+    const start = scrolls ? Math.abs(node.scrollLeft) : 0
+    node.style.setProperty('--hidden-start', `${start}px`)
+    node.style.setProperty('--hidden-end', `${scrolls ? node.scrollWidth - node.clientWidth - start : 0}px`)
+  }
+  useLayoutEffect(tellHidden, [scrolls, layout])
+  const { active, stop, handlers } = usePoints({ series, selected, memory, plot, scrolls, emit, onSelect })
 
   // chart/labels: each line has its name at its end. The legend replaces the names in a small width, and for two or more
   // series of bars.
@@ -83,8 +99,6 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
           ) : null}
         </div>
       ) : null}
-      {projectedFrom < count ? <Projected model={model} label={text.projected} /> : null}
-
       <div aria-hidden="true" data-part="value-axis" className={look.valueAxis}>
         {model.scale.ticks.map((tick) => (
           <span key={tick} style={vars({ y: positionOf(tick, model.scale) })} className={look.valueTick}>
@@ -93,12 +107,21 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
         ))}
       </div>
 
-      <div ref={plot} data-part="plot" className={look.plot} {...handlers}>
+      <div
+        ref={along}
+        data-part="along"
+        onScroll={tellHidden}
+        style={bars ? vars({ count, series: series.length }) : undefined}
+        className={look.along[scrolls ? 'scrolls' : bars ? 'bars' : 'line']}
+      >
+      {projectedFrom < count ? <Projected model={model} label={text.projected} /> : null}
+      <div ref={plot} data-part="plot" className={`${look.plot} ${look.plotTouch[scrolls ? 'scroll' : 'scrub']}`} {...handlers}>
         <div aria-hidden="true" data-part="grid">
           {model.scale.ticks.map((tick) => (
             <span key={tick} data-zero={tick === 0 ? '' : undefined} style={vars({ y: positionOf(tick, model.scale) })} className={look.gridLine[tick === 0 ? 'zero' : 'step']} />
           ))}
         </div>
+        {model.goal ? <Goal goal={model.goal} model={model} /> : null}
         {shown ? <Leaders model={model} positions={positions} layout={layout} /> : null}
         <div className={look.plotTrack}>
           {bars ? (
@@ -114,11 +137,12 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
               <Points model={model} positions={positions} layout={layout} button={button} active={active} selected={selected} />
             </>
           )}
-          {active ? <ValueLabel id={`${id}-change`} model={model} at={active} /> : null}
+          {active ? <ValueLabel id={`${id}-change`} model={model} at={active} /> : bars ? null : <LastValue model={model} />}
         </div>
       </div>
-      {direct ? <Names model={model} positions={positions} layout={layout} shown={shown} /> : null}
       <CategoryAxis model={model} layout={layout} mobile={mobile} />
+      </div>
+      {direct ? <Names model={model} positions={positions} layout={layout} shown={shown} /> : null}
     </div>
   )
 }
@@ -146,7 +170,7 @@ interface PointProps {
 function Bars({ id, model, positions, button, active, selected }: Omit<LineProps, 'layout'> & PointProps & { id: string }) {
   const count = model.categories.length
   return model.categories.map((_, index) => (
-    <div key={index} style={vars({ x: model.x(index), count })} className={look.barSlot}>
+    <div key={index} style={vars({ x: model.x(index), count, series: model.series.length })} className={look.barSlot}>
       {model.series.map((s, j) => {
         const y = positions.series[j]![index]
         if (y == null) return <span key={s.label} className={look.barSpace} />
@@ -171,17 +195,22 @@ function Bars({ id, model, positions, button, active, selected }: Omit<LineProps
   ))
 }
 
+/** The largest number of categories for which each point of a line shows its marker. */
+const FEW = 8
+
 /** The index of the last value of a series. */
 const lastOf = (values: readonly (number | null)[]): number => values.findLastIndex((v) => v !== null)
 
 /**
- * The points of the lines. When the points are too near to each other, a point shows its marker only when it is active or
- * selected, at the end of its line, and between two gaps. Its target and its name stay.
+ * The points of the lines. With more than eight categories, and when the points are too near to each other, a point shows
+ * its marker only when it is active or selected, at the last actual value, at the end of its line, and between two gaps. Its
+ * target and its name stay (chart/not-color).
  */
 function Points({ model, positions, layout, button, active, selected }: LineProps & PointProps) {
-  const { series, categories, x } = model
-  // Before the first measurement, the number of points gives the answer.
-  const dense = layout.width > 0 ? distanceOf(model, layout) < layout.step : categories.length > 24
+  const { series, categories, projectedFrom, x } = model
+  const dense = categories.length > FEW || (layout.width > 0 && distanceOf(model, layout) < layout.step)
+  // One series has its value and its category at the last actual point. This point is a ring (chart/projected).
+  const now = series.length === 1 && projectedFrom < categories.length ? projectedFrom - 1 : -1
   return categories.map((_, index) => (
     <Fragment key={index}>
       {series.map((s, j) => {
@@ -190,11 +219,12 @@ function Points({ model, positions, layout, button, active, selected }: LineProp
         const at = { series: j, index }
         const alone = s.values[index - 1] == null && s.values[index + 1] == null
         const isSelected = samePoint(at, selected)
-        const visible = !dense || alone || isSelected || samePoint(at, active) || index === lastOf(s.values)
+        const isEnd = index === lastOf(s.values) || index === projectedFrom - 1
+        const visible = !dense || alone || isEnd || isSelected || samePoint(at, active)
         return (
           <button key={s.label} {...button(at)} style={vars({ x: x(index), y })} className={look.point}>
             <span className={`${look.markerBox} ${look.ringOffset[isSelected ? 'selected' : 'rest']}`}>
-              {visible ? <Marker slot={s.slot} /> : null}
+              {visible ? <Marker slot={s.slot} hole={index === now || undefined} /> : null}
               {isSelected ? <span data-part="selected-ring" className={look.selectedRing.point} /> : null}
             </span>
           </button>
@@ -255,6 +285,58 @@ function Leaders(props: LineProps) {
   )
 }
 
+/**
+ * The goal: a line, and its name with its value (chart/goal). The text is at the end side above the line. It goes below the
+ * line when there is no space above it, and to the start side when the values at the end are too near to it.
+ */
+function Goal({ goal: { label, value, y }, model }: { goal: NonNullable<ChartModel['goal']>; model: ChartModel }) {
+  const above = y >= 10
+  // The center of the text, and the distance of the values from it, in percent of the plot.
+  const center = above ? y - 4 : y + 4
+  const count = model.categories.length
+  const third = Math.ceil(count / 3)
+  const distance = (from: number, to: number) =>
+    lowest(model.positions.series.flatMap((ys) => ys.slice(from, to).flatMap((v) => (v === null ? [] : [model.variant === 'bar' ? Math.max(v - center, 0) : Math.abs(v - center)]))))
+  const end = distance(count - third, count)
+  const side = end < 8 && distance(0, third) > end ? 'start' : 'end'
+  return (
+    <>
+      <span aria-hidden="true" data-part="goal" style={vars({ y })} className={look.gridLine.goal} />
+      <span data-part="goal-label" style={vars({ y })} className={`${look.goalLabel} ${look.goalPlace[above ? 'above' : 'below']} ${look.goalSide[side]}`}>
+        <bdi>
+          {label} {value}
+        </bdi>
+      </span>
+    </>
+  )
+}
+
+/**
+ * The value and the category of the last actual point, before a projection of one series (chart/projected). The text goes to
+ * the side of the point where the line does not go. It is not for assistive technology: the name of the point has the same.
+ */
+function LastValue({ model }: { model: ChartModel }) {
+  const { series, categories, projectedFrom, goal, x } = model
+  const index = projectedFrom - 1
+  const value = series[0]?.values[index]
+  if (series.length !== 1 || projectedFrom >= categories.length || value == null) return null
+  const ys = model.positions.series[0]!
+  const y = ys[index]!
+  const isHigher = (i: number) => (ys[i] ?? y) < y
+  const [before, after] = [isHigher(index - 1), isHigher(index + 1)]
+  const nearGoal = goal !== null && goal.y < y && y - goal.y < 14
+  const above = y >= 14 && !nearGoal && !(before && after)
+  // Above a line that goes up, the text ends at the point. Below it, the text starts at the point.
+  const side = before === after ? 'center' : after === above ? 'before' : 'after'
+  return (
+    <span aria-hidden="true" data-part="last-value" style={vars({ x: x(index), y })} className={`${look.lastValue} ${look.lastValuePlace[above ? 'above' : 'below']} ${look.lastValueSide[side]}`}>
+      <bdi>{model.value(value)}</bdi>
+      {SEPARATOR}
+      <bdi>{categories[index]!.axis}</bdi>
+    </span>
+  )
+}
+
 /** The label Projected, at the center of the projected values (chart/projected). */
 function Projected({ model, label }: { model: ChartModel; label: string }) {
   const { projectedFrom, categories, edge, x } = model
@@ -287,7 +369,7 @@ function CategoryAxis({ model, layout, mobile }: { model: ChartModel; layout: La
         {categories.map((c, index) =>
           index % every ? null : (
             <span key={index} style={vars({ x: x(index), count, every })} className={`${look.categoryLabel} ${look.categoryText[time ? 'time' : 'name']}`}>
-              {c.axis}
+              <bdi>{c.axis}</bdi>
             </span>
           ),
         )}

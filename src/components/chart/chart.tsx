@@ -1,8 +1,8 @@
 // The chart of the language (contract: ir/contracts/chart.json): lines, bars, or an area, with a summary and a table of the
 // same data. The marks are SVG. The tokens and the geometry of the contract give the look (chart.variants.ts,
 // components.css). The chart needs no other component and no chart library.
-import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react'
-import type { ChartCategory, ChartSeries } from './chart.data'
+import { type ReactNode, type Ref, useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { ChartCategory, ChartGoal, ChartSeries } from './chart.data'
 import { useClient } from './chart.layout'
 import { modelOf } from './chart.model'
 import { Plot } from './chart.plot'
@@ -27,20 +27,26 @@ import {
   viewButton,
   viewSwitch,
 } from './chart.variants'
+import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
+import { giveRef } from '@monorithm/react/lib/give-ref'
 
 export type ChartView = 'chart' | 'table'
 
-/** A point of the chart: the name of its series, and the index of its category. */
+/** A point of the chart: its series, and the index of its category. */
 export interface ChartPoint {
-  series: string
+  /** The id of the series, or its name when it has no id. null is the group of the sixth and later series. */
+  series: string | null
   index: number
 }
 
 export interface ChartProps {
-  /** line: a change over time. bar: a comparison of categories. area: one total over time. The default is line. */
+  /**
+   * line: a change over time. bar: a comparison of categories. area: one total over time. For hundreds of categories, use a
+   * line or an area (chart/bar-count). The default is line.
+   */
   variant?: ChartVariant
   /** The name of the chart: what it shows, and the period (chart/role). */
   title: ReactNode
@@ -57,11 +63,13 @@ export interface ChartProps {
   categoryLabel: string
   /**
    * The series. The first five have a color. The sixth and later series go into Other, thus give the most important series
-   * first (chart/series-limit).
+   * first. A series with the name messages.other then goes into Other too (chart/series-limit).
    */
   series: readonly ChartSeries[]
   /** The index of the first projected category. This category and the later ones are projected (chart/projected). */
   projectedFrom?: number
+  /** A goal or a limit, for example { label: 'Goal', value: 24000 }: a line at this value (chart/goal). */
+  goal?: ChartGoal
   /** The title of the value axis with the unit, for example "Revenue (EUR)". The default is the unit (chart/axis-labels). */
   valueLabel?: string
   /**
@@ -69,11 +77,17 @@ export interface ChartProps {
    * or a different order, give messages.value.
    */
   unit?: string
-  /** The locale of the values and the dates, for example "ar-EG". The default is the locale of the runtime (chart/locale). */
+  /**
+   * The locale of the values and the dates, for example "ar-EG". The default is the locale of the runtime (chart/locale).
+   * Always give it when a server renders the page: the locale of the server can be different.
+   */
   locale?: Intl.LocalesArgument
-  /** The time zone of the dates. The default is the time zone of the runtime. */
+  /** The time zone of the dates. The default is the time zone of the runtime. Give it, too, when a server renders the page. */
   timeZone?: string
-  /** The format of the values, for example a currency. */
+  /**
+   * The format of the values, for example a currency. When it has no number of digits, the values get two digits more than
+   * the axis needs (chart/table).
+   */
   numberFormat?: Intl.NumberFormatOptions
   /** The format of the labels of the value axis. The default has no unit and no currency (chart/axis-labels). */
   axisNumberFormat?: Intl.NumberFormatOptions
@@ -114,6 +128,7 @@ export function Chart({
   categoryLabel,
   series,
   projectedFrom,
+  goal,
   valueLabel,
   unit,
   locale,
@@ -155,6 +170,7 @@ export function Chart({
     categories,
     series,
     projectedFrom,
+    goal,
     unit,
     locale,
     timeZone,
@@ -173,6 +189,25 @@ export function Chart({
   // chart/motion: the marks start from the baseline one time. After the table, they show at their values.
   const entered = useRef(false)
 
+  // chart/focus-stays: when the element with the focus goes away, the focus goes to the point, to the busy frame, or to the
+  // message. The table has no point: the button of its view gets the focus.
+  const own = useRef<HTMLDivElement>(null)
+  const setRef = useCallback(
+    (element: HTMLDivElement) => {
+      own.current = element
+      return giveRef(ref, element)
+    },
+    [ref],
+  )
+  const frameRef = useRef<HTMLDivElement>(null)
+  const lastPoint = useRef<PointAt | null>(null)
+  useKeptFocus(
+    own,
+    () =>
+      frameRef.current?.querySelector<HTMLElement>('[data-point][tabindex="0"], [data-part=loading], [data-part=message]') ??
+      own.current?.querySelector<HTMLElement>('[data-part=view-switch] [aria-pressed=true]'),
+  )
+
   // chart/moment: one moment for each load that fails.
   const failed = useRef(false)
   useEffect(() => {
@@ -182,9 +217,11 @@ export function Chart({
 
   const Heading = `h${headingLevel}` as const
   const titleId = `${uid}-title`
+  // chart/role: the chart is also a group while it has no plot.
+  const group = { role: 'group', 'aria-labelledby': titleId, tabIndex: -1 } as const
   const summaryId = `${uid}-summary`
   const axisTitle = valueLabel ?? unit
-  const at = model.series.findIndex((s) => s.label === selected?.series)
+  const at = selected ? model.series.findIndex((s) => s.id === selected.series) : -1
   const selectedAt: PointAt | null = selected && at >= 0 ? { series: at, index: selected.index } : null
 
   const changeView = (next: ChartView) => {
@@ -195,13 +232,13 @@ export function Chart({
   }
   const select = (point: PointAt) => {
     const same = selectedAt?.series === point.series && selectedAt.index === point.index
-    const next = same ? null : { series: model.series[point.series]!.label, index: point.index }
+    const next = same ? null : { series: model.series[point.series]!.id, index: point.index }
     setOwnSelected(next)
     onSelectedChange?.(next)
   }
 
   return (
-    <div {...rest} ref={ref} id={id} data-mono="chart" data-variant={variant} data-state={state} className={cx(root, className)}>
+    <div {...rest} ref={setRef} id={id} data-mono="chart" data-variant={variant} data-state={state} className={cx(root, className)}>
       <div data-part="header" className={header}>
         <div className={texts}>
           <Heading id={titleId} data-part="title" className={titleText}>
@@ -209,7 +246,8 @@ export function Chart({
           </Heading>
           {state === 'ready' ? (
             <p id={summaryId} data-part="summary" className={summaryText}>
-              {summary ?? summaryOf(model.series, model.categories, model.value, model.projectedFrom)}
+              {/* The default is English, also on a page from right to left. */}
+              {summary ?? <bdi dir="ltr">{summaryOf(model)}</bdi>}
             </p>
           ) : null}
           {state === 'loading' ? <span aria-hidden="true" className={summaryLoading} /> : null}
@@ -225,7 +263,7 @@ export function Chart({
         ) : null}
       </div>
 
-      <div data-part="frame" className={frame}>
+      <div ref={frameRef} data-part="frame" className={frame}>
         {state === 'ready' && view === 'chart' ? (
           <Plot
             id={uid}
@@ -236,6 +274,7 @@ export function Chart({
             axisTitle={axisTitle}
             mobile={mobile}
             selected={selectedAt}
+            memory={lastPoint}
             onSelect={select}
             emit={emit}
             entrance={client && !entered.current}
@@ -255,9 +294,9 @@ export function Chart({
             selected={selectedAt}
           />
         ) : null}
-        {state === 'loading' ? <div role="group" aria-labelledby={titleId} aria-busy="true" data-part="loading" className={loadingBlock} /> : null}
+        {state === 'loading' ? <div {...group} aria-busy="true" data-part="loading" className={loadingBlock} /> : null}
         {state === 'empty' ? (
-          <div data-part="message" className={message}>
+          <div {...group} data-part="message" className={message}>
             <p className={messageTitle.empty}>{text.empty}</p>
             {action ? <div className={messageAction}>{action}</div> : null}
           </div>
@@ -266,7 +305,7 @@ export function Chart({
         <div role="status" data-part="status">
           {state === 'loading' ? <span className="sr-only">{text.loading}</span> : null}
           {state === 'error' ? (
-            <div data-part="message" className={cx(message, messageFade)}>
+            <div {...group} data-part="message" className={cx(message, messageFade)}>
               <p className={messageTitle.error}>{text.error}</p>
               <p className={messageHelp}>{text.errorHelp}</p>
               {action ? <div className={messageAction}>{action}</div> : null}
