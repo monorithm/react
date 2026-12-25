@@ -20,11 +20,11 @@ import {
 /** The group shows three avatars or less (avatar/group). */
 const SHOWN = 3
 
-/** The English names of the persons that show, then the count: "Kwame, Efua, Yaw, and 3 more followers". */
+/** The English names of the persons that show, then the count: "Karim, Efua, Yaw, and 3 more followers". */
 const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' })
 
 export interface AvatarGroupItem {
-  /** The name of the person, for example "Kwame". It goes into the name of the group and gives the initials. */
+  /** The name of the person, for example "Karim". It goes into the name of the group and gives the initials. */
   name: string
   /** The URL of the photo: the thumbnail, 160 px wide (avatar/photo). */
   src?: string

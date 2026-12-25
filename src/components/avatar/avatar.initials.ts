@@ -12,7 +12,7 @@ function initial(word: string): string {
 }
 
 /**
- * The initials of a name: one or two capital letters (avatar/initials). "Ama Mensah" gives "AM", "Kwame Nkrumah Mensah"
+ * The initials of a name: one or two capital letters (avatar/initials). "Ama Mensah" gives "AM", "Karim Nabil Mensah"
  * gives "KM", and "Ama" gives "A". The initials keep the sequence of the letters in the name. Thus a script from right to
  * left keeps its direction (avatar/initials-direction).
  */
