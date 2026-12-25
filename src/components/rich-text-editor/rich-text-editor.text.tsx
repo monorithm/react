@@ -84,7 +84,8 @@ export function Footer({ place, id, messages, count, limit, locale, names, disab
         </span>
       ) : null}
       <span id={id} data-part="count" className={cx(countPart, limit !== undefined && count > limit && countOver)}>
-        {messages.count(write(count), limit === undefined ? undefined : write(limit), count)}
+        {/* A text that starts with a number has the direction of its words, also in a right-to-left page. */}
+        <bdi>{messages.count(write(count), limit === undefined ? undefined : write(limit), count)}</bdi>
       </span>
     </div>
   )

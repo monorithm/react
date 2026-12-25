@@ -14,6 +14,7 @@ import { IconError } from '@monorithm/react/icons'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { parseProse, Prose, proseLength } from '../prose'
 import { fieldError, fieldGroup, fieldHelp, fieldLabel, fieldLabelText, fieldMessageIcon, fieldOptional } from '../text-field/text-field.variants'
+import { useCaretInView } from './rich-text-editor.caret'
 import { axesOf, NO_AXES, useClient, useEngine, useKeyboardHeight, useScrolls, useStore } from './rich-text-editor.hooks'
 import { englishMessages, type RichTextEditorMessages } from './rich-text-editor.messages'
 import { EditorScreen } from './rich-text-editor.screen'
@@ -148,6 +149,8 @@ export function RichTextEditor(props: RichTextEditorProps) {
   // rich-text-editor/keyboard-toolbar.
   const keyboard = useKeyboardHeight()
   const [inText, setInText] = useState(false)
+  const aboveKeyboard = inText && editable && keyboard > 0
+  useCaretInView(engine, aboveKeyboard ? -keyboard : 0, aboveKeyboard ? toolbar : undefined)
 
   // rich-text-editor/error: a new error waits while the user types.
   const [shownError, setShownError] = useState(error)
@@ -172,12 +175,13 @@ export function RichTextEditor(props: RichTextEditorProps) {
     focusScreen.current?.()
   }
 
+  const hint = describedBy(description, Boolean(message || helpText) && messageId)
   const footer = { id: countId, place: 'field', messages, limit, locale, disabled } as const
   const over = useStore(engine.view, (view) => limit !== undefined && view.count > limit)
   const names = {
     ...rest,
     id: controlId,
-    'aria-describedby': describedBy(description, Boolean(message || helpText) && messageId, limit !== undefined && !readOnly && countId, isEditor && editable && leaveId),
+    'aria-describedby': describedBy(hint, limit !== undefined && !readOnly && countId, isEditor && editable && leaveId),
   }
 
   return (
@@ -226,7 +230,7 @@ export function RichTextEditor(props: RichTextEditorProps) {
               ref={toolbar}
               engine={engine}
               messages={messages}
-              keyboard={inText && editable ? keyboard : 0}
+              aboveKeyboard={aboveKeyboard}
               textId={controlId}
               inert={disabled}
               // The server does not know the width of the window.
@@ -311,6 +315,8 @@ export function RichTextEditor(props: RichTextEditorProps) {
           locale={locale}
           placeholder={placeholder}
           required={required}
+          aria-describedby={hint}
+          invalid={Boolean(message)}
           focusRef={focusScreen}
           finalFocus={control}
           onClose={(next, count = 0) => {

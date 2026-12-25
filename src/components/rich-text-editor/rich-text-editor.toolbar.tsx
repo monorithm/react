@@ -2,7 +2,7 @@
 // of the Tab key, and the arrow keys (rich-text-editor/toolbar-keys).
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Toolbar } from '@base-ui/react/toolbar'
-import { type CSSProperties, Fragment, type MouseEvent, type ReactElement, type Ref, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, type MouseEvent, type ReactElement, type Ref, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -12,7 +12,7 @@ import { giveRef } from '@monorithm/react/lib/give-ref'
 import { Menu } from '../menu'
 import { Tooltip } from '../tooltip'
 import type { Engine } from './rich-text-editor.engine'
-import { useDirectionOf, useStore } from './rich-text-editor.hooks'
+import { isZoomed, subscribeToView, useDirectionOf, useStore } from './rich-text-editor.hooks'
 import { type KeyName, shownKeys, spokenKeys } from './rich-text-editor.keys'
 import type { RichTextEditorMessages } from './rich-text-editor.messages'
 import { BLOCKS, MARKS, type RichTextEditorFormat } from './rich-text-editor.types'
@@ -69,8 +69,8 @@ export interface EditorToolbarProps {
   messages: RichTextEditorMessages
   /** The toolbar of the full-screen editor. */
   isScreen?: boolean
-  /** The height of the on-screen keyboard in px. The toolbar of the field goes above it. */
-  keyboard?: number
+  /** The on-screen keyboard is open: the toolbar of the field goes above it. */
+  aboveKeyboard?: boolean
   /** The id of the text box. */
   textId: string
   /** The toolbar of a disabled field: no key and no press gets to it. */
@@ -82,8 +82,8 @@ export interface EditorToolbarProps {
 /** Moves the focus to the button that the Tab key goes to. */
 export const focusToolbar = (toolbar: HTMLElement | null) => toolbar?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
 
-export function EditorToolbar({ engine, messages, isScreen = false, keyboard = 0, textId, inert, className, ref }: EditorToolbarProps) {
-  const place: ToolbarPlace = isScreen ? 'screen' : keyboard > 0 ? 'keyboard' : 'field'
+export function EditorToolbar({ engine, messages, isScreen = false, aboveKeyboard = false, textId, inert, className, ref }: EditorToolbarProps) {
+  const place: ToolbarPlace = isScreen ? 'screen' : aboveKeyboard ? 'keyboard' : 'field'
   const emit = useMoment('rich-text-editor')
   const press = usePressFormat(engine)
   const own = useRef<HTMLDivElement>(null)
@@ -100,6 +100,17 @@ export function EditorToolbar({ engine, messages, isScreen = false, keyboard = 0
   const canRedo = useStore(engine.view, (view) => view.canRedo)
   const dir = useDirectionOf(own)
   const narrow = useNarrow(own, place === 'field')
+  // rich-text-editor/keyboard-toolbar: the user can move the visual viewport in the window. The toolbar stays at its bottom
+  // edge, and no part of the editor renders again.
+  useLayoutEffect(() => {
+    const [element, view] = [own.current, window.visualViewport]
+    if (place !== 'keyboard' || !element || !view) return
+    const follow = () => {
+      if (!isZoomed()) element.style.setProperty('--rte-keyboard', `${Math.max(Math.round(window.innerHeight - view.height - view.offsetTop), 0)}px`)
+    }
+    follow()
+    return subscribeToView(follow)
+  }, [place])
   // The button with the focus can go into the More menu.
   useKeptFocus(own, () => own.current?.querySelector<HTMLElement>('[tabindex="0"]'))
 
@@ -161,7 +172,6 @@ export function EditorToolbar({ engine, messages, isScreen = false, keyboard = 0
         aria-label={messages.toolbar}
         aria-controls={textId}
         inert={inert}
-        style={place === 'keyboard' ? ({ '--rte-keyboard': `${keyboard}px` } as CSSProperties) : undefined}
         className={cx(toolbars[place], className)}
       >
         {Object.entries(groups).map(([name, group], i) => (

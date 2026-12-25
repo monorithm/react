@@ -32,7 +32,7 @@ export const toolbars: Record<ToolbarPlace, string> = {
     'relative shrink-0 p-(--mono-rich-text-editor-toolbar-padding) border-b-(length:--mono-rich-text-editor-toolbar-line) border-mono-line-subtle',
     '[--rte-radius:var(--mono-radius-sm)] [--rte-line:var(--mono-rich-text-editor-separator-height)]',
   ].join(' '),
-  // rich-text-editor/keyboard-toolbar: --rte-keyboard is the height of the keyboard.
+  // rich-text-editor/keyboard-toolbar: --rte-keyboard is the part of the window below the visual viewport.
   keyboard: `${keyboardBar} fixed inset-x-0 bottom-(--rte-keyboard) z-(--mono-layer-popover) [--rte-safe:0px]`,
   screen: `${keyboardBar} relative shrink-0`,
 }
@@ -129,12 +129,12 @@ export const screen = [
 /** Three columns: the title is in the center, and a long title does not go below the buttons. */
 export const header = [
   'grid shrink-0 grid-cols-[minmax(min-content,1fr)_minmax(0,auto)_minmax(min-content,1fr)] items-center',
-  'h-[calc(var(--mono-rich-text-editor-header-height)+env(safe-area-inset-top,0px))] px-(--mono-rich-text-editor-header-padding) pt-[env(safe-area-inset-top,0px)]',
+  'min-h-[calc(var(--mono-rich-text-editor-header-height)+env(safe-area-inset-top,0px))] px-(--mono-rich-text-editor-header-padding) pt-[env(safe-area-inset-top,0px)]',
   'border-b-(length:--mono-rich-text-editor-toolbar-line) border-mono-line-subtle',
 ].join(' ')
 export const title = 'm-0 min-w-0 truncate text-mono-title-3 font-mono-strong text-mono-fg-strong'
 const action = [
-  'inline-flex h-(--mono-size-control-md) min-w-(--mono-size-target-min) cursor-pointer select-none items-center justify-center',
+  'inline-flex min-h-(--mono-size-control-md) min-w-(--mono-size-target-min) cursor-pointer select-none items-center justify-center',
   'px-(--mono-rich-text-editor-action-padding) rounded-(--mono-rich-text-editor-action-radius) text-mono-body',
   'transition-[background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard) hover:bg-mono-hover active:bg-mono-pressed',
   FOCUS,
