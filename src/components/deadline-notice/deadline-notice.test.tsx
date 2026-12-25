@@ -1,6 +1,6 @@
 // The tests of the Deadline notice. Each name starts with the id of a clause of ir/contracts/deadline-notice.json.
 import fs from 'node:fs'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -37,7 +37,8 @@ describe('Deadline notice', () => {
   })
 
   it('deadline-notice/content: the end date and the time that remains show, and axe finds no violation', async () => {
-    const { container } = render(<Notice reference="Order 10421" action={{ label: 'Send evidence' }} />)
+    // With 30 seconds more, no minute ends while axe examines the notice.
+    const { container } = render(<Notice deadline={new Date(2026, 9, 26, 12, 0, 30)} reference="Order 10421" action={{ label: 'Send evidence' }} />)
     expect(shown(container, 'title')).toBe('Send evidence before 26 Oct, 12:00')
     expect(shown(container, 'remaining')).toBe('6 days left \u00b7 Order 10421')
     expect(await violations(container)).toEqual([])
@@ -101,6 +102,17 @@ describe('Deadline notice', () => {
     expect([toneOf(48 * HOUR + 1), toneOf(48 * HOUR), toneOf(1), toneOf(0)]).toEqual(['neutral', 'warning', 'warning', 'danger'])
   })
 
+  it('deadline-notice/remaining: after each full minute and at the end, the text changes at once', () => {
+    // The notice opens between two full minutes.
+    vi.useFakeTimers({ now: NOW.getTime() + 30_000 })
+    const { container } = render(<Notice deadline={at(20, 12, 2)} />)
+    const after = (time: number) => {
+      act(() => void vi.advanceTimersByTime(time))
+      return shown(container, 'remaining')
+    }
+    expect([after(0), after(30_000), after(1), after(59_998), after(1)]).toEqual(['1 minute left', '1 minute left', 'Less than 1 minute left', 'Less than 1 minute left', 'Ended'])
+  })
+
   it('deadline-notice/remaining: the app gives the time that remains in its language', () => {
     const { container } = render(<Notice remainingLabel={(left) => (left.unit === 'day' ? `Noch ${left.value} Tage` : 'Beendet')} />)
     expect(shown(container, 'remaining')).toBe('Noch 6 Tage')
@@ -118,6 +130,25 @@ describe('Deadline notice', () => {
     expect(shown(container, 'remaining')).toBe('Ended')
     expect(onToneChange.mock.calls).toEqual([['danger']])
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('deadline-notice/update: after a sleep of the device, the page shows the true time at once', () => {
+    vi.useFakeTimers({ now: NOW })
+    const onClick = vi.fn()
+    const { container } = render(<Notice deadline={at(20, 14)} action={{ label: 'Send evidence', onClick }} />)
+    // A sleep stops the timers. The clock continues.
+    vi.setSystemTime(at(20, 13))
+    fireEvent(document, new Event('visibilitychange'))
+    expect(shown(container, 'remaining')).toMatch(/^1 hour left/)
+    // The next full minute comes at its time.
+    act(() => void vi.advanceTimersByTime(60_001))
+    expect(shown(container, 'remaining')).toMatch(/^58 minutes left/)
+    // With no event, a press reads the clock before it starts the action.
+    const action = screen.getByRole('button', { name: 'Send evidence' })
+    fireEvent.click(action)
+    vi.setSystemTime(at(20, 15))
+    fireEvent.click(action)
+    expect([onClick.mock.calls.length, shown(container, 'remaining'), action.getAttribute('aria-disabled')]).toEqual([1, expect.stringMatching(/^Ended/), 'true'])
   })
 
   it('deadline-notice/update: after a server render, the notice uses the clock of the device', () => {
@@ -147,14 +178,14 @@ describe('Deadline notice', () => {
     const { container, rerender } = render(<Notice deadline={at(20, 12, 1)} onToneChange={onToneChange} />)
     act(() => void vi.advanceTimersByTime(60_000))
     expect(shown(container, 'remaining')).toBe('Ended')
-    // The clock of the notice stopped at the end. Five hours later, the app gives a new end.
-    act(() => void vi.advanceTimersByTime(5 * 3_600_000))
-    rerender(<Notice deadline={at(20, 17, 31)} onToneChange={onToneChange} />)
+    // The clock of the notice stopped at the end. Three days later, the app gives a new end. The old time gives "neutral".
+    act(() => void vi.advanceTimersByTime(3 * 24 * 3_600_000))
+    rerender(<Notice deadline={at(23, 12, 31)} onToneChange={onToneChange} />)
     expect(shown(container, 'remaining')).toBe('30 minutes left')
     act(() => void vi.advanceTimersByTime(60_000))
     expect(shown(container, 'remaining')).toBe('29 minutes left')
     // An end that is in the past stays the ended state. The notice never offers its action for a moment.
-    rerender(<Notice deadline={at(20, 13)} onToneChange={onToneChange} />)
+    rerender(<Notice deadline={at(23, 12)} onToneChange={onToneChange} />)
     expect(shown(container, 'remaining')).toBe('Ended')
     expect(onToneChange.mock.calls).toEqual([['danger'], ['warning'], ['danger']])
   })
@@ -188,6 +219,26 @@ describe('Deadline notice', () => {
     expect(live()).toBe('')
     act(() => void vi.advanceTimersByTime(60_000))
     expect(live()).toBe('The time ended on 20 Oct, 12:02. Ended')
+  })
+
+  it('deadline-notice/announce: the region tells one change, and it never has an old time', () => {
+    vi.useFakeTimers({ now: NOW })
+    const { container } = render(<Notice deadline={at(22, 12, 1)} />)
+    act(() => void vi.advanceTimersByTime(60_001))
+    expect(live()).toBe('Send evidence before 22 Oct, 12:01. 1 day left')
+    act(() => void vi.advanceTimersByTime(3_600_000))
+    expect(live()).toBe('Send evidence before 22 Oct, 12:01. 1 day left')
+    act(() => void vi.advanceTimersByTime(24 * 3_600_000))
+    expect([shown(container, 'remaining'), live()]).toEqual(['22 hours left', ''])
+  })
+
+  it('deadline-notice/announce: with a new end in the same state, the old end goes out of the region', () => {
+    vi.useFakeTimers({ now: NOW })
+    const { container, rerender } = render(<Notice deadline={at(22, 12, 1)} />)
+    act(() => void vi.advanceTimersByTime(60_001))
+    expect(live()).toBe('Send evidence before 22 Oct, 12:01. 1 day left')
+    rerender(<Notice deadline={at(22, 11)} />)
+    expect([shown(container, 'title'), live()]).toEqual(['Send evidence before 22 Oct, 11:00', ''])
   })
 
   it('deadline-notice/time-zone: a different time zone shows its name and its local time', () => {
@@ -228,6 +279,12 @@ describe('Deadline notice', () => {
     expect(shown(container, 'title')).toBe('Send evidence before 26. Okt.')
     rerender(<Notice deadline={new Date(2027, 0, 5, 12)} showTime={false} />)
     expect(shown(container, 'title')).toBe('Send evidence before 5 Jan 2027')
+    // The time zone of the limit gives the year. In Tokyo, the end is in the next year. For the user, it is in this year.
+    vi.stubEnv('TZ', 'UTC')
+    vi.setSystemTime('2026-12-31T10:00:00Z')
+    rerender(<Notice deadline="2026-12-31T20:00:00Z" timeZone="Asia/Tokyo" />)
+    expect(shown(container, 'title')).toBe('Send evidence before 1 Jan 2027, 05:00 GMT+9')
+    vi.unstubAllEnvs()
   })
 
   it('deadline-notice/no-direct-feedback: the end of the time emits no moment; only the action emits press', async () => {
@@ -258,10 +315,24 @@ describe('Deadline notice', () => {
     expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'one', true, 'note', 'deadline-notice'])
   })
 
-  it('deadline-notice/action: when the app removes the action, the notice gets the focus', () => {
+  it('deadline-notice/focus-stays: when the app removes the action, the notice gets the focus', () => {
     const { container, rerender } = render(<Notice action={{ label: 'Send evidence' }} />)
     screen.getByRole('button').focus()
     rerender(<Notice />)
     expect(document.activeElement).toBe(root(container))
+  })
+
+  it('deadline-notice/focus-stays: when the app removes the notice, the nearest control gets the focus', async () => {
+    const page = (notice: boolean) => (
+      <main>
+        <button type="button">Back</button>
+        {notice ? <Notice action={{ label: 'Send evidence' }} /> : null}
+        <button type="button">Tell the customer</button>
+      </main>
+    )
+    const { rerender } = render(page(true))
+    screen.getByRole('button', { name: 'Send evidence' }).focus()
+    rerender(page(false))
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tell the customer' })))
   })
 })

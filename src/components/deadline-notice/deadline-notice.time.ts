@@ -25,7 +25,7 @@ export function remaining(left: number): DeadlineNoticeRemaining {
 
 /**
  * The state from the time to the end (deadline-notice/neutral, deadline-notice/warning, deadline-notice/danger). It comes
- * from the true time, not from the text: with 2 days and 1 hour, the text has 2 days, and the notice is neutral.
+ * from the true time, not from the text. With 2 days and 1 hour, the text has 2 days, and the notice is neutral.
  */
 export function toneOf(left: number): DeadlineNoticeTone {
   if (left <= 0) return 'danger'
@@ -55,8 +55,8 @@ export const zoneOf = (timeZone?: string): string => new Intl.DateTimeFormat('en
 
 /**
  * The end date in the format of the locale. deadline-notice/locale: the year shows when it is not the year of now.
- * deadline-notice/time-zone: the name of the time zone shows when it is not the time zone of the user, or when the time zone of
- * the user is not known.
+ * deadline-notice/time-zone: the name of the time zone shows when it is not the time zone of the user. It also shows when the
+ * time zone of the user is not known.
  */
 export function formatDeadline(deadline: number, now: number, { locale, timeZone, userTimeZone, showTime }: DateFormat): string {
   const year = (time: number) => new Intl.DateTimeFormat('en-US', { calendar: 'gregory', timeZone, year: 'numeric' }).format(time)
@@ -70,5 +70,11 @@ export function formatDeadline(deadline: number, now: number, { locale, timeZone
   }).format(deadline)
 }
 
-/** The time to the next change of the text: the next full minute before the end. */
-export const untilNextMinute = (deadline: number, now: number) => (deadline - now) % MINUTE || MINUTE
+/**
+ * The time to the next change of the text: 1 ms after the next full minute before the end. At the full minute itself, the text
+ * still tells the true time. The end has no such delay.
+ */
+export function untilNextMinute(deadline: number, now: number): number {
+  const left = deadline - now
+  return left < MINUTE ? left : (left % MINUTE) + 1
+}
