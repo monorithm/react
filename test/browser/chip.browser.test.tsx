@@ -60,6 +60,38 @@ const rows = (
     ))}
   </ChipGroup>
 )
+const about = 'The full text of this setting tells what it does, and it has more words than one line of the row.'
+/** Chips next to a long text: in a row, and in a table. */
+const beside = (
+  <>
+    <div style={{ display: 'flex', gap: 12 }}>
+      <p>{about}</p>
+      <ChipGroup label="State">
+        <Chip>On sale</Chip>
+      </ChipGroup>
+      <div>
+        <Chip variant="menu" value="Newest">
+          Sort
+        </Chip>
+      </div>
+    </div>
+    <table>
+      <tbody>
+        <tr>
+          <td>{about}</td>
+          <td>
+            <Chip>On sale</Chip>
+          </td>
+          <td>
+            <Chip variant="input" onRemove={() => undefined}>
+              Dark green
+            </Chip>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </>
+)
 const input = (
   <>
     <Chip className="short" variant="input" onRemove={() => undefined}>
@@ -87,6 +119,8 @@ beforeAll(async () => {
     ...(['pointer', 'touch'] as const).map((d) => cell(`input-${d}`, `data-density="${d}" data-theme="${d === 'pointer' ? 'dark' : 'light'}"`, html(input))),
     cell('input-rtl', 'data-density="pointer" dir="rtl"', html(input)),
     ...(['pointer', 'touch'] as const).map((d) => cell(`long-${d}`, `data-density="${d}"`, `<div style="width:288px">${html(long)}</div>`)),
+    cell('beside', 'data-density="touch"', `<div style="width:328px">${html(beside)}</div>`),
+    ...(['ltr', 'rtl'] as const).map((dir) => cell(`edge-${dir}`, `data-density="touch" dir="${dir}"`, `<div class="box" style="width:240px;overflow:auto">${html(input)}</div>`)),
     ...(['pointer', 'touch'] as const).map((d) => cell(`rows-${d}`, `data-density="${d}"`, `<div style="width:130px">${html(rows)}</div>`)),
   ].join('')
   ;({ browser, page } = await openPage(body))
@@ -375,6 +409,25 @@ describe('Chip in Chrome', () => {
     }
   })
 
+  it('chip/long-label: next to a long text, a line of the label ends between two words', async () => {
+    const broken = await page.locator('#beside [data-part="label"]').evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+        const words: string[] = []
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const { 0: word, index } of (node.textContent ?? '').matchAll(/\S+/g)) {
+            const range = document.createRange()
+            range.setStart(node, index)
+            range.setEnd(node, index + word.length)
+            if (new Set([...range.getClientRects()].map((rect) => rect.top)).size > 1) words.push(word)
+          }
+        }
+        return words
+      }),
+    )
+    expect([await page.locator('#beside [data-part="label"]').count(), broken]).toEqual([4, []])
+  })
+
   it('chip/gap: rows of input chips have a gap of 8 px for pointer and 14 px for touch', async () => {
     for (const [d, gap] of [['pointer', 8], ['touch', 14]] as const) {
       const [first, second] = await page.locator(`#rows-${d} [data-variant="input"]`).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
@@ -394,6 +447,13 @@ describe('Chip in Chrome', () => {
       }),
     )
     expect(hits).toEqual([true, true, true, true, true, true])
+  })
+
+  it('chip/input-target: the target does not make a page with no margin wider', async () => {
+    for (const dir of ['ltr', 'rtl']) {
+      const area = page.locator(`#edge-${dir} .box`)
+      expect([await area.locator('.long').evaluate((el) => el.getBoundingClientRect().height > 40), await area.evaluate((el) => el.scrollWidth - el.clientWidth)]).toEqual([true, 0])
+    }
   })
 
   it('chip/clear: the action is a small link, in the accent text color', async () => {

@@ -1,5 +1,6 @@
 // A set of chips (contract: ir/contracts/chip.json): the gap between the chips and the Clear filters action.
 import { type HTMLAttributes, type ReactNode, type Ref, useImperativeHandle, useRef, useState } from 'react'
+import { useFocusAfter } from '@monorithm/react/hooks/use-focus-after'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { cx } from '@monorithm/react/lib/cx'
 import { Button } from '../button/button'
@@ -25,8 +26,9 @@ export function ChipGroup({ label, children, clearLabel, onClear, className, ref
   const root = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
   const [clears, setClears] = useState(0)
-  // chip/set-focus: the set gets the focus when the chip or the action with the focus goes away.
+  // chip/set-focus: the set gets the focus when the chip or the action with the focus goes away. The set can go away too.
   useKeptFocus(root, () => root.current)
+  useFocusAfter(root)
   return (
     <div {...native} ref={root} role="group" aria-label={label} tabIndex={-1} data-mono="chip" data-part="set" className={cx(chipSet, className)}>
       <ChipGroupContext.Provider value={clears}>{children}</ChipGroupContext.Provider>

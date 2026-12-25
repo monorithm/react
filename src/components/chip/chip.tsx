@@ -2,12 +2,13 @@
 // button. The tokens and the geometry of the contract give the look (chip.variants.ts, components.css). The input chip is
 // in chip.input.tsx.
 import { Button as BaseButton } from '@base-ui/react/button'
-import { type MouseEvent, type ReactNode, type Ref, useContext, useId, useState } from 'react'
+import { type MouseEvent, type ReactNode, type Ref, useContext, useId, useImperativeHandle, useRef, useState } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { useFocusAfter } from '@monorithm/react/hooks/use-focus-after'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconCheck, IconChevron } from '@monorithm/react/icons'
 import type { ButtonNativeProps } from '../button/button'
-import { ChipGroupContext } from './chip.context'
+import { ChipGroupContext, setOf } from './chip.context'
 import { type ChipInputProps, InputChip } from './chip.input'
 import { chipBase, chipIcon, chipLabel, chipStates } from './chip.variants'
 
@@ -71,12 +72,17 @@ interface ChipButtonProps extends CommonProps {
 }
 
 /** The button that the filter chip and the menu chip share. */
-function ChipButton({ variant, on, children, disabled, disabledReason, className, 'aria-describedby': describedByProp, ...native }: ChipButtonProps) {
+function ChipButton({ variant, on, children, disabled, disabledReason, className, ref, 'aria-describedby': describedByProp, ...native }: ChipButtonProps) {
+  const button = useRef<HTMLButtonElement>(null)
+  useImperativeHandle(ref, () => button.current as HTMLButtonElement, [])
   const reasonId = useId()
   const reason = disabled && disabledReason ? reasonId : undefined
+  // chip/set-focus: the app can remove the chip at its press, also in a component that does not render the set again.
+  useFocusAfter(button, setOf)
   return (
     <BaseButton
       {...native}
+      ref={button}
       data-mono="chip"
       data-variant={variant}
       // chip/role and chip/menu-role: the pressed state tells if the chip is on.
@@ -124,9 +130,10 @@ function FilterChip({ children, pressed, defaultPressed = false, onPressedChange
     >
       {/* chip/on-sign: a filter chip that is on shows a check at the start side of the label. */}
       {on ? <IconCheck data-part="check" className={chipIcon} /> : null}
-      <span data-part="label" className={chipLabel}>
+      {/* chip/direction: a label that starts with a number keeps its order, for example "30 cm". */}
+      <bdi data-part="label" className={chipLabel}>
         {children}
-      </span>
+      </bdi>
     </ChipButton>
   )
 }
@@ -149,11 +156,11 @@ function MenuChip({
     <ChipButton {...button} on={on} aria-haspopup={popup} aria-expanded={open}>
       {/* chip/name: the label names the filter and the value that applies, for example "Size: Medium". */}
       <span data-part="label" className={chipLabel}>
-        {children}
+        <bdi>{children}</bdi>
         {on ? (
           <>
             {separator}
-            {value}
+            <bdi>{value}</bdi>
           </>
         ) : null}
       </span>
