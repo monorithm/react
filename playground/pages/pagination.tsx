@@ -21,7 +21,8 @@ export default function PaginationPage() {
       setLoading(false)
     }, 800)
   }
-  const more = { shown, total: TOTAL, loading, onLoadMore: load, countText: (n: number, total: number) => `${n} of ${total} orders`, loadingLabel: 'Loading orders' }
+  const messages = { count: (n: number, total: number) => `${n} of ${total} orders`, loading: 'Loading orders' }
+  const more = { shown, total: TOTAL, loading, onLoadMore: load, messages }
   return (
     <>
       <Section title="Automatic: pages from 768 px, Load more below it" column>

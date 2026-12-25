@@ -53,6 +53,15 @@ describe('Pagination in Chrome', () => {
     expect([touch.width, touch.height]).toEqual([44, 44])
   })
 
+  it('pagination/target: the pages start at the start edge, and the arrows have the text color', async () => {
+    for (const id of ['pointer', 'rtl']) {
+      const [area, first] = [await box(page, `#${id}`), await box(page, part(id, 'previous'))]
+      expect(id === 'rtl' ? area.x + area.width - (first.x + first.width) : first.x - area.x).toBe(0)
+    }
+    expect([await style(page, part('dark', 'next'), 'color'), await style(page, page_('dark', 1), 'color')]).toEqual(['rgb(224, 224, 224)', 'rgb(176, 176, 176)'])
+    expect([await style(page, part('light', 'next'), 'color'), await style(page, page_('light', 1), 'color')]).toEqual(['rgb(30, 30, 30)', 'rgb(82, 82, 82)'])
+  })
+
   it('pagination/current: the selected fill, a border of 1 px, and the strong weight', async () => {
     expect(await style(page, page_('dark', 2), 'background-color')).toBe('rgb(37, 37, 37)')
     expect(await style(page, page_('dark', 2), 'box-shadow')).toContain('rgb(46, 46, 46) 0px 0px 0px 1px inset')

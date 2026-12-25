@@ -5,8 +5,9 @@
 export const pagesLayouts = { auto: 'hidden mono-tablet:flex', always: 'flex' } as const
 export const moreLayouts = { auto: 'flex mono-tablet:hidden', always: 'flex' } as const
 
-export const pages = 'items-center justify-center'
-export const row = 'm-0 flex list-none items-center gap-(--mono-pagination-page-gap) p-0'
+export const pages = 'items-center'
+/** In a space that is too narrow for all the pages, the row goes to a second line. */
+export const row = 'm-0 flex list-none flex-wrap items-center gap-(--mono-pagination-page-gap) p-0'
 
 /** A control of the pages: a page, Previous, or Next (pagination/target). */
 export const control = [
@@ -17,11 +18,13 @@ export const control = [
 
 /** The state of a control. A component picks one of them, thus two classes never set the same property. */
 export const controls = {
-  default: 'cursor-pointer bg-transparent text-mono-fg-2 hover:bg-mono-hover active:bg-mono-pressed',
+  default: 'cursor-pointer bg-transparent hover:bg-mono-hover active:bg-mono-pressed',
   // pagination/current: the selected fill, a border of 1 px, and the strong weight.
-  current: 'cursor-pointer bg-mono-selected font-mono-strong text-mono-fg-strong shadow-[inset_0_0_0_var(--mono-pagination-current-border)_var(--mono-color-role-line)]',
-  disabled: 'cursor-not-allowed bg-transparent text-mono-fg-2 opacity-(--mono-opacity-disabled)',
+  current: 'cursor-pointer bg-mono-selected font-mono-strong shadow-[inset_0_0_0_var(--mono-pagination-current-border)_var(--mono-color-role-line)]',
+  disabled: 'cursor-not-allowed bg-transparent opacity-(--mono-opacity-disabled)',
 } as const
+/** The color of a control: an arrow has the text color, and a page has the secondary text color. */
+export const colors = { arrow: 'text-mono-fg', page: 'text-mono-fg-2', current: 'text-mono-fg-strong' } as const
 
 export const arrow = 'inline-flex size-(--mono-size-icon) shrink-0 [&>svg]:size-full'
 /** pagination/direction: the glyph mirrors in right-to-left. The turn of Previous then stays correct. */
