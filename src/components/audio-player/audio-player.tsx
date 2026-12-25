@@ -2,12 +2,14 @@
 // element of the browser plays the item, and Base UI gives the behavior of the buttons. The tokens and the geometry of
 // the contract give the look (audio-player.variants.ts, components.css).
 import { Button as Base } from '@base-ui/react/button'
-import { type CSSProperties, useRef, useState } from 'react'
+import { type CSSProperties, type Ref, useImperativeHandle, useRef, useState } from 'react'
+import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconPause, IconPlayFilled, IconRetry } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { Announcer } from '../progress/progress.announcer'
 import { Spinner } from '../progress/progress.spinner'
+import { type AudioPlayerMessages, ENGLISH } from './audio-player.messages'
 import { useAudio } from './audio-player.state'
 import { formatTime } from './audio-player.time'
 import { container, message, playButton, playPlace, playSpinner, speedButton, timeText } from './audio-player.variants'
@@ -26,31 +28,20 @@ export interface AudioPlayerProps {
   locale?: Intl.LocalesArgument
   /** Called when the item starts to play. */
   onPlay?: () => void
-  /** Called when the item stops before its end: the user paused it, or a different item started. */
+  /** Called when the item stops before its end: the user paused it, a different item started, or the player got a new address. */
   onPause?: () => void
-  /** Called at the end of the item. */
+  /** Called when an item that plays comes to its end. An item that does not play, and that the user moves to its end, does not call it. */
   onEnded?: () => void
   /** Called when the item cannot play (audio-player/failed). */
   onError?: () => void
-  playLabel?: string
-  pauseLabel?: string
-  loadingLabel?: string
-  /** The name of the control that loads the item again. */
-  retryLabel?: string
-  /** The problem and the next step. */
-  failedLabel?: string
-  /** The name of the waveform as a control. */
-  seekLabel?: string
-  /** The value of the waveform for assistive technology. The default gives "0:14 of 0:42" (audio-player/seek). */
-  seekValue?: (time: string, length: string) => string
-  /** The name of the speed control. The speed has its sign, for example "1.5\u00d7" (audio-player/speed). */
-  speedLabel?: (speed: string) => string
+  /** The texts in the language of the user. A text that you do not give is English. */
+  messages?: Partial<AudioPlayerMessages>
   id?: string
   className?: string
+  'aria-describedby'?: string
+  /** The group. The data attributes also go to it. */
+  ref?: Ref<HTMLDivElement>
 }
-
-const defaultValue = (time: string, length: string) => `${time} of ${length}`
-const defaultSpeed = (speed: string) => `Playback speed ${speed}`
 
 export function AudioPlayer({
   src,
@@ -62,19 +53,21 @@ export function AudioPlayer({
   onPause,
   onEnded,
   onError,
-  playLabel = 'Play audio',
-  pauseLabel = 'Pause audio',
-  loadingLabel = 'Loading',
-  retryLabel = 'Try again',
-  failedLabel = 'Cannot play the audio. Try again.',
-  seekLabel = 'Seek',
-  seekValue = defaultValue,
-  speedLabel = defaultSpeed,
+  messages: own,
   id,
   className,
+  'aria-describedby': description,
+  ref,
+  ...data
 }: AudioPlayerProps) {
   const emit = useMoment('audio-player')
+  const messages = { ...ENGLISH, ...own }
+  const root = useRef<HTMLDivElement>(null)
+  const playRef = useRef<HTMLButtonElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
+  useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
+  // audio-player/failed: the waveform and the speed go away when the item fails. The focus then goes to the play control.
+  useKeptFocus(root, () => playRef.current)
   const [{ playing, waiting, failed, time, length, speed }, { toggle, retry, seek, nextSpeed }, handlers] = useAudio(audio, { src, duration, onPlay, onPause, onEnded, onError })
   // During a drag on the waveform, the player shows the time below the pointer.
   const [scrub, setScrub] = useState<number | null>(null)
@@ -84,16 +77,27 @@ export function AudioPlayer({
   const speedText = `${new Intl.NumberFormat(locale).format(speed)}\u00d7`
   return (
     // audio-player/role: a group with the name of the item.
-    <div id={id} role="group" aria-label={title} data-mono="audio-player" data-state={state} className={cx(container, className)}>
+    <div
+      {...data}
+      ref={root}
+      id={id}
+      role="group"
+      aria-label={title}
+      aria-describedby={description}
+      data-mono="audio-player"
+      data-state={state}
+      className={cx(container, className)}
+    >
       {/* audio-player/no-autoplay: the browser loads only the length of the item before the first press. */}
       <audio ref={audio} src={src} preload="metadata" {...handlers} />
       <span className={playPlace}>
         {/* One button in each state, thus it keeps the focus (audio-player/failed). */}
         <Base
+          ref={playRef}
           type="button"
           data-part="play"
           data-state={state}
-          aria-label={failed ? retryLabel : playing ? pauseLabel : playLabel}
+          aria-label={failed ? messages.retry : playing ? messages.pause : messages.play}
           onClick={() => {
             emit('press')
             if (failed) retry()
@@ -106,7 +110,7 @@ export function AudioPlayer({
         {/* The spinner is on the button and not in it: assistive technology can ignore a live region in a button. */}
         {state === 'loading' ? (
           <span className={playSpinner}>
-            <Spinner label={loadingLabel} />
+            <Spinner label={messages.loading} />
           </span>
         ) : null}
       </span>
@@ -116,8 +120,8 @@ export function AudioPlayer({
             peaks={peaks}
             time={shown}
             length={length}
-            label={seekLabel}
-            valueText={length > 0 ? seekValue(text(shown), text(length)) : undefined}
+            label={messages.seek}
+            valueText={length > 0 ? messages.seekValue(text(shown), text(length)) : undefined}
             onSeek={seek}
             onScrub={setScrub}
           />
@@ -130,7 +134,7 @@ export function AudioPlayer({
             data-part="speed"
             // The number comes before its sign in each language.
             dir="ltr"
-            aria-label={speedLabel(speedText)}
+            aria-label={messages.speed(speedText)}
             onClick={() => {
               emit('select')
               nextSpeed()
@@ -143,11 +147,11 @@ export function AudioPlayer({
       )}
       {failed ? (
         <span data-part="message" aria-hidden="true" className={message}>
-          {failedLabel}
+          {messages.failed}
         </span>
       ) : null}
       {/* The live region is always there. Thus assistive technology tells the problem one time, when it occurs. */}
-      <Announcer text={failed ? failedLabel : null} />
+      <Announcer text={failed ? messages.failed : null} />
     </div>
   )
 }
