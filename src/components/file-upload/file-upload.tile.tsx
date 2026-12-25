@@ -1,0 +1,159 @@
+// The tiles of the File upload (contract: ir/contracts/file-upload.json): a file of the sequence, and a refused file.
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, useState } from 'react'
+import { IconClose, IconError, IconImage, IconVideo } from '@monorithm/react/icons'
+import { cx } from '@monorithm/react/lib/cx'
+import { formatTime } from '../audio-player/audio-player.time'
+import { Button } from '../button/button'
+import { fileType as typeOf, formatPercent } from '../document-row/document-row.format'
+import { FileName } from '../document-row/document-row.name'
+import { MediaButton, mediaPill } from '../image-frame/image-frame.on-media'
+import { Spinner } from '../progress/progress.spinner'
+import type { FileUploadMessages } from './file-upload.messages'
+import type { FileUploadItem } from './file-upload.types'
+import * as look from './file-upload.variants'
+
+/** The picture of the file. A browser cannot show each type of image, thus an icon takes its place at an error. */
+function Picture({ item: { kind, name, preview } }: { item: FileUploadItem }) {
+  const [broken, setBroken] = useState<string>()
+  if (preview && broken !== preview && kind !== 'file') {
+    const props = { className: look.picture, onError: () => setBroken(preview) }
+    return kind === 'image' ? (
+      <img src={preview} alt="" draggable={false} data-part="picture" {...props} />
+    ) : (
+      // The first frame of the video. A time of 0 shows no frame in some browsers.
+      <video src={`${preview}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" tabIndex={-1} data-part="picture" {...props} />
+    )
+  }
+  return (
+    <span aria-hidden="true" data-part="page" className={cx(look.content, look.contentMuted)}>
+      {kind === 'file' ? <span className={look.fileType}>{typeOf(name)}</span> : <span className={look.sign}>{kind === 'image' ? <IconImage /> : <IconVideo />}</span>}
+      <FileName name={name} className={look.fileName} />
+    </span>
+  )
+}
+
+export interface TileProps {
+  item: FileUploadItem
+  messages: FileUploadMessages
+  /** The position from 1. */
+  position: number
+  count: number
+  /** True for the first photo or video (file-upload/cover). */
+  cover: boolean
+  held: boolean
+  lifted: boolean
+  disabled?: boolean
+  locale?: Intl.LocalesArgument
+  helpId: string
+  onPointerDown: (event: PointerEvent<HTMLElement>, id: string) => void
+  onSelect: (id: string) => void
+  onKeyDown: (event: KeyboardEvent<HTMLElement>, id: string) => void
+  onRetry: (id: string) => void
+  onRemove: (id: string) => void
+}
+
+export function Tile({ item, messages, position, count, cover, held, lifted, disabled, locale, helpId, onPointerDown, onSelect, onKeyDown, onRetry, onRemove }: TileProps) {
+  const { id, name, state, progress = 0 } = item
+  const pending = state === 'uploading' || state === 'processing'
+  const label = messages.item(name, position, count)
+  const percent = formatPercent(progress, locale)
+  return (
+    <li data-part="tile" data-tile={id} data-state={state} data-held={held || undefined} data-lifted={lifted || undefined} className={look.tile}>
+      {state === 'ready' || state === 'uploading' ? <Picture item={item} /> : null}
+      {state === 'uploading' ? <span aria-hidden="true" className={look.shade} /> : null}
+      {count > 1 && !disabled ? (
+        // file-upload/tap: the tile is a button, thus a pointer, a keyboard, and a switch can select it.
+        <button
+          type="button"
+          data-part="handle"
+          aria-label={label}
+          aria-pressed={held}
+          aria-describedby={helpId}
+          onPointerDown={(event) => onPointerDown(event, id)}
+          onClick={() => onSelect(id)}
+          onKeyDown={(event) => onKeyDown(event, id)}
+          className={look.handle}
+        />
+      ) : (
+        // One file has no sequence, thus there is no button.
+        <span className={look.line}>
+          <span className="sr-only">{label}</span>
+        </span>
+      )}
+      {state === 'uploading' ? (
+        <span data-part="amount" className={look.amount}>
+          <span aria-hidden="true">{percent}</span>
+          <span
+            role="progressbar"
+            aria-label={messages.uploadingName(name)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.floor(progress * 100)}
+            aria-valuetext={percent}
+            data-part="bar"
+            className={look.barTrack}
+          >
+            <span style={{ '--upload-fraction': progress } as CSSProperties} className={look.barFill} />
+          </span>
+        </span>
+      ) : null}
+      {state === 'processing' ? (
+        <span data-part="message" className={cx(look.content, look.contentMuted)}>
+          <span className={look.spinner}>
+            <Spinner label={null} />
+          </span>
+          {messages.processing}
+        </span>
+      ) : null}
+      {state === 'failed' ? (
+        <span data-part="message" className={cx(look.content, look.contentProblem, look.contentFailed)}>
+          {/* The touch density has a larger action, and then the tile has no space for the sign. The text tells the state. */}
+          <span aria-hidden="true" className={cx(look.sign, look.onlyPointer)}>
+            <IconError />
+          </span>
+          {messages.failed}
+          {/* The tile has no picture, thus the name tells which file it is. */}
+          <FileName name={name} className={look.fileName} />
+          {item.file && !disabled ? (
+            <Button size="sm" variant="ghost" aria-label={messages.retryName(name)} onClick={() => onRetry(id)}>
+              {messages.retry}
+            </Button>
+          ) : null}
+        </span>
+      ) : null}
+      {cover ? (
+        <span data-part="cover" className={cx(look.cover, mediaPill)}>
+          {messages.cover}
+        </span>
+      ) : null}
+      {item.kind === 'video' && state === 'ready' && item.seconds !== undefined ? (
+        <span data-part="length" className={cx(look.length, mediaPill)}>
+          {formatTime(item.seconds, locale)}
+        </span>
+      ) : null}
+      {disabled ? null : (
+        <span className={look.remove}>
+          <MediaButton label={(pending ? messages.cancelName : messages.removeName)(name)} icon={<IconClose />} data-part="remove" onClick={() => onRemove(id)} />
+        </span>
+      )}
+    </li>
+  )
+}
+
+/** file-upload/refuse: the tile of a file that the component refused. It has no position in the sequence. */
+export function RefusedTile({ item: { id, name, problem }, messages, onRemove }: { item: FileUploadItem; messages: FileUploadMessages; onRemove: (id: string) => void }) {
+  return (
+    <li data-part="tile" data-tile={id} data-state="refused" className={look.tileRefused}>
+      <span className="sr-only">{name}</span>
+      <span data-part="message" className={cx(look.content, look.contentProblem)}>
+        <span aria-hidden="true" className={look.sign}>
+          <IconError />
+        </span>
+        {problem}
+        <Button size="sm" variant="ghost" data-part="remove" aria-label={messages.removeName(name)} onClick={() => onRemove(id)}>
+          {messages.remove}
+        </Button>
+      </span>
+    </li>
+  )
+}
