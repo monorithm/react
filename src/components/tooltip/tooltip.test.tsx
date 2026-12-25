@@ -7,6 +7,10 @@ import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { IconSidebar } from '@monorithm/react/icons'
+import { tokens } from '@monorithm/react/tokens/values'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { BottomSheet } from '../bottom-sheet/bottom-sheet'
+import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
 import { Tooltip, type TooltipProps } from './tooltip'
 
@@ -38,7 +42,7 @@ describe('Tooltip', () => {
     const tested = new Set(
       [
         'role', 'name', 'use', 'no-control', 'delay', 'focus', 'hover-only', 'stay', 'escape', 'press', 'keys', 'look', 'density', 'position',
-        'wrap', 'direction', 'motion', 'motion-reduced', 'no-moment', 'surfaces', 'xr',
+        'wrap', 'layer', 'direction', 'motion', 'motion-reduced', 'no-moment', 'surfaces', 'xr',
       ].map((id) => `tooltip/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -60,6 +64,36 @@ describe('Tooltip', () => {
       </Tooltip>,
     )
     expect(button().getAttribute('aria-describedby')).toBe(`own ${tip()?.id}`)
+  })
+
+  it('tooltip/role: a disabled trigger that has the same text as its reason has one description', () => {
+    const publish = (reason?: string) => (
+      <Tooltip label="Add an item first" defaultOpen>
+        <Button disabled disabledReason={reason}>
+          Publish
+        </Button>
+      </Tooltip>
+    )
+    const texts = () => (screen.getByRole('button', { name: 'Publish' }).getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent)
+    const { rerender } = render(publish('Add an item first'))
+    expect(tip()).toBeTruthy()
+    expect(texts()).toEqual(['Add an item first'])
+    // A different reason, or no reason: the text of the tip is also a description.
+    rerender(publish('The list is empty'))
+    expect(texts().sort()).toEqual(['Add an item first', 'The list is empty'])
+    rerender(publish())
+    expect(texts()).toEqual(['Add an item first'])
+  })
+
+  it('tooltip/role: the ref, the id, and the data attributes arrive at the trigger', () => {
+    const cleanup = vi.fn()
+    const ref = vi.fn(() => cleanup)
+    const { unmount } = render(<Sidebar ref={ref} id="own" data-testid="sidebar" className="mine" />)
+    expect(ref.mock.calls).toEqual([[button()]])
+    expect([button().id, button().dataset.testid, button().classList.contains('mine')]).toEqual(['own', 'sidebar', true])
+    unmount()
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(ref).toHaveBeenCalledTimes(1)
   })
 
   it('tooltip/role: axe finds no violation, closed and open', async () => {
@@ -84,14 +118,30 @@ describe('Tooltip', () => {
     expect(wrong).toBeTruthy()
   })
 
-  it('tooltip/delay: the tip shows after 500 ms of hover, not before', () => {
+  it('tooltip/delay: the tip shows after the hover time of the language, not before', () => {
+    const delay = tokens['duration.tooltip-delay'].value.value
+    expect(delay).toBe(500)
     vi.useFakeTimers()
     render(<Sidebar />)
     enter(button())
-    act(() => void vi.advanceTimersByTime(480))
+    act(() => void vi.advanceTimersByTime(delay - 20))
     expect(tip()).toBeNull()
     act(() => void vi.advanceTimersByTime(40))
     expect(tip()).toBeTruthy()
+  })
+
+  it('tooltip/layer: a tip in the page and a tip in a bottom sheet have the layer of their place', () => {
+    const layer = () => tip()?.closest('[data-mono="tooltip"]')?.className
+    const { unmount } = render(<Sidebar defaultOpen />)
+    expect(layer()).toContain('z-(--mono-layer-popover)')
+    unmount()
+    render(
+      <BottomSheet defaultOpen title="Filters">
+        <Sidebar defaultOpen />
+      </BottomSheet>,
+    )
+    expect(layer()).toContain('z-(--mono-layer-dialog)')
+    expect(layer()).not.toContain('z-(--mono-layer-popover)')
   })
 
   it('tooltip/focus: keyboard focus shows the tip immediately, and the loss of the focus hides it', async () => {
@@ -159,7 +209,8 @@ describe('Tooltip', () => {
     expect([positioner.dataset.theme, positioner.dataset.density, positioner.dataset.motion, positioner.dir]).toEqual(['light', 'touch', 'reduced', 'rtl'])
   })
 
-  it('tooltip/no-moment: the tooltip emits no moment', async () => {
+  it('tooltip/no-moment: the tooltip emits no moment, and starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     const onMoment = vi.fn()
     const user = userEvent.setup()
     render(
@@ -168,7 +219,9 @@ describe('Tooltip', () => {
       </MomentProvider>,
     )
     await user.tab()
+    expect(tip()).toBeTruthy()
     await user.keyboard('{Escape}')
     expect(onMoment).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 })

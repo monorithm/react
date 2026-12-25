@@ -1,8 +1,8 @@
 // The look of the Tooltip (contract: tooltip). The tokens give the colors and the text size, and --mono-tooltip-* gives
 // the geometry (components.css).
 
-/** The positioner: above the page. */
-export const tooltipPositioner = 'z-(--mono-layer-popover) outline-none'
+/** The positioner. The class of its layer comes from the trigger (tooltip/layer). */
+export const tooltipPositioner = 'outline-none'
 
 /** The tip: the inverse colors of the theme (tooltip/look). */
 export const tooltipTip = [
@@ -27,4 +27,4 @@ export const tooltipTip = [
 ].join(' ')
 
 /** The key of the control, after the label (tooltip/keys). */
-export const tooltipKeys = 'shrink-0 font-mono whitespace-nowrap opacity-(--mono-opacity-hint)'
+export const tooltipKeys = 'shrink-0 font-mono-code tracking-(--mono-letter-spacing-code) whitespace-nowrap opacity-(--mono-opacity-hint)'
