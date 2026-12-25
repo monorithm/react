@@ -76,7 +76,8 @@ describe.concurrent('MultiCombobox in Chrome', () => {
 
   it('multi-combobox/chip: 4 px before the first chip, 8 px between two chips, and 4 px before the input, also in right-to-left', async () => {
     const page = await client.open()
-    for (const id of ['touch', 'rtl']) {
+    // A chip of a disabled field has no remove button. The number of the other values has the same look.
+    for (const id of ['touch', 'rtl', 'disabled']) {
       const outer = await box(page, part(id, 'box'))
       const [first, second] = await Promise.all((await page.locator(part(id, 'chip')).all()).map((chip) => chip.boundingBox()))
       const input = await box(page, part(id, 'input'))
@@ -148,6 +149,19 @@ describe.concurrent('MultiCombobox in Chrome', () => {
     await page.getByRole('button', { name: 'Done' }).tap()
     await page.waitForSelector('[data-part="screen"]', { state: 'detached' })
     expect(await page.locator(part('empty', 'chip')).allTextContents()).toEqual(['East'])
+  })
+
+  it('multi-combobox/layer: when a selection makes the box higher, a press on a remove button in the box still arrives', async () => {
+    const page = await client.open()
+    await show(page, 'empty')
+    for (const name of ['North', 'A long name of a region of the country', 'East']) await page.getByRole('option', { name, exact: true }).click()
+    const height = (await box(page, part('empty', 'box'))).height
+    expect(height).toBeGreaterThan(32)
+    const last = page.locator(part('empty', 'remove')).last()
+    const target = await last.boundingBox()
+    await page.mouse.click((target?.x ?? 0) + (target?.width ?? 0) / 2, (target?.y ?? 0) + (target?.height ?? 0) / 2)
+    expect(await page.locator(part('empty', 'chip')).allTextContents()).toEqual(['North', 'A long name of a region of the country'])
+    expect(await page.locator(LIST).count()).toBe(1)
   })
 
   it('multi-combobox/disabled and multi-combobox/error: the disabled opacity; the danger border', async () => {
