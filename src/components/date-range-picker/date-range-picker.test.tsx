@@ -57,6 +57,21 @@ const Form = ({ onSend, children }: { onSend?: () => void; children: ReactNode }
   </form>
 )
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+/** A phone. The result turns it: then the window has the width of a tablet. */
+function phone() {
+  const listeners = new Set<() => void>()
+  let narrow = true
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: narrow && query === '(width < 768px)',
+    addEventListener: (_type: string, run: () => void) => listeners.add(run),
+    removeEventListener: (_type: string, run: () => void) => listeners.delete(run),
+  }))
+  return () =>
+    act(() => {
+      narrow = false
+      for (const run of listeners) run()
+    })
+}
 /** The lists that close from now on stay in the page, the same as during their fade. jsdom has no transitions. */
 const holdFade = () =>
   Object.defineProperty(HTMLElement.prototype, 'getAnimations', { configurable: true, value: () => [{ finished: new Promise(() => {}) }] })
@@ -445,6 +460,22 @@ describe('Date range picker', () => {
     // A second press on the chip keeps the preset.
     await user.click(press('Last 7 days'))
     expect(on()).toEqual(['Last 7 days'])
+    await user.click(press('Apply'))
+    expect(onValueChange.mock.calls).toEqual([[{ start: '2026-10-22', end: '2026-10-28' }]])
+    await waitFor(() => expect(document.activeElement).toBe(trigger()))
+  })
+
+  it('date-range-picker/sheet: a phone that turns keeps the sheet and its days', async () => {
+    const turn = phone()
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    render(<Period container={undefined} onValueChange={onValueChange} />)
+    await open(user)
+    const sheet = screen.getByRole('dialog')
+    await user.click(press('Last 7 days'))
+    turn()
+    await wait(50)
+    expect([screen.getByRole('dialog'), on(), sheet.contains(document.activeElement)]).toEqual([sheet, ['Last 7 days'], true])
     await user.click(press('Apply'))
     expect(onValueChange.mock.calls).toEqual([[{ start: '2026-10-22', end: '2026-10-28' }]])
     await waitFor(() => expect(document.activeElement).toBe(trigger()))
