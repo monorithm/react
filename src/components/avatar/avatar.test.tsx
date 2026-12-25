@@ -31,7 +31,7 @@ describe('Avatar', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'avatar/role', 'avatar/name', 'avatar/decorative', 'avatar/shape', 'avatar/size', 'avatar/density', 'avatar/photo',
-      'avatar/fallback', 'avatar/initials', 'avatar/initials-style', 'avatar/ring', 'avatar/group', 'avatar/group-overlap',
+      'avatar/fallback', 'avatar/initials', 'avatar/initials-style', 'avatar/ring', 'avatar/group', 'avatar/group-overlap', 'avatar/forced-colors',
       'avatar/count', 'avatar/group-name', 'avatar/seller-line', 'avatar/not-a-control', 'avatar/in-a-control',
       'avatar/button', 'avatar/button-initials', 'avatar/button-role', 'avatar/keyboard', 'avatar/target', 'avatar/hover',
       'avatar/press', 'avatar/focus', 'avatar/state-sign', 'avatar/disabled', 'avatar/direction', 'avatar/initials-direction',
@@ -402,7 +402,7 @@ describe('Avatar', () => {
     const cls = screen.getByRole('button').className
     expect(cls).toContain('focus-visible:outline-(length:--mono-focus-ring-width)')
     expect(cls).toContain('not-data-[disabled]:active:scale-[var(--btn-press,1)]')
-    expect(cls).toContain('data-[disabled]:opacity-(--mono-opacity-disabled)')
+    expect(cls).toContain('data-[disabled]:not-data-[loading]:opacity-(--mono-opacity-disabled)')
   })
 
   it('avatar/disabled: a disabled button stays in the focus order, does not open the menu, and tells why', async () => {
