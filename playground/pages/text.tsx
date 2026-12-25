@@ -1,4 +1,4 @@
-// The page of the Text: the type scale, the colors, the headings, the links, the lines, and the right-to-left layout.
+// The page of the Text: the type scale, the colors, the headings, the links, the lines, the rows, and the right-to-left layout.
 import { Heading, Text, TextLink, type TextColor, type TextVariant } from '@monorithm/react/components/text'
 import { Section } from '../section'
 
@@ -75,6 +75,19 @@ export default function TextPage() {
         <Text lines={2} color="secondary">
           {'Two lines, and then an ellipsis. Assistive technology reads the full text. '.repeat(4)}
         </Text>
+      </Section>
+      <Section title="In a row" column>
+        <div className="flex w-60 max-w-full justify-between gap-4">
+          <Text color="muted">Address</Text>
+          <Text align="end">12 Sample street, second door at the left</Text>
+        </div>
+        <div className="flex w-60 max-w-full justify-between gap-4">
+          <Text color="muted">Order</Text>
+          {/* A text with a very long word: min-w-0 lets it become narrower than the word. */}
+          <Text align="end" className="min-w-0">
+            https://shop.example/orders/2026/12/25/0123456789
+          </Text>
+        </div>
       </Section>
       <Section title="Scripts" column>
         {scripts.map(([lang, text, dir]) => (

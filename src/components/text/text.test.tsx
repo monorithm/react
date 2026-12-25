@@ -103,6 +103,25 @@ describe('Text', () => {
     expect(link.className.split(' ')).toContain('underline')
   })
 
+  it('text/link-sign: the types permit a link only with a page', () => {
+    // @ts-expect-error With no page, the keyboard and assistive technology find no link.
+    const element = <TextLink>Terms</TextLink>
+    expect(element.props.href).toBeUndefined()
+    // An app can calculate the place of the link. Only a link in a bar has a color.
+    const places = [true, false].map((alone) => (
+      <TextLink key={String(alone)} href="#terms" standalone={alone}>
+        Terms
+      </TextLink>
+    ))
+    const colored = (
+      // @ts-expect-error A link in a text has the accent color.
+      <TextLink href="#terms" color="secondary">
+        Terms
+      </TextLink>
+    )
+    expect([places.length, colored.props.color]).toEqual([2, 'secondary'])
+  })
+
   it('text/focus: only the link is in the focus order', async () => {
     render(
       <>

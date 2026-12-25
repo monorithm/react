@@ -10,8 +10,18 @@ export type HeadingVariant = 'display' | 'title-1' | 'title-2' | 'title-3' | 'bo
 export type TextColor = 'default' | 'strong' | 'secondary' | 'muted' | 'success' | 'warning' | 'danger'
 export type TextAlign = 'start' | 'center' | 'end'
 
-/** The part that a heading and a text share. text/lines: a long word goes to the next line. */
-export const textBase = 'm-0 min-w-0 wrap-break-word'
+/**
+ * text/lines: a text is not wider than its box, also in a column with items-start and in a row that wraps, and a word that is
+ * longer than its line continues on the next line. A class with :where() is the weakest one: an app can give a different
+ * maximum width, or a different rule for the words.
+ */
+const textWrap = '[:where(&)]:max-w-full [:where(&)]:wrap-break-word'
+
+/**
+ * The part that a heading and a text share. text/web-row: it has no min-width of 0 and no overflow-wrap of anywhere. With
+ * one of the two, a row or a table divides short words and prices when its width is not sufficient.
+ */
+export const textBase = `m-0 ${textWrap}`
 
 /** text/scale: the size and the line height of the density. */
 export const textSizes: Record<TextVariant, string> = {
@@ -44,11 +54,32 @@ export const textColors: Record<TextColor, string> = {
 /** text/direction: the start edge follows the direction of the layout. */
 export const textAligns: Record<TextAlign, string> = { start: 'text-start', center: 'text-center', end: 'text-end' }
 
-/** text/lines: the component sets --text-lines. The text that does not show stays in the accessibility tree. */
-export const textLines = 'line-clamp-(--text-lines)'
+/**
+ * text/lines: a press on a control below the text takes the focus away from the link. The lines go back after the release:
+ * else the control moves away from the pointer during the press, and the press does nothing. While a pointer is down, the
+ * delay of a transition keeps the lines.
+ */
+const holdLines = [
+  '[:where(&)]:transition-none',
+  '[html:active_&]:[transition:display_0s_9999s_allow-discrete,-webkit-line-clamp_0s_9999s_allow-discrete]',
+].join(' ')
 
-/** text/link-sign: when pressed, the opacity of a link. */
-export const textLink = 'cursor-pointer rounded-mono-xs underline-offset-(--mono-text-link-underline-offset) active:opacity-(--mono-opacity-link-pressed)'
+/**
+ * text/lines: the component sets --text-lines. The text that does not show stays in the accessibility tree. While a link in
+ * the text has the keyboard focus, all the lines show: the link can be in a line that does not show, and the edge of the
+ * text cuts the focus ring. The class for the focus is the stronger one. Thus a class of the app can hide the text.
+ *
+ * With min-w-0, a row keeps its width when all the lines show. With h-fit, a row that is higher than the text does not
+ * stretch it: else the lines after the limit show in the free space.
+ */
+export const textLines = {
+  block: `[:where(&)]:h-fit [:where(&)]:min-w-0 line-clamp-(--text-lines) has-[:focus-visible]:line-clamp-none ${holdLines}`,
+  // A part of a line stays in its line.
+  inline: `[:where(&)]:min-w-0 [display:-webkit-inline-box] overflow-clip align-baseline [-webkit-box-orient:vertical] [-webkit-line-clamp:var(--text-lines)] has-[:focus-visible]:inline has-[:focus-visible]:overflow-visible ${holdLines}`,
+} as const
+
+/** text/link-sign: when pressed, the opacity of a link. text/lines: an address can be longer than its line. */
+export const textLink = `cursor-pointer rounded-mono-xs ${textWrap} underline-offset-(--mono-text-link-underline-offset) active:opacity-(--mono-opacity-link-pressed)`
 
 /** text/link-sign: the accent text color. A link in a bar can have the secondary text color. */
 export const textLinkColors = { accent: 'text-mono-accent-text', secondary: 'text-mono-fg-2' } as const
@@ -56,6 +87,12 @@ export const textLinkColors = { accent: 'text-mono-accent-text', secondary: 'tex
 export const textLinkPlaces = {
   // text/link-sign: the underline shows at all times. text/link-target: the link does not change the line height.
   inline: 'underline',
-  // text/link-target: the minimum target on each axis. Tailwind puts hover: in @media (hover: hover).
-  standalone: 'inline-flex min-h-(--mono-size-target-min) min-w-(--mono-size-target-min) items-center no-underline hover:underline',
+  // text/link-target: the minimum height of the target. Tailwind puts hover: in @media (hover: hover).
+  standalone: 'inline-flex min-h-(--mono-size-target-min) items-center no-underline hover:underline',
 } as const
+/**
+ * The words of a standalone link, in one box: else each part is an item of the flex box, and the spaces between the parts go
+ * away. text/link-target: the box has the minimum width of the target. Thus the link itself has no min-width, and a row
+ * does not divide a word of it (text/web-row). An icon stays in the line of the words, at the center of the letters.
+ */
+export const textLinkWords = 'min-w-(--mono-size-target-min) [:where(&_svg)]:inline [:where(&_svg)]:align-[-0.125em]'

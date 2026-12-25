@@ -14,6 +14,10 @@ export interface HeadingProps extends Omit<HTMLAttributes<HTMLHeadingElement>, '
   align?: TextAlign
   /** The maximum number of lines. A longer title ends with an ellipsis (text/lines). */
   lines?: number
+  /**
+   * In a flex row, a grid, and a table, a title is not narrower than its longest word (text/web-row). `min-w-0` permits it.
+   * A grid with one column needs `grid-cols-1`. See the className of `Text`.
+   */
   className?: string
   /** For the focus after a change of the screen: give also `tabIndex={-1}` (text/focus). */
   ref?: Ref<HTMLHeadingElement>
@@ -37,7 +41,7 @@ export function Heading({ children, level, variant = level === 1 ? 'title-1' : '
         textWeights.strong,
         textColors[strongColorVariants.has(variant) ? 'strong' : 'default'],
         align && textAligns[align],
-        lines !== undefined && textLines,
+        lines !== undefined && textLines.block,
         className,
       )}
     >
