@@ -1,5 +1,4 @@
-// The keys that open the command menu from each place of the page (command-menu/open-keys), and Back on a phone
-// (command-menu/phone).
+// The keys that open the command menu from each place of the page (command-menu/open-keys).
 import { useEffect, useEffectEvent } from 'react'
 
 /** all: Ctrl K, Command K, and the / key. ctrl-k: the / key does nothing. none: only the app opens the menu. */
@@ -56,21 +55,4 @@ export function useCommandKeys({ keys, open, place, onToggle }: KeysOptions) {
     document.addEventListener('keydown', listener)
     return () => document.removeEventListener('keydown', listener)
   }, [keys])
-}
-
-interface Watcher {
-  onclose: (() => void) | null
-  destroy: () => void
-}
-
-/** command-menu/phone: Back closes the menu. The CloseWatcher of the browser gets Back. */
-export function useBack(open: boolean, onBack: () => void) {
-  const back = useEffectEvent(onBack)
-  useEffect(() => {
-    const Closer = (globalThis as { CloseWatcher?: new () => Watcher }).CloseWatcher
-    if (!open || !Closer) return undefined
-    const watcher = new Closer()
-    watcher.onclose = () => back()
-    return () => watcher.destroy()
-  }, [open])
 }
