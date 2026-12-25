@@ -117,6 +117,16 @@ const Late = () => {
 }
 const many = rows.slice(0, 25).map((r) => ({ ...r, id: r.id + ' of the regional office with the notes of the team' }))
 const named = [{ ...columns[0], header: 'Document number of the supplier', sortable: true }, ...columns.slice(1)]
+/**
+ * Waits until a new size is in the page. The browser measures it in a frame, and React renders the result after that. On a
+ * slow computer, two frames can come before this render, but the page is idle only after it. The new layout can change the
+ * size one more time.
+ */
+const idle = window.requestIdleCallback ?? ((next) => setTimeout(next, 50))
+async function settled() {
+  for (let i = 0; i < 3; i++) await new Promise((next) => requestAnimationFrame(() => idle(next)))
+}
+Object.assign(window, { settled })
 const coded = [{ ...columns[0], code: true }, ...columns.slice(1)]
 const three = ['Export selected', 'Change the status', 'Delete'].map((label) => ({ label, destructive: label === 'Delete', onSelect: (ids) => Object.assign(window, { done: label + ' ' + ids.length }) }))
 const cells = {
@@ -159,6 +169,9 @@ const token = (page: Page, id: string, name: string) =>
     return color
   }, name)
 
+/** The function of the page that waits until a new size is in the page. */
+type Settled = { settled: () => Promise<void> }
+
 /** Starts or stops the load of the tables that have a state. */
 const load = (page: Page, state: 'loading' | 'ready') => page.evaluate((detail) => void window.dispatchEvent(new CustomEvent('load-state', { detail })), state)
 
@@ -192,7 +205,7 @@ describe.concurrent('DataTable in Chrome', () => {
       page.locator('#long').evaluate(async (cell, w) => {
         const frame = () => new Promise(requestAnimationFrame)
         cell.style.width = `${w}px`
-        for (let i = 0; i < 3; i++) await frame()
+        await (window as unknown as Settled).settled()
         const view = cell.querySelector('[data-part="viewport"]') as HTMLElement
         const all = [...cell.querySelectorAll<HTMLTableRowElement>('[data-part="row"]')]
         const [short, long] = [/Note/, /Report 4/].map((name) => all.find((row) => name.test(row.textContent)))
@@ -553,7 +566,7 @@ describe.concurrent('DataTable in Chrome', () => {
         page.locator('#bulk').evaluate(async (cell, { width: w, density }) => {
           if (w) cell.style.width = w
           if (density) cell.dataset.density = density
-          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+          await (window as unknown as Settled).settled()
         }, set)
       await change({ width: `${width}px` })
       const before = await names('bulk')
@@ -572,7 +585,7 @@ describe.concurrent('DataTable in Chrome', () => {
       const found: string[] = []
       for (const width of all) {
         cell.style.width = `${width}px`
-        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+        await (window as unknown as Settled).settled()
         const bar = cell.querySelector('[data-part="bulk-bar"]')!
         const outer = bar.getBoundingClientRect()
         const parts = [bar.firstElementChild!, ...bar.querySelectorAll('button')].filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => e.getBoundingClientRect())
