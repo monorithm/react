@@ -63,11 +63,11 @@ export function Calendar(props: CalendarProps) {
   const root = useRef<HTMLDivElement>(null)
   const titleId = useId()
   // The day of the last key or press. A new selection from the owner, for example a preset, removes it.
-  const [active, setActive] = useState<string | null>(null)
+  const [{ active, moves }, setActive] = useState<{ active: string | null; moves: number }>({ active: null, moves: 0 })
   const [seen, setSeen] = useState(start)
   if (seen !== start) {
     setSeen(start)
-    if (active !== start && active !== end) setActive(null)
+    if (active !== start && active !== end) setActive({ active: null, moves })
   }
 
   const first = clampDay(formats.startOfMonth(view), { max: viewOf(formats, LAST_DATE, months) })
@@ -77,19 +77,17 @@ export function Calendar(props: CalendarProps) {
   // date-picker/focus-day: the selected day, or today. If they are not in view, the first permitted day.
   const tabDay = [active, start, end, clampDay(today, limits), clampDay(first, limits)].find(inView) ?? first
 
-  // A key moves the focus to a day that can be in a different month. Thus the focus moves after the render.
-  const moved = useRef(false)
+  // A key moves the focus to a day that can be in a different month. Thus the focus moves after the render of that key, and
+  // after no other render: at a limit, a key does not change the day.
   useLayoutEffect(() => {
-    if (!moved.current) return
-    moved.current = false
-    focusDay(root.current)?.focus()
-  })
+    // The key ended before this render: Firefox shows the focus ring after a press of the pointer only with this option.
+    if (moves > 0) focusDay(root.current)?.focus({ focusVisible: true })
+  }, [moves])
   // After a swipe, the day with the focus is not there: the day of the new month in the Tab order gets the focus.
   useKeptFocus(root, () => focusDay(root.current))
   const move = (to: string) => {
     const day = clampDay(to, limits)
-    moved.current = true
-    setActive(day)
+    setActive({ active: day, moves: moves + 1 })
     if (day < first) onViewChange(formats.startOfMonth(day))
     else if (day > last) onViewChange(viewOf(formats, day, months))
   }
@@ -113,8 +111,8 @@ export function Calendar(props: CalendarProps) {
       ArrowDown: () => addDays(day, 7),
       Home: () => addDays(day, -formats.dayOfWeek(day)),
       End: () => addDays(day, 6 - formats.dayOfWeek(day)),
-      PageUp: () => formats.addMonths(day, event.shiftKey ? -12 : -1),
-      PageDown: () => formats.addMonths(day, event.shiftKey ? 12 : 1),
+      PageUp: () => (event.shiftKey ? formats.addYears(day, -1) : formats.addMonths(day, -1)),
+      PageDown: () => (event.shiftKey ? formats.addYears(day, 1) : formats.addMonths(day, 1)),
     }
     const next = to[event.key]?.()
     if (!next) return
@@ -177,7 +175,7 @@ export function Calendar(props: CalendarProps) {
               />
             ) : null}
           </div>
-          <Month key={month} {...props} month={month} tabDay={tabDay} labelledBy={`${titleId}-${index}`} onPress={setActive} onSelect={onSelect} />
+          <Month key={month} {...props} month={month} tabDay={tabDay} labelledBy={`${titleId}-${index}`} onPress={(day) => setActive({ active: day, moves })} onSelect={onSelect} />
         </div>
       ))}
     </div>

@@ -17,6 +17,12 @@ export function toDays(iso: string): number {
 
 export const isDate = (iso: string | null | undefined): iso is string => typeof iso === 'string' && !Number.isNaN(toDays(iso))
 
+/**
+ * True for a date with a full year. In a native date input, each digit of the year gives a date: 0002, 0020, 0202, and 2026.
+ * With one more digit, some browsers give the year 20266.
+ */
+export const isWhole = (iso: string | null | undefined): iso is string => isDate(iso) && iso >= '1000'
+
 /** The date object for the formatter of the platform. The formatter must use the time zone UTC. */
 export const toDate = (iso: string): Date => new Date(toDays(iso) * DAY)
 
