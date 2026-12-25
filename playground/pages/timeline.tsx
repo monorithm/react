@@ -13,7 +13,7 @@ const steps = [
 
 export default function TimelinePage() {
   return (
-    <div className="grid gap-8 md:grid-cols-3">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,--spacing(56)),1fr))] gap-8">
       <Timeline label="Status of the first order" steps={steps} current={2} />
       <Timeline label="Status of the second order" steps={steps} current={0} />
       <Timeline label="Status of the third order" steps={[...steps.slice(0, 3), { label: 'Delivered', date: '28 Oct, 15:40' }]} current={4} />

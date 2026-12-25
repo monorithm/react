@@ -31,6 +31,8 @@ describe('Timeline', () => {
     const { container } = render(<Timeline label="Status of the order" steps={steps} current={2} />)
     const list = screen.getByRole('list', { name: 'Status of the order' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(4)
+    // Safari removes the role from a list with no bullets, thus the list has the role itself.
+    expect(list.getAttribute('role')).toBe('list')
     expect(await violations(container)).toEqual([])
   })
 
