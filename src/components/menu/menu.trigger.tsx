@@ -1,10 +1,12 @@
 // The trigger of the Menu (contract: ir/contracts/menu.json): a button or an icon button. The menu gives these props to
 // the trigger of Base UI Menu, and the action sheet gives them to the trigger of Base UI Dialog. Base UI adds the
 // popup attributes: aria-haspopup, aria-expanded, and aria-controls (menu/role).
-import type { ReactElement, ReactNode, RefCallback } from 'react'
+import { cloneElement, type ReactElement, type ReactNode, type RefCallback } from 'react'
 import type { ButtonNativeProps, ButtonProps } from '../button/button'
 import type { Size } from '../button/button.variants'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { TriggerElement } from '@monorithm/react/lib/trigger-element'
+import { popoverTrigger } from '../popover/popover.variants'
 import { menuTrigger, menuTriggerIcon, type MenuTriggerVariant } from './menu.variants'
 
 export interface MenuTriggerOptions {
@@ -32,7 +34,13 @@ export function menuTriggerProps({ element, native, ref, id, label, icon, varian
   // that the menu is open, thus only Base UI Menu sets it.
   const { onClick, 'data-popup-open': _tip, ...others } = native as typeof native & { 'data-popup-open'?: string }
   // menu/trigger-element: the element keeps its look and its name. Base UI adds the ref, the handlers, and the popup attributes.
-  if (element) return { ...others, onClick, ref, id, className, 'aria-describedby': describedBy(rest.describedBy, reasonId), render: element }
+  if (element) {
+    // The attributes of the element replace those of the trigger, thus the element gets its own description and the others.
+    const description = describedBy((element.props as { 'aria-describedby'?: string })['aria-describedby'], rest.describedBy, reasonId)
+    const render = description ? cloneElement(element as ReactElement<{ 'aria-describedby'?: string }>, { 'aria-describedby': description }) : element
+    // menu/trigger: while the menu is open, the control keeps its hover look.
+    return { ...others, onClick, ref, id, className: cx(popoverTrigger, className), render: <TriggerElement element={render} /> }
+  }
   return {
     ...others,
     // menu/disabled-trigger: a press on a disabled trigger does nothing.

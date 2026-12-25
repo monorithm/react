@@ -15,6 +15,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { BottomSheet } from '../bottom-sheet/bottom-sheet'
 import { AvatarButton } from '../avatar/avatar.button'
+import { Button } from '../button/button'
 import { Chip } from '../chip/chip'
 import { Dialog as MonoDialog } from '../dialog/dialog'
 import { Tooltip } from '../tooltip/tooltip'
@@ -798,6 +799,28 @@ describe('Menu', () => {
     expect(await layers()).toEqual(['z-(--mono-layer-dialog)'])
   })
 
+  it('menu/layer: the open menu and the open action sheet follow the theme, the direction, and the layer of the trigger', async () => {
+    for (const container of ['menu', 'action-sheet'] as const) {
+      const page = (theme: string, dir: string, layer?: string) => (
+        <div data-theme={theme} dir={dir} className={layer}>
+          <Product container={container} defaultOpen />
+        </div>
+      )
+      const surface = () => document.querySelector(`[data-part="${container}"]`)?.closest('[data-mono="menu"]') as HTMLElement
+      const { rerender, unmount } = render(page('light', 'ltr'))
+      await waitFor(() => expect([surface().dataset.theme, surface().dir]).toEqual(['light', 'ltr']))
+      rerender(page('dark', 'rtl'))
+      await waitFor(() => expect([surface().dataset.theme, surface().dir]).toEqual(['dark', 'rtl']))
+      // A side sheet becomes a modal sheet when the window becomes narrow. The action sheet always has the layer of a dialog.
+      if (container === 'menu') {
+        expect(surface().classList.contains('z-(--mono-layer-dialog)')).toBe(false)
+        rerender(page('dark', 'rtl', 'z-(--mono-layer-dialog)'))
+        await waitFor(() => expect(surface().classList.contains('z-(--mono-layer-dialog)')).toBe(true))
+      }
+      unmount()
+    }
+  })
+
   /** A window that can change its width. */
   function changingWidth() {
     let phone = false
@@ -925,11 +948,105 @@ describe('Menu', () => {
     await press(user, '{Escape}', null)
   })
 
+  it.each(['menu', 'action-sheet'] as const)('menu/trigger-element: a component of the app keeps the disabled state that it sets in itself, with the container %s', async (container) => {
+    const user = userEvent.setup()
+    const Locked = (props: object) => (
+      <Button variant="ghost" disabled disabledReason="You need a role" {...props}>
+        Tools
+      </Button>
+    )
+    render(<Menu label="Tools" container={container} trigger={<Locked />} items={[{ label: 'Print' }]} />)
+    const button = screen.getByRole('button', { name: 'Tools' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe('You need a role')
+    await user.click(button)
+    await user.keyboard('{Enter}')
+    expect(screen.queryByText('Print')).toBeNull()
+  })
+
   it('menu/trigger-element: on a phone, the same control opens the action sheet, with the label as its name', async () => {
     stubWidth(true)
     render(<Menu label="Account of the shop" trigger={<AvatarButton name="Alex Kim" />} items={[{ label: 'Open the settings' }]} />)
     await userEvent.click(screen.getByRole('button', { name: 'Account' }))
     expect(screen.getByRole('dialog', { name: 'Account of the shop' })).toBeTruthy()
+  })
+
+  it.each(['menu', 'action-sheet'] as const)(
+    'menu/trigger-element: with a tooltip, a dialog of an item gives the focus back to the control, which has its own id, with the container %s',
+    async (container) => {
+      function Account() {
+        const [open, setOpen] = useState(false)
+        return (
+          <>
+            <Tooltip label="Your account">
+              <Menu
+                label="Account"
+                container={container}
+                trigger={<AvatarButton id="account" name="Alex Kim" aria-describedby="note" />}
+                items={[{ label: 'Open the settings' }]}
+                destructive={{ label: 'Delete the account', onSelect: () => setOpen(true) }}
+              />
+            </Tooltip>
+            <p id="note">You are signed in</p>
+            <button>Help</button>
+            <MonoDialog open={open} onOpenChange={setOpen} title="Delete the account?" description="You cannot undo it." confirmLabel="Delete account" cancelLabel="Keep" />
+          </>
+        )
+      }
+      render(<Account />)
+      const user = userEvent.setup()
+      const button = screen.getByRole('button', { name: 'Account' })
+      await user.tab()
+      // The description has the text of the control and the text of the tip.
+      await waitFor(() => expect(button.getAttribute('aria-describedby')?.split(' ')).toHaveLength(2))
+      expect(button.getAttribute('aria-describedby')).toContain('note')
+      await user.keyboard('{Enter}')
+      await user.click(await screen.findByText('Delete the account'))
+      const dialog = await screen.findByRole('alertdialog')
+      // The dialog has the focus, thus it gets the key.
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(button))
+    },
+  )
+
+  it.each(['menu', 'action-sheet'] as const)('menu/escape: the app can move the focus from the trigger to a different place, with the container %s', async (container) => {
+    render(
+      <>
+        <Menu label="More" container={container} onFocus={() => screen.getByRole('textbox').focus()} items={[{ label: 'Undo' }]} />
+        <button>After</button>
+        <textarea aria-label="Text" />
+      </>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    await user.click(await screen.findByText('Undo'))
+    await waitFor(() => expect(screen.queryByText('Undo')).toBeNull())
+    await tick()
+    expect(document.activeElement).toBe(screen.getByRole('textbox'))
+  })
+
+  it.each(['menu', 'action-sheet'] as const)('menu/escape: when an action removes the menu from the page, the focus goes to the next control, with the container %s', async (container) => {
+    function Filters() {
+      const [left, setLeft] = useState(['Color'])
+      return (
+        <div>
+          <button>On sale</button>
+          {left.length ? <Menu label="Add a filter" container={container} trigger={<Chip variant="menu">Add a filter</Chip>} items={[{ label: 'Color', onSelect: () => setLeft([]) }]} /> : null}
+          <button>New</button>
+        </div>
+      )
+    }
+    render(<Filters />)
+    const user = userEvent.setup()
+    await user.tab()
+    await user.tab()
+    await user.keyboard('{Enter}')
+    ;(await screen.findByText('Color')).closest<HTMLElement>('[role="menuitem"],button')?.focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByText('Color')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New' })))
   })
 
   it('menu/disabled-trigger: a disabled control of the app does not open the menu', async () => {
@@ -1050,6 +1167,18 @@ describe('Menu', () => {
     view.rerender(<Menu label="More" items={[action]} container="action-sheet" />)
     await user.click(screen.getByRole('button', { name: 'More' }))
     expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Export' }).getAttribute('aria-pressed')).toBeNull()
+  })
+
+  it.each(['menu', 'action-sheet'] as const)('menu/choice: with onValueChange undefined, the items stay actions, with the container %s', async (container) => {
+    const onSelect = vi.fn()
+    const group: MenuGroup & { value?: string; onValueChange?: (value: string) => void } = { items: [{ label: 'Print', onSelect }, { label: 'Refund' }], onValueChange: undefined, value: undefined }
+    render(<Menu label="Order 12" container={container} groups={[group]} />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Order 12' }))
+    const item = (await screen.findByText('Print')).closest('[role="menuitem"],button') as HTMLElement
+    expect(item.hasAttribute('aria-pressed') || item.hasAttribute('aria-checked')).toBe(false)
+    await user.click(item)
+    expect(onSelect).toHaveBeenCalledTimes(1)
   })
 
   it('menu/choice: the action sheet has the same values; the pressed state tells the value that applies', async () => {

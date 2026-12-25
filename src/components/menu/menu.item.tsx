@@ -53,7 +53,8 @@ export interface MenuChoiceGroup {
   onValueChange: (value: string) => void
 }
 
-export const isChoice = (group: MenuGroup | MenuChoiceGroup): group is MenuChoiceGroup => 'onValueChange' in group
+/** A choice has the function. With `onValueChange: undefined`, for example from an optional prop of the app, the items are actions. */
+export const isChoice = (group: MenuGroup | MenuChoiceGroup): group is MenuChoiceGroup => typeof (group as Partial<MenuChoiceGroup>).onValueChange === 'function'
 
 /** An item with its action, for the two containers. An item of a choice also has its value and its state. */
 export interface MenuEntry extends MenuItem {

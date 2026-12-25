@@ -5,9 +5,10 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { Fragment, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useBack } from '@monorithm/react/hooks/use-back'
+import { useFocusReturn } from '@monorithm/react/hooks/use-focus-after'
 import type { Moment } from '@monorithm/react/lib/moments'
 import { useCloseDrag } from '../bottom-sheet/bottom-sheet.close'
-import { axesOf, NO_AXES } from './menu.axes'
+import { useMenuAxes } from './menu.axes'
 import { actionOf, entriesOf, isChoice, type MenuChoiceGroup, type MenuEntry, type MenuGroup, type MenuItem, MenuItemContent, MenuItemReason } from './menu.item'
 import type { menuTriggerProps } from './menu.trigger'
 import { menuGroupLabel, menuItem, sheetClose, sheetHandle, sheetList, sheetPopup, sheetScrim, sheetSeparator } from './menu.variants'
@@ -30,11 +31,8 @@ export interface MenuSheetProps {
 }
 
 export function MenuSheet({ label, trigger, triggerRef, groups, destructive, open, setOpen, emit, setClosing, closeLabel }: MenuSheetProps) {
-  const [axes, setAxes] = useState(NO_AXES)
-  // The sheet in the portal gets the axes of the trigger before the first frame.
-  useLayoutEffect(() => {
-    if (open) setAxes(axesOf(triggerRef.current))
-  }, [open, triggerRef])
+  const axes = useMenuAxes(open, triggerRef)
+  const finalFocus = useFocusReturn(open, triggerRef)
   // menu/action-sheet-close: a drag down, and Back.
   const surface = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
@@ -66,7 +64,8 @@ export function MenuSheet({ label, trigger, triggerRef, groups, destructive, ope
         <Dialog.Popup
           ref={surface}
           data-part="action-sheet"
-          data-trigger={trigger.id}
+          data-trigger={axes.trigger}
+          finalFocus={finalFocus}
           aria-label={label}
           aria-modal="true"
           className={sheetPopup}
