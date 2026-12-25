@@ -18,11 +18,11 @@ export const proseParts = {
 
 /**
  * prose/list: the space for the numbers of a list, for the custom property --prose-number-space of the ol. The indent has
- * sufficient space for two digits. Longer numbers get the width of their digits, the point, and the gap.
+ * sufficient space for one digit in each font. Longer numbers get the width of their digits, the point, and the gap.
  */
 export function numberSpace(start: number, count: number): string | undefined {
   const digits = String(start + count - 1).length
-  return digits > 2 ? `${digits + 1}ch` : undefined
+  return digits > 1 ? `${digits + 1}ch` : undefined
 }
 
 export const prose = [
@@ -33,6 +33,8 @@ export const prose = [
   '[&_li+li]:mt-(--mono-space-1) [&_li>:is(ul,ol)]:mt-[var(--prose-sub-gap,var(--mono-space-1))]',
   // prose/list: a filled bullet, and an open circle in a list of the second level.
   '[&_:is(ul,ol)]:ps-[max(var(--mono-space-prose-indent),var(--prose-number-space,0px))] [&_ol]:list-decimal [&_li]:[--prose-number-space:0px]',
+  // A list of the app has no number of digits: with ten items, it has the space for two, and with a hundred, for three.
+  '[&_ol:has(>:nth-child(10))]:[--prose-number-space:3ch] [&_ol:has(>:nth-child(100))]:[--prose-number-space:4ch]',
   '[&_ul]:[list-style-type:var(--prose-bullet,disc)] [&_li]:[--prose-bullet:circle]',
   '[&_li]:marker:text-mono-fg-muted [&_li]:marker:font-mono-regular [&_li]:marker:tabular-nums',
   '[&_.mono-prose-nested]:list-none [&_.mono-prose-nested]:[--prose-sub-gap:0px]',

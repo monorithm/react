@@ -24,7 +24,11 @@ export type ProseProps = ProseBase &
         children?: never
       }
     | {
-        /** A text of the app: p, ul, ol, li, blockquote, pre, code, strong, em, and s. Do not use it for the text of a user. */
+        /**
+         * A text of the app: p, ul, ol, li, blockquote, pre, code, strong, em, and s. Do not use it for the text of a user.
+         * When a list starts at 10 or more, give its ol the space for the numbers: the property --prose-number-space with the
+         * number of digits and one more, for example "4ch" for 100 (prose/list).
+         */
         children: ReactNode
         markdown?: never
       }

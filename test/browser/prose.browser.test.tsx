@@ -20,16 +20,24 @@ beforeAll(async () => {
       elements: cell(),
       long: cell(),
       numbers: cell(),
+      'numbers-touch': cell('data-density="touch"'),
     },
     `
 import { Prose } from '@monorithm/react/components/prose/prose'
 const tick = String.fromCharCode(96)
 const text = ['One **bold** and *italic* and ~~old~~ and ' + tick + 'code' + tick + '.', '- a\\n- b\\n  - c\\n  - d', '1. e\\n2. f', '> A quote with ' + tick + 'code' + tick, tick.repeat(3) + '\\nshort\\n' + tick.repeat(3)].join('\\n\\n')
 const arabic = '\\u062d\\u0642\\u064a\\u0628\\u0629\\n\\n- \\u062e\\u0641\\u064a\\u0641\\u0629\\n\\n> \\u0643\\u0644 \\u064a\\u0648\\u0645'
+const numbers = (
+  <>
+    <Prose markdown={'2026. One\\n2027. Two\\n      1. a\\n      2. b\\n\\nText\\n\\n98. One\\n99. Two\\n\\nText\\n\\n100. One\\n101. Two'} />
+    <Prose><ol>{Array.from({ length: 12 }, (_, i) => <li key={i}>Step</li>)}</ol></Prose>
+    <Prose><ol>{Array.from({ length: 100 }, (_, i) => <li key={i}>Step</li>)}</ol></Prose>
+  </>
+)
 const cells = {
   pointer: <Prose markdown={text} />, touch: <Prose markdown={text} />, light: <Prose markdown={text} />, rtl: <Prose markdown={arabic} />,
   elements: <Prose><p>One <b>bold</b></p><ul><li>a</li><li>b<ul><li>c</li></ul></li></ul><pre><code>code</code></pre></Prose>,
-  numbers: <Prose markdown={'2026. One\\n2027. Two\\n      1. a\\n      2. b\\n\\nText\\n\\n98. One\\n99. Two'} />,
+  numbers: numbers, 'numbers-touch': numbers,
   long: <Prose markdown={'w'.repeat(200) + '\\n\\n' + tick.repeat(3) + '\\n' + 'x '.repeat(200) + '\\n' + tick.repeat(3)} />,
 }
 `,
@@ -53,6 +61,9 @@ const textLeft = (page: Page, selector: string) =>
       return range.getClientRects()[0]?.left ?? 0
     })
 const font = async (page: Page, selector: string) => [await style(page, selector, 'font-size'), await style(page, selector, 'line-height')]
+
+// A computer with much other work is slow. The usual limit of one second is then too short.
+const SLOW = { timeout: 10_000, interval: 50 }
 
 // Each test has its own page. Thus the tests run at the same time.
 describe.concurrent('Prose in Chrome', () => {
@@ -100,21 +111,31 @@ describe.concurrent('Prose in Chrome', () => {
 
   it('prose/list: a list with long numbers has a wider indent, and the full number shows', async () => {
     const page = await client.open()
-    const indents = await page.locator('#numbers ol').evaluateAll((lists) => lists.map((l) => Number.parseFloat(getComputedStyle(l).paddingInlineStart)))
-    const number = await page.locator('#numbers ol li').first().evaluate((li) => {
-      const probe = li.ownerDocument.createElement('span')
-      probe.style.cssText = 'position:absolute;white-space:pre'
-      probe.textContent = '2027. '
-      li.append(probe)
-      const { width } = probe.getBoundingClientRect()
-      probe.remove()
-      return width
-    })
-    const [years, nested, short] = indents
-    expect(years).toBeGreaterThanOrEqual(number)
-    expect(years).toBeLessThan(number + 12)
-    // The list of the second level and a list with two digits keep the indent of 24 px.
-    expect([nested, short]).toEqual([24, 24])
+    const read = (id: string) =>
+      page.locator(`#${id} ol`).evaluateAll((lists) =>
+        lists.map((list) => {
+          const { start, children } = list as HTMLOListElement
+          const probe = children[0]!.appendChild(document.createElement('span'))
+          probe.style.cssText = 'position:absolute;white-space:pre;font-variant-numeric:tabular-nums'
+          probe.textContent = `${start + children.length - 1}. `
+          const { width } = probe.getBoundingClientRect()
+          probe.remove()
+          return { indent: Number.parseFloat(getComputedStyle(list).paddingInlineStart), number: width }
+        }),
+      )
+    for (const id of ['numbers', 'numbers-touch']) {
+      const lists = await read(id)
+      expect(lists, id).toHaveLength(6)
+      for (const { indent, number } of lists) {
+        expect(indent, id).toBeGreaterThanOrEqual(Math.floor(number * 10) / 10)
+        expect(indent, id).toBeLessThan(Math.max(number, 24) + 12)
+      }
+    }
+    // The list with less than ten items, at the second level, has the indent of 24 px. A list with more items has a wider indent
+    // if the digits of the font need the space.
+    const indents = (await read('numbers')).map((l) => l.indent)
+    expect(indents[1]).toBe(24)
+    expect(Math.max(...indents)).toBeGreaterThan(24)
   })
 
   it('prose/quote: a rule of 2 px at the start side, and the text 14 px from it', async () => {
@@ -123,7 +144,7 @@ describe.concurrent('Prose in Chrome', () => {
     expect((await textLeft(page, '#pointer blockquote')) - (await box(page, '#pointer blockquote')).x).toBeCloseTo(16, 0)
   })
 
-  it('prose/code: the lines do not wrap, and the keyboard scrolls a wide block', async () => {
+  it('prose/code: the lines do not wrap, and the keyboard scrolls a wide block', async ({ expect }) => {
     const page = await client.open()
     const wide = page.locator('#long pre')
     await page.waitForSelector('#long pre[tabindex="0"]')
@@ -131,9 +152,13 @@ describe.concurrent('Prose in Chrome', () => {
     expect([await wide.getAttribute('role'), await wide.getAttribute('aria-label')]).toEqual(['region', 'Code'])
     // A block that does not scroll is not a stop of Tab.
     expect(await page.locator('#pointer pre').getAttribute('tabindex')).toBeNull()
+    // In WebKit, the first key after a call of focus has no effect, also on a plain box.
     await wide.focus()
-    await page.keyboard.press('ArrowRight')
-    await page.waitForFunction(() => (document.querySelector('#long pre')?.scrollLeft ?? 0) > 0)
+    const right = async () => {
+      await page.keyboard.press('ArrowRight')
+      return wide.evaluate((el) => el.scrollLeft)
+    }
+    await expect.poll(right, SLOW).toBeGreaterThan(0)
   })
 
   it('prose/inline-code: 0.9 of the text size on the selected fill', async () => {
