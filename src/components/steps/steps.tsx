@@ -55,9 +55,10 @@ export function Steps({ label, steps, current, doneLabel = 'Completed', currentL
                     numbers.format(index + 1)
                   )}
                 </span>{' '}
-                <span data-part="label" className={cx(labelClass, labels[state], state !== 'current' && narrowLabels[count])}>
+                {/* steps/direction: bdi keeps the direction of the script. Thus the ellipsis is at the end of the label. */}
+                <bdi data-part="label" className={cx(labelClass, labels[state], state !== 'current' && narrowLabels[count])}>
                   {step.label}
-                </span>
+                </bdi>
                 <span className="sr-only">, {stateLabels[state]}</span>
               </span>
             </li>

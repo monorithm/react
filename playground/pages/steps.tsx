@@ -28,7 +28,7 @@ export default function StepsPage() {
         <Steps label="Completed steps" steps={steps} current={3} />
       </Section>
       <Section title="A narrow container" column>
-        <div className="w-72">
+        <div className="w-72 max-w-full">
           <Steps label="Steps of the account" steps={['Account', 'Address', 'Delivery', 'Payment', 'Confirm'].map((label) => ({ label }))} current={2} />
         </div>
       </Section>
