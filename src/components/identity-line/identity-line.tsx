@@ -2,22 +2,24 @@
 // person or of an organization. The Avatar is decorative, because the name is next to it (identity-line/name-once).
 // Base UI (useRender) gives the render prop for the link of the router.
 import { useRender } from '@base-ui/react/use-render'
-import type { MouseEvent, ReactElement, ReactNode, Ref } from 'react'
-import { Avatar, type AvatarSize, type AvatarVariant } from '../avatar'
+import type { HTMLAttributes, MouseEvent, ReactElement, ReactNode, Ref } from 'react'
+import { Avatar, type AvatarSize, type AvatarKind } from '../avatar'
 import { cx } from '@monorithm/react/lib/cx'
+import { isEmpty } from '@monorithm/react/lib/is-empty'
 import { FOCUS } from '@monorithm/react/lib/row'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { handle as handleClass, handleShrink, type IdentityLineVariant, line, lineGaps, lineLink, name as nameClass, nameLink, nameShrink, texts } from './identity-line.variants'
 
-export interface IdentityLineProps {
+/** The other attributes, for example data-testid, go to the root. */
+export interface IdentityLineProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'onClick'> {
   /** The name of the person or of the organization. It also gives the initials of the avatar. */
   name: string
-  /** The handle, for example "@amamensah", or a second text, for example a role. */
+  /** The handle, for example "@alexkim", or a second text, for example a role. */
   handle?: ReactNode
   /** The URL of the photo: the thumbnail, 160 px wide. */
   src?: string
   /** person: a round avatar (the default). organization: a rounded square (identity-line/avatar). */
-  kind?: AvatarVariant
+  kind?: AvatarKind
   /** inline: one line (the default). stacked: the handle is below the name (identity-line/layout). */
   variant?: IdentityLineVariant
   /** The URL of the page of the person. With it, the full line is one link (identity-line/link). */
@@ -26,25 +28,24 @@ export interface IdentityLineProps {
   render?: ReactElement
   /** Called at the press on the link. The moment press comes first (identity-line/moment). */
   onClick?: (event: MouseEvent<HTMLElement>) => void
-  id?: string
   className?: string
   ref?: Ref<HTMLElement>
 }
 
 const avatarSizes: Record<IdentityLineVariant, AvatarSize> = { inline: 'xs', stacked: 'md' }
 
-export function IdentityLine({ name, handle, src, kind = 'person', variant = 'inline', href, render, onClick, id, className, ref }: IdentityLineProps) {
+export function IdentityLine({ name, handle, src, kind = 'person', variant = 'inline', href, render, onClick, className, ref, ...native }: IdentityLineProps) {
   const emit = useMoment('identity-line')
   // identity-line/static: with no href and no link of the router, the line is a text.
   const link = href !== undefined || render !== undefined
   const content = (
     <>
-      <Avatar decorative name={name} src={src} variant={kind} size={avatarSizes[variant]} />
+      <Avatar decorative name={name} src={src} kind={kind} size={avatarSizes[variant]} />
       <span className={texts[variant]}>
         <bdi data-part="name" className={cx(nameClass, nameShrink[variant], link && nameLink)}>
           {name}
         </bdi>{' '}
-        {handle === undefined || handle === null ? null : (
+        {isEmpty(handle) ? null : (
           <bdi data-part="handle" className={cx(handleClass, handleShrink[variant])}>
             {handle}
           </bdi>
@@ -57,7 +58,7 @@ export function IdentityLine({ name, handle, src, kind = 'person', variant = 'in
     render: link ? render : undefined,
     ref: ref as Ref<HTMLElement>,
     props: {
-      id,
+      ...native,
       ...(link && href !== undefined ? { href } : {}),
       'data-mono': 'identity-line',
       'data-variant': variant,
