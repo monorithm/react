@@ -1,6 +1,6 @@
 // The list of the posts (feed-video/feed): one post at a time, with the snap of the browser. The up and down arrow keys go
 // to the previous post and to the next post.
-import { Children, type KeyboardEvent, type ReactNode, type Ref, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { Children, type KeyboardEvent, type ReactNode, type Ref, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
 import { PostContext, type PostPlace } from './feed-video.context'
@@ -11,6 +11,13 @@ export interface VideoFeedProps {
   label: string
   /** The posts. Each one is a FeedVideo. */
   children: ReactNode
+  /**
+   * Called when the position of the post in view changes, with the new position from 0. The app can then close the comments
+   * of the last post, or load more posts near the end. The first post does not call it when the feed opens. When the app adds
+   * or removes posts before the post in view, the position changes too, but the post is the same: compare the ids of your
+   * posts. When a post takes the place of the post in view, the position does not change, and there is no call.
+   */
+  onIndexChange?: (index: number) => void
   id?: string
   /** The feed fills the height of its parent. Give the parent the height of the screen. */
   className?: string
@@ -35,12 +42,24 @@ function Place({ position, count, near, enter, children }: PostPlace & { childre
   return <PostContext value={place}>{children}</PostContext>
 }
 
-export function VideoFeed({ label, children, id, className, 'aria-describedby': description, ref, ...data }: VideoFeedProps) {
+export function VideoFeed({ label, children, onIndexChange, id, className, 'aria-describedby': description, ref, ...data }: VideoFeedProps) {
   const root = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
   const goal = useRef({ index: 0, until: 0 })
   /** The position of the post in view, from 1. */
   const [current, setCurrent] = useState(1)
+  const told = useRef(1)
+  const latest = useRef(onIndexChange)
+  useLayoutEffect(() => {
+    latest.current = onIndexChange
+  })
+  /** A post comes into view. A post that comes back into view, for example after a different browser tab, is not a new one. */
+  const enter = useCallback((position: number) => {
+    if (position === told.current) return
+    told.current = position
+    setCurrent(position)
+    latest.current?.(position - 1)
+  }, [])
 
   /** Goes to the post before or after the post at the center. */
   const go = (list: HTMLElement, step: number) => {
@@ -88,7 +107,7 @@ export function VideoFeed({ label, children, id, className, 'aria-describedby': 
       className={cx(feed, className)}
     >
       {posts.map((post, i) => (
-        <Place key={(post as { key?: string }).key ?? i} position={i + 1} count={posts.length} near={Math.abs(i + 1 - current) <= 1} enter={setCurrent}>
+        <Place key={(post as { key?: string }).key ?? i} position={i + 1} count={posts.length} near={Math.abs(i + 1 - current) <= 1} enter={enter}>
           {post}
         </Place>
       ))}

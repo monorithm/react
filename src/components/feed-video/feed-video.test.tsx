@@ -10,10 +10,11 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { tokens } from '@monorithm/react/tokens/values'
 import { FeedAction, FeedVideo, type FeedVideoProps, VideoFeed } from '.'
 import { setSound } from './feed-video.sound'
-import { actionCount, actions, information, picture, pictureAlone, pictureInFeed, progress, top } from './feed-video.variants'
+import { actionCount, actions, actionsInFeed, actionsNext, actionsOnPicture, film, information, picture, pictureAlone, pictureInFeed, postInFeed, postRatios, progress, top } from './feed-video.variants'
 import { MIN_PART } from './feed-video.view'
 
 const contract = loadContract('feed-video')
@@ -89,7 +90,7 @@ const press = (el: Element) => act(async () => void fireEvent.click(el))
 describe('FeedVideo', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
-      ['role', 'start', 'stop', 'no-sound', 'quiet', 'press', 'sound', 'progress', 'scrim', 'layout', 'waiting', 'failed', 'feed', 'target', 'motion', 'moment'].map((c) => `feed-video/${c}`),
+      ['role', 'start', 'stop', 'no-sound', 'quiet', 'press', 'sound', 'progress', 'scrim', 'layout', 'waiting', 'failed', 'feed', 'target', 'motion', 'moment', 'forced-colors'].map((c) => `feed-video/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -108,6 +109,9 @@ describe('FeedVideo', () => {
     ])
     expect(within(post('One')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Play video', 'Turn on sound', 'Save, 1,204 saves'])
     expect(within(screen.getByRole('group', { name: 'Actions' })).getByRole('button').getAttribute('aria-pressed')).toBe('true')
+    // Each button is a stop of the Tab key, also in Safari. The video has no name, thus it is not a stop.
+    expect(within(post('One')).getAllByRole('button').map((b) => b.getAttribute('tabindex'))).toEqual(['0', '0', '0'])
+    expect(post('One').querySelector('video')?.getAttribute('tabindex')).toBe('-1')
     // The short number is for the eyes only: the name has the complete number.
     expect(screen.getByText('1.2K').getAttribute('aria-hidden')).toBe('true')
     await view({ One: 1 })
@@ -205,6 +209,45 @@ describe('FeedVideo', () => {
     expect([state(), part('length'), part('saver'), part('sound') !== null]).toEqual(['playing', null, null, true])
   })
 
+  it('feed-video/quiet: in a low picture, the length does not show where the information is', () => {
+    // jsdom has no layout: the test gives the edges of the two parts and the calls of the observers.
+    const checks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(notify: () => void) {
+          checks.push(notify)
+        }
+        observe = () => {}
+        disconnect = () => {}
+      },
+    )
+    const { rerender } = render(
+      <Post dataSaver>
+        <p>Alex Kim</p>
+      </Post>,
+    )
+    const place = () => part('length').parentElement as HTMLElement
+    let text = 300
+    vi.spyOn(part('length'), 'getBoundingClientRect').mockReturnValue({ top: 230, bottom: 252 } as DOMRect)
+    vi.spyOn(part('information').firstElementChild as Element, 'getBoundingClientRect').mockImplementation(() => ({ top: text, bottom: 400 }) as DOMRect)
+    const check = () => act(() => checks.forEach((notify) => notify()))
+    check()
+    expect([place().hasAttribute('data-covered'), place().className.includes('data-[covered]:invisible')]).toEqual([false, true])
+    text = 251
+    check()
+    // Assistive technology still tells the length.
+    expect([place().hasAttribute('data-covered'), document.getElementById(surface().getAttribute('aria-describedby') ?? '')?.textContent]).toEqual([true, '0:45'])
+    text = 252
+    check()
+    expect(place().hasAttribute('data-covered')).toBe(false)
+    text = 251
+    check()
+    // The information goes away.
+    rerender(<Post dataSaver />)
+    expect(place().hasAttribute('data-covered')).toBe(false)
+  })
+
   it('feed-video/quiet: with reduced motion, no start and no label of the data saver', async () => {
     reduced = true
     show(
@@ -295,15 +338,40 @@ describe('FeedVideo', () => {
   it('feed-video/scrim: a shade behind the top, behind the information, and behind the actions', () => {
     expect(top).toContain('var(--mono-color-media-scrim)_calc(100%-var(--mono-feed-video-top-fade))')
     expect(information).toContain('var(--mono-color-media-shade)_calc(100%-var(--mono-feed-video-information-fade))')
-    expect(actions).toContain('max-mono-tablet:before:bg-mono-media-scrim')
+    expect(actionsOnPicture).toContain('max-mono-tablet:before:bg-mono-media-scrim')
     expect([contract.tokens['top.shade'], contract.tokens['information.shade'], contract.tokens['actions.shade']]).toEqual(['color.media.scrim', 'color.media.shade', 'color.media.scrim'])
   })
 
-  it('feed-video/layout: the ratio 9:16, the radius in a wide window only, and the place of the actions', () => {
-    expect(contract.tokens['picture.ratio']).toBe('ratio.story')
-    expect([pictureAlone.includes('aspect-(--mono-ratio-story)'), pictureInFeed.includes('mono-tablet:aspect-(--mono-ratio-story)')]).toEqual([true, true])
+  it('feed-video/layout: the ratio of the video, and a video that is not 9:16 shows complete in a feed on a phone', () => {
+    const { tokens: names } = contract
+    expect([names['picture.ratio'], names['picture.ratio.square'], names['picture.ratio.portrait'], names['picture.ratio.wide']]).toEqual(['ratio.story', 'ratio.square', 'ratio.portrait', 'ratio.wide'])
+    expect(Object.entries(postRatios)).toEqual(['square', 'portrait', 'story', 'wide'].map((ratio) => [ratio, `[--post-ratio:var(--mono-ratio-${ratio})]`]))
+    show(
+      <>
+        <Post title="Alone" ratio="wide" />
+        <VideoFeed label="For you">
+          <Post title="One" />
+          <Post title="Two" ratio="square" />
+        </VideoFeed>
+      </>,
+    )
+    const look = (name: string) => [...Object.keys(postRatios).filter((ratio) => post(name).className.includes(`--mono-ratio-${ratio})`)), post(name).className.includes('--post-fit:contain')]
+    expect([look('Alone'), look('One'), look('Two')]).toEqual([
+      ['wide', false],
+      ['story', false],
+      ['square', true],
+    ])
+    expect(film).toContain('[object-fit:var(--post-fit,cover)]')
+  })
+
+  it('feed-video/layout: the size of the picture, the radius in a wide window only, and the place of the actions', () => {
+    expect([pictureAlone.includes('aspect-(--post-ratio)'), pictureInFeed.includes('mono-tablet:aspect-(--post-ratio)')]).toEqual([true, true])
+    // The post is the container that gives the width of its picture.
+    expect([postInFeed.includes('mono-tablet:[container-type:size]'), pictureInFeed.includes('mono-tablet:w-(--post-width)'), actionsInFeed.includes('--post-below')]).toEqual([true, true, true])
     expect([picture.includes('rounded-none'), picture.includes('mono-tablet:rounded-mono-lg')]).toEqual([true, true])
-    expect([actions.includes('max-mono-tablet:absolute'), actions.includes('mono-tablet:relative')]).toEqual([true, true])
+    expect([actionsOnPicture.includes('max-mono-tablet:absolute'), actionsOnPicture.includes('mono-tablet:relative')]).toEqual([true, true])
+    // With no feed, the actions of a low picture are next to it in each window.
+    expect(actionsNext).not.toContain('mono-tablet:')
   })
 
   it('feed-video/waiting: the spinner shows after its delay, and a press stops the wait', async () => {
@@ -406,6 +474,32 @@ describe('FeedVideo', () => {
     expect(loads()).toEqual(['none false', 'none false', 'metadata true', 'metadata true'])
   })
 
+  it('feed-video/feed: the app knows the position of each new post in view', async () => {
+    const changed = vi.fn()
+    const Feed = ({ names }: { names: string[] }) => (
+      <VideoFeed label="For you" onIndexChange={changed}>
+        {names.map((name) => (
+          <Post key={name} title={name} />
+        ))}
+      </VideoFeed>
+    )
+    const { rerender } = render(<Feed names={['One', 'Two', 'Three']} />)
+    // The first post of a feed that opens is not a new one.
+    await view({ One: 1 })
+    expect(changed).not.toHaveBeenCalled()
+    await view({ One: 0, Two: 1 })
+    expect(changed.mock.calls).toEqual([[1]])
+    // The user goes to a different tab of the browser and comes back.
+    await view({ Two: 0 })
+    await view({ Two: 1 })
+    expect(changed).toHaveBeenCalledTimes(1)
+    await view({ One: 1, Two: 0 })
+    expect(changed.mock.calls.at(-1)).toEqual([0])
+    // The app adds a post before the post in view.
+    rerender(<Feed names={['New', 'One', 'Two', 'Three']} />)
+    expect(changed.mock.calls.at(-1)).toEqual([1])
+  })
+
   it('feed-video/feed: a control in a post that uses an arrow key keeps it', () => {
     show(
       <VideoFeed label="For you">
@@ -496,6 +590,39 @@ describe('FeedVideo', () => {
       ['feed-video', 'toggle', 'on'],
       ['feed-video', 'toggle', 'off'],
     ])
+  })
+
+  it('feed-video/moment: an action with two states emits toggle, and a different action emits press', async () => {
+    const onClick = vi.fn()
+    const actions = (
+      <>
+        <FeedAction label="Save" icon={<svg />} pressedIcon={<svg />} pressed={false} onClick={onClick} />
+        <FeedAction label="Follow" icon={<svg />} pressed onClick={onClick} />
+        <FeedAction label="Share" icon={<svg />} onClick={onClick} />
+      </>
+    )
+    show(<Post actions={actions} />)
+    for (const name of ['Save', 'Follow', 'Share']) await press(screen.getByRole('button', { name }))
+    expect(moments.map(({ source, moment, variant }) => [source, moment, variant])).toEqual([
+      ['feed-video', 'toggle', 'on'],
+      ['feed-video', 'toggle', 'off'],
+      ['icon-button', 'press', undefined],
+    ])
+    expect(onClick).toHaveBeenCalledTimes(3)
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-pressed')).slice(-3)).toEqual(['false', 'true', null])
+  })
+
+  it('feed-video/moment: no haptic, and no sound but the video', async () => {
+    const feedback = watchFeedback()
+    show(<Post />)
+    await view({ [NAME]: 1 })
+    await press(part('sound'))
+    expect(feedback.calls).toEqual(['play'])
+  })
+
+  it('feed-video/role: a translation that is missing keeps the English text', () => {
+    show(<Post messages={{ play: undefined, soundOn: 'Son activ\u00e9' }} />)
+    expect(within(post()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Play video', 'Son activ\u00e9'])
   })
 
   it('the last post that goes away stops the observer, and the server gives the post with no error', async () => {
