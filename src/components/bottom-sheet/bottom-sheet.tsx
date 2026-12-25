@@ -22,10 +22,12 @@ import {
   useRef,
   useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { useReturnFocus } from '../dialog/dialog.focus'
 import { IconButton } from '../icon-button/icon-button'
 import { SheetDrag, type SheetHost } from './bottom-sheet.drag'
 import { useBackEntry } from './bottom-sheet.history'
+import { useSideSpace } from './bottom-sheet.space'
 import { type BottomSheetSnap, type SheetMeasure, snapPoints, stepFrom } from './bottom-sheet.snap'
 import { SheetSurface } from './bottom-sheet.surface'
 import { sheetBottom, sheetLow, sheetScrim, sheetSide, sheetTitle } from './bottom-sheet.variants'
@@ -40,7 +42,8 @@ export type { BottomSheetSnap } from './bottom-sheet.snap'
 
 /**
  * The container. auto: a window less than 768 px wide shows a bottom sheet; from 768 px, a side sheet (bottom-sheet/web).
- * The value 768 is the breakpoint of a tablet.
+ * The value 768 is the breakpoint of a tablet. The page behind a side sheet continues to operate, thus the sheet must not
+ * cover it: the AppShell makes the space. A page with no AppShell makes it with the class pe-[var(--bottom-sheet-side,0px)].
  */
 export type BottomSheetLayout = 'auto' | 'bottom' | 'side'
 
@@ -53,8 +56,13 @@ interface CommonProps {
   children?: ReactNode
   /** An input or one primary button at the bottom edge of the screen (bottom-sheet/footer). */
   footer?: ReactNode
-  /** The snap point of a controlled sheet. With no value, the sheet opens at Half (bottom-sheet/snap-only). */
+  /** The snap point of a controlled sheet. With no value, the sheet opens at `defaultSnap`. */
   snap?: BottomSheetSnap
+  /**
+   * The snap point at the open. The default is `half`. Use `full` if the user must see all the content, for example the
+   * options of a product: a sheet is never higher than its content (bottom-sheet/snap-only, bottom-sheet/short-content).
+   */
+  defaultSnap?: BottomSheetSnap
   /** Called when a release, a key, the wheel, or an input selects a different snap point. */
   onSnapChange?: (snap: BottomSheetSnap) => void
   layout?: BottomSheetLayout
@@ -74,16 +82,27 @@ export interface BottomSheetModalProps extends CommonProps {
   variant?: 'modal'
   open?: boolean
   defaultOpen?: boolean
-  /** Called when the sheet opens or closes. The moments open and close come first (bottom-sheet/moment-open-close). */
+  /**
+   * Called when the sheet opens or closes. The moments open and close come first (bottom-sheet/moment-open-close). If a
+   * controlled sheet stays open, for example to ask about a change that is not saved, it goes back to its snap point.
+   */
   onOpenChange?: (open: boolean) => void
   /**
    * The control that opens the sheet: a button element that accepts the props of the trigger. It tells assistive
    * technology if the sheet is open (bottom-sheet/trigger-state).
    */
   trigger?: ReactElement
+  /**
+   * The control that gets the focus at the open, for example the search field of a list. The default is the title: a focus
+   * in a field opens the keyboard of the phone (bottom-sheet/focus-open).
+   */
+  initialFocus?: RefObject<HTMLElement | null>
   /** The name of the close button. The default is "Close". */
   closeLabel?: string
-  /** false: the sheet adds no history entry, thus the Back button does not close it (bottom-sheet/web-back). */
+  /**
+   * false: the sheet adds no history entry, thus the Back button does not close it (bottom-sheet/web-back). With an entry, a
+   * history.back() of the app also closes the open sheet first.
+   */
   history?: boolean
   /** The element of the portal. The default is the body. */
   portalContainer?: HTMLElement | null
@@ -96,6 +115,7 @@ export interface BottomSheetPersistentProps extends CommonProps {
   defaultOpen?: never
   onOpenChange?: never
   trigger?: never
+  initialFocus?: never
   closeLabel?: never
   history?: never
   portalContainer?: never
@@ -113,13 +133,15 @@ function useSide(layout: BottomSheetLayout): boolean {
 function keyboardInset(): number {
   const vv = typeof window === 'undefined' ? undefined : window.visualViewport
   if (!vv) return 0
-  return Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
+  // A page that the user makes larger with two fingers also has a small visual viewport, but no keyboard.
+  const hidden = vv.scale > 1 ? window.innerHeight - vv.height * vv.scale : window.innerHeight - vv.height - vv.offsetTop
+  return hidden > 1 ? Math.round(hidden) : 0
 }
 
 type Measure = SheetMeasure & { kb: number }
 
 /** The values that give the snap points, from the layout and from the custom properties of the language. */
-function measureOf(sheet: HTMLElement, content: HTMLElement | null): Measure | null {
+function measureOf(sheet: HTMLElement, content: HTMLElement | null, inner: HTMLElement | null): Measure | null {
   const css = getComputedStyle(sheet)
   const num = (name: string) => Number.parseFloat(css.getPropertyValue(name))
   const ratio = num('--mono-ratio-sheet-half')
@@ -129,10 +151,12 @@ function measureOf(sheet: HTMLElement, content: HTMLElement | null): Measure | n
   const viewport = window.innerHeight
   const kb = keyboardInset()
   const height = sheet.offsetHeight
-  // The sheet is as high as Full less the keyboard. With no layout (a test document), Full is the viewport less the gap.
-  const full = height > 0 ? height + kb : viewport - gap
-  // bottom-sheet/short-content: the height of the sheet with all its content.
-  const natural = height > 0 && content && content.scrollHeight > 0 ? height - content.clientHeight + content.scrollHeight : 0
+  // The sheet is as high as Full less the keyboard of the last render: a new keyboard comes with the next render. With no
+  // layout (a test document), Full is the viewport less the gap.
+  const full = height > 0 ? height + (Number.parseFloat(sheet.style.getPropertyValue('--sheet-kb')) || 0) : viewport - gap
+  // bottom-sheet/short-content: the height of the sheet with all its content. The scroll height of the content is never
+  // less than its box, thus the height comes from the element in it.
+  const natural = height > 0 && content && inner && inner.offsetHeight > 0 ? height - content.clientHeight + inner.offsetHeight : 0
   return { viewport, full, ratio, peek, natural, kb }
 }
 
@@ -153,16 +177,27 @@ const opensKeyboard = (el: EventTarget | null): boolean =>
  */
 const isIn = (event: { currentTarget: Element; target: EventTarget }): boolean => event.currentTarget.contains(event.target as Node)
 
+/** bottom-sheet/focus-view: the height of the sheet that shows this control of the content above the footer. */
+function heightOf(control: Element, content: HTMLElement | null): number {
+  if (!content?.contains(control)) return 0
+  const sheet = content.parentElement as HTMLElement
+  const footer = content.nextElementSibling as HTMLElement | null
+  return control.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top + (footer?.offsetHeight ?? 0)
+}
+
 interface SheetOptions {
   variant: 'modal' | 'persistent'
   open: boolean
   layout: 'bottom' | 'side'
   snap?: BottomSheetSnap
+  defaultSnap: BottomSheetSnap
   onSnapChange?: (snap: BottomSheetSnap) => void
   /** Closes a modal sheet: the down arrow at Half. */
   close: () => void
   /** A release closes the sheet: the moment close at the release. */
   dragClose: () => void
+  /** The sheet stays open after dragClose. */
+  stay: () => void
   /** The ref of the app. */
   ref?: Ref<HTMLElement>
   title: RefObject<HTMLHeadingElement | null>
@@ -199,7 +234,8 @@ function useSheet(o: SheetOptions) {
   const contentRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
-  const [snapState, setSnapState] = useState<BottomSheetSnap>('half')
+  const { defaultSnap } = o
+  const [snapState, setSnapState] = useState(defaultSnap)
   const snap = o.snap ?? snapState
   const [measure, setMeasure] = useState<Measure | null>(null)
   const bottom = o.layout === 'bottom'
@@ -207,23 +243,26 @@ function useSheet(o: SheetOptions) {
   const point = points.find((p) => p.name === snap) ?? points[0]
   const current = point?.name ?? snap
   const kb = bottom ? (measure?.kb ?? 0) : 0
+  // bottom-sheet/lines: a part of the content is out of view.
+  const cut = !!measure && measure.natural + kb > (bottom ? (point?.x ?? 0) : measure.full) + 0.5
 
   // The measure: at the mount, at a resize of the window or of the visual viewport (the keyboard), and at a change of
   // the height of the content.
   const atBottom = useRef(false)
   useLayoutEffect(() => {
-    if (!sheetEl || !bottom) return
+    if (!sheetEl) return
     const read = () => {
       const content = contentRef.current
       if (content) atBottom.current = content.scrollHeight > content.clientHeight && content.scrollTop + content.clientHeight >= content.scrollHeight - 1
-      const next = measureOf(sheetEl, content)
+      const next = measureOf(sheetEl, content, innerRef.current)
       setMeasure((prev) => (same(prev, next) ? prev : next))
     }
     read()
     window.addEventListener('resize', read)
     window.visualViewport?.addEventListener('resize', read)
+    // The box of the content changes with the header and the footer, for example when an input in the footer grows.
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null
-    if (innerRef.current) observer?.observe(innerRef.current)
+    for (const el of [innerRef.current, contentRef.current]) if (el) observer?.observe(el)
     return () => {
       window.removeEventListener('resize', read)
       window.visualViewport?.removeEventListener('resize', read)
@@ -240,12 +279,12 @@ function useSheet(o: SheetOptions) {
     else if (atBottom.current) content.scrollTop = content.scrollHeight
   }, [kb])
 
-  // bottom-sheet/snap-only: the sheet opens at Half.
+  // bottom-sheet/snap-only: the sheet opens at Half, or at the snap point of the app.
   const wasOpen = useRef(false)
   useLayoutEffect(() => {
-    if (o.open && !wasOpen.current && o.snap === undefined) setSnapState('half')
+    if (o.open && !wasOpen.current && o.snap === undefined) setSnapState(defaultSnap)
     wasOpen.current = o.open
-  }, [o.open, o.snap])
+  }, [o.open, o.snap, defaultSnap])
 
   // The snap point that the engine or the prop selected last.
   const target = useRef<BottomSheetSnap>(snap)
@@ -258,6 +297,8 @@ function useSheet(o: SheetOptions) {
   const host: SheetHost = {
     sheet: () => sheetRef.current,
     content: () => contentRef.current,
+    // The sheet is translated down by the height of Full on the screen less its position.
+    shown: () => (measure?.full ?? Number.NaN) - Number.parseFloat(getComputedStyle(sheetRef.current as HTMLElement).translate.split(' ')[1] ?? ''),
     points: () => points,
     snap: () => current,
     closable: () => o.variant === 'modal',
@@ -287,10 +328,15 @@ function useSheet(o: SheetOptions) {
       }
     },
     dragStart: () => emit('drag-start'),
+    threshold: (on) => emit('threshold', on ? 'on' : 'off'),
     select,
     contact: () => emit('snap'),
     closeStart: o.dragClose,
-    closeEnd: o.close,
+    closeEnd: () => {
+      flushSync(o.close)
+      return !hostRef.current.enabled()
+    },
+    stay: o.stay,
   }
   const hostRef = useRef(host)
   hostRef.current = host
@@ -323,7 +369,13 @@ function useSheet(o: SheetOptions) {
     setSheet,
     scrimRef,
     current,
-    keyboard: kb > 0,
+    /** The state of the sheet for its look: the keyboard, a content that scrolls, and a content that is not fully in view. */
+    data: {
+      'data-snap': current,
+      'data-keyboard': kb > 0 ? '' : undefined,
+      'data-scrolls': point && point === points.at(-1) ? '' : undefined,
+      'data-cut': cut ? '' : undefined,
+    },
     style,
     /** bottom-sheet/wheel: at Half, a scroll with a mouse wheel or a trackpad moves the sheet to Full. */
     onWheel: (event: WheelEvent<HTMLElement>) => {
@@ -331,10 +383,16 @@ function useSheet(o: SheetOptions) {
       const next = stepFrom(points, point.x, 1)
       if (next) engine.goTo(next.name)
     },
-    /** bottom-sheet/input-focus: when an input gets the focus, the sheet goes to Full. */
+    /**
+     * bottom-sheet/input-focus: when an input gets the focus, the sheet goes to Full. bottom-sheet/focus-view: when the
+     * keyboard gives the focus to a control that is out of view, the sheet goes to the first snap point that shows it.
+     */
     onFocus: (event: FocusEvent<HTMLElement>) => {
-      if (!isIn(event) || !bottom || current === 'full' || !opensKeyboard(event.target)) return
-      if (points.some((p) => p.name === 'full')) engine.goTo('full')
+      if (!isIn(event) || !bottom || !point) return
+      const need = opensKeyboard(event.target) ? Infinity : event.target.matches(':focus-visible') ? heightOf(event.target, contentRef.current) + kb : 0
+      if (need <= point.x + 0.5) return
+      const next = points.find((p) => p.x >= need) ?? points.at(-1)
+      if (next && next.x > point.x) engine.goTo(next.name)
     },
     surface: {
       handleRef,
@@ -385,6 +443,7 @@ function ModalSheet({
   children,
   footer,
   snap,
+  defaultSnap = 'half',
   onSnapChange,
   layout: ownLayout = 'auto',
   resizeLabel = 'Resize the sheet',
@@ -392,6 +451,7 @@ function ModalSheet({
   defaultOpen = false,
   onOpenChange,
   trigger,
+  initialFocus,
   closeLabel = 'Close',
   history = true,
   portalContainer,
@@ -435,12 +495,14 @@ function ModalSheet({
   // The token of the history entry: unique on the page, also with more than one React root.
   const [token] = useState(() => `sheet-${(entries += 1)}`)
   useBackEntry(open && history, token, () => setOpen(false))
+  useSideSpace(open && side && !portalContainer)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const sheet = useSheet({
     variant: 'modal',
     open,
     layout,
     snap,
+    defaultSnap,
     onSnapChange,
     ref,
     title: titleRef,
@@ -448,6 +510,9 @@ function ModalSheet({
     dragClose: () => {
       dragClosed.current = true
       emit('close')
+    },
+    stay: () => {
+      dragClosed.current = false
     },
   })
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -468,12 +533,11 @@ function ModalSheet({
           data-mono="bottom-sheet"
           data-variant="modal"
           data-layout={layout}
-          data-snap={sheet.current}
-          data-keyboard={sheet.keyboard ? '' : undefined}
+          {...sheet.data}
           // bottom-sheet/role: a modal dialog with the title as its name.
           aria-modal={side ? undefined : true}
           // bottom-sheet/focus-open and bottom-sheet/lost-origin: the focus goes to the title, and back at the close.
-          initialFocus={titleRef}
+          initialFocus={() => initialFocus?.current ?? titleRef.current}
           finalFocus={finalFocus}
           className={cx(side ? sheetSide : cx(sheetBottom, sheetLow.modal), className)}
           style={sheet.style}
@@ -509,6 +573,7 @@ function PersistentSheet({
   children,
   footer,
   snap,
+  defaultSnap = 'half',
   onSnapChange,
   layout: ownLayout = 'auto',
   resizeLabel = 'Resize the sheet',
@@ -521,17 +586,20 @@ function PersistentSheet({
   const titleRef = useRef<HTMLHeadingElement>(null)
   const side = useSide(ownLayout)
   const layout = side ? 'side' : 'bottom'
+  useSideSpace(side)
   // bottom-sheet/persistent-snaps: the sheet never closes.
   const sheet = useSheet({
     variant: 'persistent',
     open: true,
     layout,
     snap,
+    defaultSnap,
     onSnapChange,
     ref,
     title: titleRef,
     close: () => {},
     dragClose: () => {},
+    stay: () => {},
   })
   return (
     // bottom-sheet/role: a region with a name. bottom-sheet/persistent-focus: no scrim, and no focus trap.
@@ -542,8 +610,7 @@ function PersistentSheet({
       data-mono="bottom-sheet"
       data-variant="persistent"
       data-layout={layout}
-      data-snap={sheet.current}
-      data-keyboard={sheet.keyboard ? '' : undefined}
+      {...sheet.data}
       className={cx(side ? sheetSide : cx(sheetBottom, sheetLow.persistent), className)}
       style={sheet.style}
       onWheel={sheet.onWheel}

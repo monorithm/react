@@ -10,6 +10,7 @@ import {
   PROJECTION,
   project,
   releaseTarget,
+  ROW,
   snapPoints,
   stepFrom,
 } from './bottom-sheet.snap'
@@ -42,9 +43,27 @@ describe('Bottom sheet snap rule', () => {
   it('bottom-sheet/short-content: content shorter than Half gives one snap point at the height of the content', () => {
     expect(snapPoints('modal', { ...screen, natural: 220 })).toEqual([{ name: 'half', x: 220 }])
     expect(snapPoints('persistent', { ...screen, natural: 220 })).toEqual([{ name: 'half', x: 220 }])
-    // Content as high as Half or more keeps the snap points. A height that is not known (0) keeps them too.
-    expect(snapPoints('modal', { ...screen, natural: 300 })).toHaveLength(2)
+    // A second snap point is one row (44 px) or more above Half. A height that is not known (0) keeps the two points.
+    expect(ROW).toBe(44)
+    expect(snapPoints('modal', { ...screen, natural: 343 })).toEqual([{ name: 'half', x: 343 }])
+    expect(snapPoints('modal', { ...screen, natural: 344 })).toHaveLength(2)
     expect(snapPoints('modal', { ...screen, natural: 0 })).toHaveLength(2)
+  })
+
+  it('bottom-sheet/short-content: Full is the height of the content, but not more than the screen less the top gap', () => {
+    expect(snapPoints('modal', { ...screen, natural: 450 })).toEqual([
+      { name: 'half', x: 300 },
+      { name: 'full', x: 450 },
+    ])
+    expect(snapPoints('persistent', { ...screen, natural: 450 }).map((p) => p.x)).toEqual([140, 300, 450])
+    expect(snapPoints('modal', { ...screen, natural: 2000 })).toEqual(snapPoints('modal', screen))
+  })
+
+  it('bottom-sheet/keyboard-order: a short sheet goes up by the height of the keyboard, but not above the top gap', () => {
+    expect(snapPoints('modal', { ...screen, natural: 220, kb: 250 })).toEqual([{ name: 'half', x: 470 }])
+    expect(snapPoints('modal', { ...screen, natural: 280, kb: 300 })).toEqual([{ name: 'half', x: 560 }])
+    // The keyboard does not change the number of the snap points.
+    expect(snapPoints('modal', { ...screen, natural: 450, kb: 250 }).map((p) => p.x)).toEqual([300, 560])
   })
 
   it('bottom-sheet/projection: P = x + v * 0.4995 s, and the snap point nearest to P wins', () => {

@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useState } from 'react'
+import { createRef, useRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -36,9 +36,13 @@ beforeAll(() => {
   document.head.append(style)
 })
 
+const onSnap = vi.fn()
+
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  onSnap.mockClear()
 })
 
 /** The fake clock of the motion: performance.now() and the frames. */
@@ -112,6 +116,34 @@ function scrollable(content: HTMLElement, height = 2000, client = 600) {
   return { get top() { return top }, set top(v: number) { top = v } }
 }
 
+/**
+ * The heights that jsdom does not compute. The sheet has 752 px, and its header, its footer, and the box of its content have
+ * 50, 52, and 650 px. Thus the height of the sheet with all its content is 102 px and the content.
+ */
+function heights(content: number) {
+  let now = content
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.mono === 'bottom-sheet') return FULL - (Number.parseFloat(this.style.getPropertyValue('--sheet-kb')) || 0)
+    if (this.parentElement?.dataset.part === 'content') return now
+    return this.dataset.part === 'footer' ? 52 : 0
+  })
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+    if (this.getAttribute('data-part') !== 'content') return 0
+    return (this.parentElement as HTMLElement).offsetHeight - 102
+  })
+  return (next: number) => {
+    now = next
+    act(() => void window.dispatchEvent(new Event('resize')))
+  }
+}
+
+/** The visual viewport of a phone: `change` opens the keyboard or makes the page larger. */
+function phoneViewport() {
+  const viewport = Object.assign(new EventTarget(), { height: 768, offsetTop: 0, scale: 1 })
+  vi.stubGlobal('visualViewport', viewport)
+  return (next: { height: number; offsetTop?: number; scale?: number }) => act(() => void Object.assign(viewport, next).dispatchEvent(new Event('resize')))
+}
+
 describe('BottomSheet', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
@@ -128,13 +160,14 @@ describe('BottomSheet', () => {
       'bottom-sheet/handoff-top', 'bottom-sheet/handoff-scrolled', 'bottom-sheet/content-fling', 'bottom-sheet/carousel',
       'bottom-sheet/wheel', 'bottom-sheet/input-focus', 'bottom-sheet/footer', 'bottom-sheet/keyboard-order',
       'bottom-sheet/width', 'bottom-sheet/density', 'bottom-sheet/direction', 'bottom-sheet/motion-reduced',
-      'bottom-sheet/release-reduced', 'bottom-sheet/moment-drag-start', 'bottom-sheet/moment-snap',
+      'bottom-sheet/release-reduced', 'bottom-sheet/moment-drag-start', 'bottom-sheet/moment-threshold', 'bottom-sheet/moment-snap',
       'bottom-sheet/moment-snap-other', 'bottom-sheet/moment-open-close', 'bottom-sheet/no-direct-feedback',
-      'bottom-sheet/disabled', 'bottom-sheet/surfaces', 'bottom-sheet/phone', 'bottom-sheet/tablet', 'bottom-sheet/desktop',
+      'bottom-sheet/disabled', 'bottom-sheet/forced-colors', 'bottom-sheet/surfaces', 'bottom-sheet/phone', 'bottom-sheet/tablet', 'bottom-sheet/desktop',
       'bottom-sheet/desktop-dialog', 'bottom-sheet/side-sheet', 'bottom-sheet/side-sheet-motion', 'bottom-sheet/web',
       'bottom-sheet/web-back', 'bottom-sheet/web-height', 'bottom-sheet/tv', 'bottom-sheet/tv-close', 'bottom-sheet/car',
       'bottom-sheet/watch', 'bottom-sheet/xr', 'bottom-sheet/xr-close',
-      'bottom-sheet/lost-origin', 'bottom-sheet/layout-focus', 'bottom-sheet/overlay',
+      'bottom-sheet/lost-origin', 'bottom-sheet/layout-focus', 'bottom-sheet/overlay', 'bottom-sheet/focus-view',
+      'bottom-sheet/lines', 'bottom-sheet/close-refused',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
   })
@@ -263,6 +296,55 @@ describe('BottomSheet', () => {
     await user.click(screen.getByRole('button', { name: 'Remove row' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next row' })))
+  })
+
+  it('bottom-sheet/focus-open: an app can give the focus to a control of the sheet', async () => {
+    const Search = () => {
+      const field = useRef<HTMLButtonElement>(null)
+      return (
+        <BottomSheet title="Shops" initialFocus={field} trigger={<button type="button">Open</button>}>
+          <button type="button">First</button>
+          <button type="button" ref={field}>
+            Second
+          </button>
+        </BottomSheet>
+      )
+    }
+    render(<Search />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Second' })))
+  })
+
+  it.each([
+    { bottom: 280, snap: 'half', why: 'is in view at Half' },
+    { bottom: 340, snap: 'full', why: 'is behind the footer at Half' },
+    { bottom: 900, snap: 'full', why: 'is below the screen' },
+  ])('bottom-sheet/focus-view: a control that $why gets the focus from the keyboard: the sheet is at $snap', async ({ bottom, snap }) => {
+    heights(2000)
+    render(<Comments defaultOpen />)
+    await waitFor(() => expect(document.activeElement).toBe(part('title')))
+    vi.spyOn(screen.getByRole('button', { name: 'Reply' }), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, bottom - 32, 60, 32))
+    const user = userEvent.setup()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
+    expect(dialog().dataset.snap).toBe('half')
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reply' }))
+    expect(dialog().dataset.snap).toBe(snap)
+  })
+
+  it('bottom-sheet/focus-view: a persistent sheet goes from Peek to the first snap point that shows the control', async () => {
+    heights(2000)
+    render(
+      <BottomSheet variant="persistent" title="Results" snap="peek" footer="24 results" onSnapChange={onSnap}>
+        <button type="button">Shop 1</button>
+      </BottomSheet>,
+    )
+    vi.spyOn(screen.getByRole('button', { name: 'Shop 1' }), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 120, 60, 32))
+    const user = userEvent.setup()
+    await user.tab()
+    await user.tab()
+    expect(onSnap.mock.calls).toEqual([['half']])
   })
 
   it('bottom-sheet/focus-open: a side sheet that closes does not take the focus from the page', async () => {
@@ -553,20 +635,63 @@ describe('BottomSheet', () => {
   })
 
   it('bottom-sheet/short-content: content shorter than Half gives one snap point at the height of the content', () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.mono === 'bottom-sheet' ? FULL : 0
-    })
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
-      return this.getAttribute('data-part') === 'content' ? 650 : 0
-    })
-    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
-      return this.getAttribute('data-part') === 'content' ? 100 : 0
-    })
+    const change = heights(100)
     render(<Comments defaultOpen />)
-    // The natural height: 752 - 650 + 100 = 202 px, less than Half.
     expect(restOf()).toBe('202px')
     fireEvent.click(part('handle'))
     expect(dialog().dataset.snap).toBe('half')
+    // If the content does not fit after a change of the window, it can scroll at its one snap point.
+    expect(dialog().hasAttribute('data-scrolls')).toBe(true)
+    expect(part('content').className).toContain('[[data-scrolls]_&]:overflow-y-auto')
+    // More items: the sheet has the two snap points again, and it stays at Half.
+    change(2000)
+    expect(restOf()).toBe(`${HALF}px`)
+    expect(dialog().hasAttribute('data-scrolls')).toBe(false)
+  })
+
+  it('bottom-sheet/short-content: Full is the height of a content that is shorter than the screen', () => {
+    heights(500)
+    render(<Comments defaultOpen />)
+    expect(restOf()).toBe(`${HALF}px`)
+    fireEvent.click(part('handle'))
+    expect(dialog().dataset.snap).toBe('full')
+    expect(restOf()).toBe('602px')
+    // The element in the content has the height of the content, with the margins of its children.
+    expect((part('content').firstElementChild as HTMLElement).className).toBe('flow-root')
+  })
+
+  it('bottom-sheet/snap-only: an app can open the sheet at Full, each time', async () => {
+    render(<Comments defaultOpen defaultSnap="full" />)
+    expect(dialog().dataset.snap).toBe('full')
+    const user = userEvent.setup()
+    await user.click(part('handle'))
+    expect(dialog().dataset.snap).toBe('half')
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await user.click(screen.getByRole('button', { name: 'Show comments' }))
+    expect(dialog().dataset.snap).toBe('full')
+  })
+
+  it('bottom-sheet/lines: a line below the header and above the footer, while a part of the content is out of view', () => {
+    const change = heights(500)
+    render(<Comments defaultOpen />)
+    expect(dialog().hasAttribute('data-cut')).toBe(true)
+    expect(part('header').className).toContain('[[data-cut]_&]:after:block')
+    expect(part('footer').className).toContain('[[data-cut]_&]:before:block')
+    fireEvent.click(part('handle'))
+    expect(dialog().hasAttribute('data-cut')).toBe(false)
+    change(2000)
+    expect(dialog().hasAttribute('data-cut')).toBe(true)
+    change(100)
+    expect(dialog().hasAttribute('data-cut')).toBe(false)
+  })
+
+  it('bottom-sheet/lines: a side sheet has the lines while its content scrolls', () => {
+    const change = heights(2000)
+    render(<Comments defaultOpen layout="side" />)
+    expect(dialog().hasAttribute('data-cut')).toBe(true)
+    change(500)
+    expect(dialog().hasAttribute('data-cut')).toBe(false)
   })
 
   it('bottom-sheet/use: the choice of the variant is a rule for the screen (review)', () => {
@@ -1020,6 +1145,94 @@ describe('BottomSheet', () => {
     }
   })
 
+  it('bottom-sheet/keyboard-order: the measure with the keyboard does not count the keyboard two times', () => {
+    const change = phoneViewport()
+    heights(2000)
+    render(<Comments defaultOpen defaultSnap="full" />)
+    for (const height of [768 - 300, 768 - 260, 768]) {
+      change({ height })
+      expect(restOf()).toBe(`${FULL}px`)
+      expect(dialog().style.getPropertyValue('--sheet-kb')).toBe(height === 768 ? '' : `${768 - height}px`)
+    }
+  })
+
+  it('bottom-sheet/keyboard-order: a sheet with a short content goes up by the height of the keyboard', () => {
+    const change = phoneViewport()
+    heights(100)
+    render(<Comments defaultOpen />)
+    act(() => screen.getByRole('textbox', { name: 'Add a comment' }).focus())
+    expect(restOf()).toBe('202px')
+    change({ height: 768 - 300 })
+    expect(restOf()).toBe('502px')
+    expect(dialog().hasAttribute('data-cut')).toBe(false)
+    change({ height: 768 })
+    expect(restOf()).toBe('202px')
+  })
+
+  it('bottom-sheet/web-height: a zoom of the page with two fingers is not a keyboard', () => {
+    const change = phoneViewport()
+    heights(2000)
+    render(<Comments defaultOpen />)
+    change({ height: 384, offsetTop: 100, scale: 2 })
+    expect(dialog().hasAttribute('data-keyboard')).toBe(false)
+    // The page is large and the keyboard is open.
+    change({ height: 234, offsetTop: 100, scale: 2 })
+    expect(dialog().style.getPropertyValue('--sheet-kb')).toBe('300px')
+  })
+
+  // ---------------------------------------------------------------- the app keeps the sheet open
+
+  it('bottom-sheet/close-refused: after a drag, the sheet goes back to its snap point, and the next close operates', () => {
+    fakeClock()
+    const onMoment = vi.fn()
+    const onOpenChange = vi.fn()
+    const view = render(<Comments open onOpenChange={onOpenChange} onMoment={onMoment} />)
+    drag(part('header'), 300, steps(300, 40, 6))
+    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'threshold', 'close'])
+    // The exit motion, then the motion back.
+    advance(700)
+    expect(onOpenChange.mock.calls).toEqual([[false]])
+    expect(pos()).toBeGreaterThan(0)
+    advance(700)
+    expect(Number.isNaN(pos())).toBe(true)
+    expect(restOf()).toBe(`${HALF}px`)
+    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'threshold', 'close', 'snap'])
+    // The app closes the sheet later: the moment close comes again.
+    view.rerender(<Comments open={false} onOpenChange={onOpenChange} onMoment={onMoment} />)
+    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'threshold', 'close', 'snap', 'close'])
+  })
+
+  it('bottom-sheet/close-refused: the user stops the exit of a drag: the sheet stays open, and the next close has its moment', () => {
+    fakeClock()
+    const onMoment = vi.fn()
+    render(<Comments defaultOpen onMoment={onMoment} />)
+    drag(part('header'), 300, steps(300, 40, 6))
+    advance(40)
+    down(part('header'), 600)
+    send('pointerup', { clientX: 100, clientY: 600 })
+    advance(700)
+    if (screen.queryByRole('dialog')) {
+      expect(dialog().dataset.snap).toBe('half')
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    }
+    expect(moments(onMoment).filter((m) => m === 'close')).toHaveLength(2)
+  })
+
+  it('bottom-sheet/close-refused: Back comes to the sheet again', async () => {
+    const entry = () => JSON.stringify(window.history.state ?? {}).includes('monoBottomSheet')
+    await waitFor(() => expect(entry()).toBe(false))
+    const onOpenChange = vi.fn()
+    const view = render(<Comments open onOpenChange={onOpenChange} />)
+    for (const times of [1, 2]) {
+      await waitFor(() => expect(entry()).toBe(true))
+      act(() => window.history.back())
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledTimes(times))
+    }
+    await waitFor(() => expect(entry()).toBe(true))
+    view.rerender(<Comments open={false} onOpenChange={onOpenChange} />)
+    await waitFor(() => expect(entry()).toBe(false))
+  })
+
   // ---------------------------------------------------------------- the moments
 
   it('bottom-sheet/moment-drag-start: drag-start comes at the first move past the slop; a tap emits none', () => {
@@ -1088,6 +1301,48 @@ describe('BottomSheet', () => {
     expect(moments(onMoment)).toEqual(['open', 'drag-start', 'snap'])
   })
 
+  it('bottom-sheet/moment-threshold: on below the close line, off above it, one time for each change', () => {
+    fakeClock()
+    const onMoment = vi.fn()
+    const thresholds = () => onMoment.mock.calls.map(([e]) => e as MomentEvent).filter((e) => e.moment === 'threshold').map((e) => e.variant)
+    const view = render(<Comments defaultOpen onMoment={onMoment} />)
+    // Half is 384 px and the close line is at 288 px. The slop is 8 px, thus the sheet is at 384 - (y - 308).
+    const to = (y: number) => {
+      advance(8)
+      send('pointermove', { clientX: 100, clientY: y })
+    }
+    down(part('header'), 300)
+    to(400)
+    expect(pos()).toBe(292)
+    expect(thresholds()).toEqual([])
+    to(410)
+    to(430)
+    expect(thresholds()).toEqual(['on'])
+    to(380)
+    to(360)
+    expect(thresholds()).toEqual(['on', 'off'])
+    to(450)
+    expect(thresholds()).toEqual(['on', 'off', 'on'])
+    send('pointerup', { clientX: 100, clientY: 450 })
+    advance(800)
+    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'threshold', 'threshold', 'threshold', 'close'])
+    view.unmount()
+
+    // A persistent sheet does not close, thus it has no threshold.
+    onMoment.mockClear()
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <BottomSheet title="Details" variant="persistent">
+          <p>Text</p>
+        </BottomSheet>
+      </MomentProvider>,
+    )
+    drag(part('header', document.body), 300, steps(300, 60, 5))
+    advance(800)
+    expect(moments(onMoment)).toContain('drag-start')
+    expect(thresholds()).toEqual([])
+  })
+
   it('bottom-sheet/moment-open-close: open at the entrance, close at the exit; a release that closes emits close, not snap', async () => {
     const onMoment = vi.fn()
     const view = render(<Comments onMoment={onMoment} />)
@@ -1102,9 +1357,9 @@ describe('BottomSheet', () => {
     render(<Comments defaultOpen onMoment={onMoment} />)
     drag(part('header'), 300, steps(300, 15, 10))
     // close comes at the release, at the first frame of the exit.
-    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'close'])
+    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'threshold', 'close'])
     advance(800)
-    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'close'])
+    expect(moments(onMoment)).toEqual(['open', 'drag-start', 'threshold', 'close'])
   })
 
   it('bottom-sheet/no-direct-feedback: a drag, a snap, and a close start no haptic and no sound', () => {
@@ -1132,7 +1387,7 @@ describe('BottomSheet', () => {
       </MomentProvider>,
     )
     const apply = screen.getByRole('button', { name: 'Apply', description: 'Select a filter first' })
-    expect(apply.className).toContain('data-[disabled]:opacity-(--mono-opacity-disabled)')
+    expect(apply.className).toContain('data-[disabled]:not-data-[loading]:opacity-(--mono-opacity-disabled)')
     await userEvent.setup().click(apply)
     expect(moments(onMoment)).toEqual(['open'])
   })
@@ -1173,6 +1428,90 @@ describe('BottomSheet', () => {
     await waitFor(() => expect(entry()).toBe(true))
     await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(entry()).toBe(false))
+  })
+
+  it('bottom-sheet/web-back: a sheet that opens at the close of a different sheet takes its entry', async () => {
+    await waitFor(() => expect(JSON.stringify(window.history.state ?? {})).not.toContain('monoBottomSheet'))
+    window.history.pushState({ page: 'list' }, '')
+    const { length } = window.history
+    const ui = (name: 'one' | 'two' | null) => (
+      <>
+        <BottomSheet title="One" open={name === 'one'} />
+        <BottomSheet title="Two" open={name === 'two'} />
+      </>
+    )
+    const view = render(ui('one'))
+    await waitFor(() => expect(window.history.length).toBe(length + 1))
+    const first = window.history.state.monoBottomSheet
+    view.rerender(ui('two'))
+    await waitFor(() => expect(window.history.state.monoBottomSheet).not.toBe(first))
+    expect(window.history.length).toBe(length + 1)
+    expect(window.history.state.page).toBe('list')
+    // One entry for the two sheets: after the close, the page before is the next Back.
+    view.rerender(ui(null))
+    await waitFor(() => expect(window.history.state).toEqual({ page: 'list' }))
+    act(() => window.history.back())
+    await waitFor(() => expect(window.history.state?.page).toBeUndefined())
+  })
+
+  it('bottom-sheet/web-back: a Back goes past the entry of a sheet that closed below a newer entry', async () => {
+    await waitFor(() => expect(JSON.stringify(window.history.state ?? {})).not.toContain('monoBottomSheet'))
+    window.history.pushState({ page: 'list' }, '')
+    const onOpenChange = vi.fn()
+    const ui = (one: boolean, two: boolean) => (
+      <>
+        <BottomSheet title="One" open={one} />
+        <BottomSheet title="Two" open={two} onOpenChange={onOpenChange} />
+      </>
+    )
+    // The second sheet opens on top of the first one, and the first one closes. Then the user closes the second one with Back.
+    const view = render(ui(true, false))
+    await waitFor(() => expect(window.history.state.monoBottomSheet).toBeTruthy())
+    const first = window.history.state.monoBottomSheet
+    view.rerender(ui(true, true))
+    await waitFor(() => expect(window.history.state.monoBottomSheet).not.toBe(first))
+    view.rerender(ui(false, true))
+    await act(async () => {})
+    act(() => window.history.back())
+    await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[false]]))
+    view.rerender(ui(false, false))
+    await waitFor(() => expect(window.history.state).toEqual({ page: 'list' }))
+    // A link in a sheet opens a different page: the entry of the sheet stays below it.
+    view.rerender(ui(true, false))
+    await waitFor(() => expect(window.history.state.monoBottomSheet).toBeTruthy())
+    window.history.pushState({ page: 'product' }, '')
+    view.unmount()
+    await act(async () => {})
+    expect(window.history.state).toEqual({ page: 'product' })
+    act(() => window.history.back())
+    await waitFor(() => expect(window.history.state).toEqual({ page: 'list' }))
+  })
+
+  it('bottom-sheet/side-sheet: the page has the width of an open side sheet, and the sheet has the layer of a popover', () => {
+    const space = () => document.documentElement.style.getPropertyValue('--bottom-sheet-side')
+    const ui = (one: boolean, two: boolean, layout: 'side' | 'bottom' = 'side') => (
+      <>
+        <BottomSheet title="One" layout={layout} history={false} open={one} />
+        <BottomSheet title="Two" layout={layout} history={false} open={two} />
+      </>
+    )
+    const view = render(ui(true, false))
+    expect(space()).toBe('var(--mono-size-sheet-side-width)')
+    expect(dialog().className).toContain('z-(--mono-layer-popover)')
+    view.rerender(ui(true, true))
+    view.rerender(ui(false, true))
+    expect(space()).toBe('var(--mono-size-sheet-side-width)')
+    view.rerender(ui(false, false))
+    expect(space()).toBe('')
+    // A bottom sheet covers the page.
+    view.rerender(ui(true, false, 'bottom'))
+    expect(space()).toBe('')
+    view.unmount()
+    // A persistent sheet at the side is always open.
+    const persistent = render(<BottomSheet variant="persistent" layout="side" title="Results" />)
+    expect(space()).toBe('var(--mono-size-sheet-side-width)')
+    persistent.unmount()
+    expect(space()).toBe('')
   })
 
   it('bottom-sheet/web-height: Full uses the height of the screen area in view (dvh); the page behind does not scroll', async () => {

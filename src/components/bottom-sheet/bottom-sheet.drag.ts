@@ -3,7 +3,7 @@
 // drag does not render. It writes the position to the sheet through the paint function of the host.
 // The math is in bottom-sheet.velocity.ts, bottom-sheet.snap.ts, and bottom-sheet.spring.ts.
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { BAND, type BottomSheetSnap, band, glide, glideVelocity, releaseTarget, type SnapPoint } from './bottom-sheet.snap'
+import { BAND, type BottomSheetSnap, band, closeLine, glide, glideVelocity, releaseTarget, type SnapPoint } from './bottom-sheet.snap'
 import { type Motion, releaseMotion } from './bottom-sheet.spring'
 import { VelocityTracker } from './bottom-sheet.velocity'
 
@@ -14,6 +14,8 @@ export type DragSource = 'drag-area' | 'content'
 export interface SheetHost {
   sheet: () => HTMLElement | null
   content: () => HTMLElement | null
+  /** The position that shows on the screen, while a CSS transition moves the sheet. NaN if it is not known. */
+  shown: () => number
   /** The snap points from low to high. An empty list stops the drag. */
   points: () => readonly SnapPoint[]
   /** The snap point of the state. */
@@ -29,14 +31,18 @@ export interface SheetHost {
   paint: (x: number | null) => void
   /** The moment drag-start. */
   dragStart: () => void
+  /** The sheet goes across the close line: a release at this position closes it (on), or it goes back (off). */
+  threshold?: (on: boolean) => void
   /** The selected snap point: the state changes at the release. */
   select: (snap: BottomSheetSnap) => void
   /** The moment snap, at the contact. */
   contact: (snap: BottomSheetSnap) => void
   /** A release closes the sheet: the moment close, at the first frame of the exit. */
   closeStart: () => void
-  /** The exit motion of a release ends: the sheet closes. */
-  closeEnd: () => void
+  /** The exit motion of a release ends: the sheet closes. false: the app keeps the sheet open, thus it comes back. */
+  closeEnd: () => boolean
+  /** The sheet stays open after closeStart: the app keeps it open, or the user stops its motion. */
+  stay: () => void
 }
 
 interface Gesture {
@@ -58,25 +64,31 @@ interface Gesture {
   raw: number
   /** The sheet moved: drag-start is sent. */
   moved: boolean
+  /** The sheet is below the close line: a release with no velocity closes it. */
+  armed: boolean
   /** The content scrolled in the gesture. */
   scrolled: boolean
   /** The part that the last move changed. */
   last: 'sheet' | 'content' | null
   tracker: VelocityTracker
+  /** The events give the time of the input (see hasInputTime). */
+  inputTime: boolean
 }
 
 /** A drag on these elements of the content does not move the sheet: the user selects text in them. */
 const TEXT_ENTRY = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
 
 /**
- * The time of a pointer event, in the time base of performance.now(). A browser gives the time of the input in this
- * base. An environment with a different base (for example a test document) gives the time of the handler.
+ * The event has the time of the input, in the time base of performance.now(), as each browser gives it. A test document can
+ * have a different base. One gesture has one base: the pointer down decides, thus the time never goes back in a gesture.
  */
-function timeOf(event: { timeStamp: number }): number {
+function hasInputTime(event: { timeStamp: number }): boolean {
   const now = performance.now()
-  const t = event.timeStamp
-  return t > 0 && t <= now + 1 && now - t < 1000 ? t : now
+  return event.timeStamp > 0 && event.timeStamp <= now + 1 && now - event.timeStamp < 1000
 }
+
+/** The time of an event of the gesture: the time of the input, or the time of the handler. */
+const timeOf = (g: Gesture, event: { timeStamp: number }): number => (g.inputTime ? event.timeStamp : performance.now())
 
 /** The samples of one move: the coalesced events of the browser, or the event. */
 function samplesOf(event: PointerEvent): PointerEvent[] {
@@ -92,6 +104,8 @@ export class SheetDrag {
   private gesture: Gesture | null = null
   /** The next click comes from the pointer up of a drag. */
   private suppress = false
+  /** The exit motion of a release is in progress. */
+  private closing = false
   private readonly host: () => SheetHost
 
   constructor(host: () => SheetHost) {
@@ -119,15 +133,8 @@ export class SheetDrag {
   /** The position now: from the motion, from the transition in progress, or the rest point. */
   position(): number {
     if (this.frame) return this.x
-    const h = this.host()
-    const sheet = h.sheet()
-    const full = h.points().at(-1)?.x
-    if (sheet && full !== undefined && this.transitionRuns()) {
-      // The sheet is translated down by Full less its position.
-      const ty = Number.parseFloat(getComputedStyle(sheet).translate.split(' ')[1] ?? '')
-      if (Number.isFinite(ty)) return full - ty
-    }
-    return this.restX()
+    const x = this.transitionRuns() ? this.host().shown() : Number.NaN
+    return Number.isFinite(x) ? x : this.restX()
   }
 
   /** Stops the spring and the free scroll of the content. */
@@ -201,6 +208,7 @@ export class SheetDrag {
     if (notify) h.select(name)
     if (!point || !h.enabled()) return
     this.stopMotion()
+    this.stays()
     this.x = x
     this.toPoint(point, 0, true)
   }
@@ -220,13 +228,23 @@ export class SheetDrag {
       // bottom-sheet/moment-open-close: a release that closes the sheet emits close, not snap. After a drag, the sheet
       // closes with spring-sheet (bottom-sheet/motion).
       h.closeStart()
-      this.run(releaseMotion(this.x, 0, v0, h.reduced()), undefined, () => this.host().closeEnd())
+      this.closing = true
+      this.run(releaseMotion(this.x, 0, v0, h.reduced()), undefined, () => {
+        // bottom-sheet/close-refused: the app keeps the sheet open, thus the sheet comes back to its snap point.
+        if (!this.host().closeEnd()) this.goTo(this.host().snap(), { notify: false, from: 0 })
+      })
       return
     }
     const point = points.find((p) => p.x === to) ?? points[0]
     if (!point) return
     h.select(point.name)
     this.toPoint(point, v0, true)
+  }
+
+  /** The exit of the sheet did not close it. */
+  private stays(): void {
+    if (this.closing) this.host().stay()
+    this.closing = false
   }
 
   /** bottom-sheet/content-fling: the free scroll of the content. It stops at the top and does not move the sheet. */
@@ -263,6 +281,7 @@ export class SheetDrag {
     const caught = this.frame !== 0 || this.transitionRuns()
     this.x = this.position()
     this.stopMotion()
+    this.stays()
     if (caught) h.paint(this.x)
     this.gesture = {
       id: event.pointerId,
@@ -276,9 +295,11 @@ export class SheetDrag {
       prev: 0,
       raw: this.x,
       moved: false,
+      armed: false,
       scrolled: false,
       last: null,
       tracker: new VelocityTracker(),
+      inputTime: hasInputTime(event),
     }
     window.addEventListener('pointermove', this.move)
     window.addEventListener('pointerup', this.up)
@@ -317,6 +338,12 @@ export class SheetDrag {
       // gesture, drag-start comes when the sheet starts to move.
       g.moved = true
       h.dragStart()
+    }
+    // bottom-sheet/moment-threshold
+    const armed = h.closable() && this.x < closeLine(points[0]?.x ?? 0)
+    if (armed !== g.armed) {
+      g.armed = armed
+      h.threshold?.(armed)
     }
     g.last = 'sheet'
     h.paint(this.x)
@@ -389,7 +416,7 @@ export class SheetDrag {
       }
     }
     if (event.cancelable) event.preventDefault()
-    for (const s of samplesOf(event)) g.tracker.add(timeOf(s), g.cy - s.clientY)
+    for (const s of samplesOf(event)) g.tracker.add(timeOf(g, s), g.cy - s.clientY)
     const d = fy - g.prev
     g.prev = fy
     this.consume(g, d, d !== 0 ? Math.sign(d) : Math.sign(fy), start)
@@ -422,7 +449,7 @@ export class SheetDrag {
       return
     }
     this.stopNextClick()
-    const v = g.tracker.velocity(timeOf(event))
+    const v = g.tracker.velocity(timeOf(g, event))
     if (g.moved && g.last === 'sheet') return this.release(g, v)
     if (g.moved) {
       // The sheet went to Full, then the content scrolled: the sheet is at Full.
@@ -452,6 +479,7 @@ export class SheetDrag {
   /** Stops each gesture and motion, with no callback. For a sheet that closes or unmounts. */
   reset(): void {
     this.stopMotion()
+    this.closing = false
     if (this.gesture) this.endListeners()
   }
 }

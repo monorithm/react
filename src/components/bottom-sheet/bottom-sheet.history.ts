@@ -10,6 +10,14 @@ const SETTLE = 500
 
 const entryOf = (state: unknown): unknown => (state && typeof state === 'object' ? (state as Record<string, unknown>)[KEY] : undefined)
 
+/** The tokens of the open sheets. */
+const open = new Set<string>()
+/** Is the current entry of a sheet that closed? It is not a page: a Back to it changes nothing on the screen. */
+const isOld = (): boolean => {
+  const owner = entryOf(window.history.state)
+  return typeof owner === 'string' && !open.has(owner)
+}
+
 /**
  * One listener for all sheets. A history.back() is asynchronous, and a pushState() before its popstate can cancel it.
  * Thus a sheet that opens while a back() of a different sheet is in progress waits for its popstate before it adds
@@ -19,18 +27,52 @@ const listeners = new Set<() => void>()
 const waiting: (() => void)[] = []
 let backInProgress = false
 let installed = false
+/** The scroll mode of the app, while the entry below a sheet does not bring back its position. */
+let appMode: ScrollRestoration | undefined
+
+/**
+ * Adds the entry of a sheet. The page next to a side sheet can scroll, thus the entry below must not bring back the
+ * position that the page had when the sheet opened. The mode is a property of one entry: the new entry has the mode of the
+ * app, and it brings back the position after a visit to a different page.
+ */
+function push(entry: unknown): void {
+  const { history } = window
+  appMode ??= history.scrollRestoration
+  history.scrollRestoration = 'manual'
+  history.pushState(entry, '')
+  history.scrollRestoration = appMode
+}
+
+/** The page is at an entry below a sheet. The browser reads the mode after the popstate, thus the change comes later. */
+function giveModeBack(): void {
+  setTimeout(() => {
+    if (!appMode) return
+    window.history.scrollRestoration = appMode
+    if (entryOf(window.history.state) === undefined) appMode = undefined
+  })
+}
 
 function settle(): void {
   backInProgress = false
   for (const start of waiting.splice(0)) start()
 }
 
+function goBack(): void {
+  backInProgress = true
+  window.history.back()
+}
+
 function install(): void {
   if (installed) return
   installed = true
   window.addEventListener('popstate', () => {
-    if (backInProgress) return settle()
-    for (const listener of [...listeners]) listener()
+    giveModeBack()
+    const own = backInProgress
+    if (!own) for (const listener of [...listeners]) listener()
+    // A sheet that closes below a newer entry cannot remove its entry: a second sheet is open, or the user went to a
+    // different page from the sheet. The next Back to that entry goes past it.
+    if (isOld()) goBack()
+    else if (own) settle()
   })
 }
 
@@ -38,37 +80,43 @@ function install(): void {
 export function useBackEntry(active: boolean, token: string, onBack: () => void): void {
   const back = useRef(onBack)
   back.current = onBack
-  const live = useRef(false)
   useEffect(() => {
     if (!active || typeof window === 'undefined') return
     install()
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const onPop = () => {
-      if (entryOf(window.history.state) !== token) back.current()
+      if (entryOf(window.history.state) === token) return
+      back.current()
+      // bottom-sheet/close-refused: the app can keep the sheet open. Then the next Back needs a new entry.
+      clearTimeout(timer)
+      timer = setTimeout(begin)
     }
     const start = () => {
       if (stopped) return
       const state: unknown = window.history.state
+      const entry = { ...(state && typeof state === 'object' ? state : {}), [KEY]: token }
+      // A sheet that opens in the render that closes a different sheet takes its entry.
+      if (isOld()) window.history.replaceState(entry, '')
       // A second run of the effect (React strict mode) keeps the entry of the first run.
-      if (entryOf(state) !== token) window.history.pushState({ ...(state && typeof state === 'object' ? state : {}), [KEY]: token }, '')
+      else if (entryOf(state) !== token) push(entry)
       listeners.add(onPop)
     }
-    live.current = true
-    if (backInProgress) {
+    const begin = () => {
+      if (!backInProgress) return start()
       waiting.push(start)
       timer = setTimeout(settle, SETTLE)
-    } else start()
+    }
+    open.add(token)
+    begin()
     return () => {
       stopped = true
       clearTimeout(timer)
       listeners.delete(onPop)
-      live.current = false
+      open.delete(token)
       // After the effect of a new run, the entry stays. Else the sheet closed in a different way: remove the entry.
       queueMicrotask(() => {
-        if (live.current || entryOf(window.history.state) !== token) return
-        backInProgress = true
-        window.history.back()
+        if (!open.has(token) && entryOf(window.history.state) === token) goBack()
       })
     }
   }, [active, token])

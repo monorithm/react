@@ -6,6 +6,7 @@
 // or the measured value that the component writes. During a drag and a spring, the component writes --sheet-drag and
 // sets data-moving, thus no transition applies (bottom-sheet/tracking). The sheet is as high as Full and is translated
 // down by Full less --sheet-x.
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 /** The entrance and the exit (bottom-sheet/motion, bottom-sheet/motion-reduced, bottom-sheet/side-sheet-motion). */
@@ -24,7 +25,7 @@ const ENTER_EXIT = [
 ].join(' ')
 
 /** bottom-sheet/surface: the raised fill and the overlay shadow, as menus and dialogs have. */
-const SURFACE = 'flex flex-col bg-mono-raised text-mono-fg shadow-mono-overlay outline-none'
+const SURFACE = `flex flex-col bg-mono-raised text-mono-fg shadow-mono-overlay outline-none ${EDGE}`
 
 /** The sheet in the bottom layout. */
 export const sheetBottom = [
@@ -61,8 +62,9 @@ export const sheetLow = {
 /** The sheet in the side layout (bottom-sheet/side-sheet, bottom-sheet/desktop). */
 export const sheetSide = [
   SURFACE,
-  // bottom-sheet/width: a side sheet is 400 px wide, at the end side, with the full height of the content area.
-  'fixed z-(--mono-layer-dialog) inset-y-0 end-0 w-(--mono-size-sheet-side-width) max-w-full',
+  // bottom-sheet/width: a side sheet is 400 px wide, at the end side, with the full height of the content area. It is not
+  // modal, thus it has the layer of a popover: a menu of the page opens above it, and a dialog also.
+  'fixed z-(--mono-layer-popover) inset-y-0 end-0 w-(--mono-size-sheet-side-width) max-w-full',
   // bottom-sheet/side-sheet-motion: it comes in from its edge. In right-to-left, the end edge is the left edge
   // (--sheet-side is -1). With reduced motion, it stays at its place and fades.
   '[--sheet-side:1] rtl:[--sheet-side:-1] [--sheet-from:calc(100%_*_var(--sheet-side))]',
@@ -96,28 +98,33 @@ export const sheetHandle = [
   'after:h-(--mono-size-target-min) after:w-[calc(var(--mono-size-sheet-handle-width)_+_var(--mono-size-target-min))]',
 ].join(' ')
 
+/** bottom-sheet/lines: a line between the content and the header or the footer, while a part of the content is out of view. */
+const LINE_BELOW = "relative after:hidden after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-mono-line-subtle after:content-[''] [[data-cut]_&]:after:block"
+const LINE_ABOVE = "relative before:hidden before:absolute before:inset-x-0 before:top-0 before:border-t before:border-mono-line-subtle before:content-[''] [[data-cut]_&]:before:block"
+
 /** bottom-sheet/header: the title and the count at the start side, the close button at the end side. */
-export const sheetHeader = 'flex shrink-0 items-center gap-2 px-(--mono-space-4) py-2 select-none'
+export const sheetHeader = `flex shrink-0 items-center gap-2 px-(--mono-space-4) py-2 select-none ${LINE_BELOW}`
 /** The header is also the drag area in the bottom layout (bottom-sheet/drag-area). */
 export const sheetHeaderDrag = 'touch-none'
 export const sheetTitleGroup = 'flex min-w-0 flex-1 items-baseline gap-2'
 /** bottom-sheet/header: title-3, the strong weight, and the strong text color. */
-export const sheetTitle = 'min-w-0 truncate text-mono-title-3 font-mono-strong text-mono-fg-strong outline-none'
+export const sheetTitle = 'min-w-0 wrap-break-word text-mono-title-3 font-mono-strong text-mono-fg-strong outline-none'
 /** bottom-sheet/header: the count has the muted text color. */
 export const sheetCount = 'shrink-0 text-mono-body text-mono-fg-muted'
 
 /** The content: a list or a form. */
 const CONTENT = 'relative min-h-0 flex-1 overflow-x-hidden overscroll-contain px-(--mono-space-4) text-mono-body text-mono-fg'
 export const sheetContent = {
-  // bottom-sheet/scroll-at-full: the content scrolls only at Full. bottom-sheet/handoff: the engine moves the content for
-  // a vertical drag; a horizontal pan stays with the browser (bottom-sheet/carousel).
-  bottom: `${CONTENT} overflow-y-hidden touch-pan-x [[data-snap=full]_&]:overflow-y-auto`,
+  // bottom-sheet/scroll-at-full: the content scrolls only at Full, or at the one snap point of a short content (the
+  // component sets data-scrolls). bottom-sheet/handoff: the engine moves the content for a vertical drag. A horizontal
+  // pan and a zoom with two fingers stay with the browser (bottom-sheet/carousel).
+  bottom: `${CONTENT} overflow-y-hidden touch-pan-x touch-pinch-zoom [[data-snap=full]_&]:overflow-y-auto [[data-scrolls]_&]:overflow-y-auto`,
   // bottom-sheet/desktop: the side sheet scrolls by itself.
   side: `${CONTENT} overflow-y-auto`,
 } as const
 
 /** The footer: an input or one primary button, above the bottom safe area (bottom-sheet/footer). */
-const FOOTER = 'shrink-0 bg-mono-raised px-(--mono-space-4) pt-2 pb-[calc(--spacing(2)_+_env(safe-area-inset-bottom,0px))]'
+const FOOTER = `shrink-0 bg-mono-raised px-(--mono-space-4) pt-2 pb-[calc(--spacing(2)_+_env(safe-area-inset-bottom,0px))] ${LINE_ABOVE}`
 export const sheetFooter = {
   // bottom-sheet/footer: the footer stays at the bottom edge of the screen at each snap point. Below the lowest snap
   // point it goes down with the sheet. Above the keyboard, the bottom safe area is under the keyboard.
