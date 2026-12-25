@@ -80,6 +80,7 @@ export function Dialog({
   const viewportRef = useRef<HTMLDivElement>(null)
   const safeRef = useRef<HTMLButtonElement>(null)
   const openRef = useRef(open)
+  const pressed = useRef(false)
 
   // dialog/moment: the moment open at the first frame of the entrance, the moment close at the first frame of the exit.
   const shown = useRef(false)
@@ -159,9 +160,13 @@ export function Dialog({
           ref={viewportRef}
           data-part="viewport"
           className={dialogViewport}
+          // The press that closes an overlay of the dialog starts on the scrim of that overlay. It does not close the dialog.
+          onPointerDown={(event) => {
+            pressed.current = event.target === event.currentTarget
+          }}
           onClick={(event: MouseEvent<HTMLDivElement>) => {
             // dialog/phone-close: on the phone form, a tap on the scrim closes the dialog with no change.
-            if (event.target === event.currentTarget && sheet) setOpen(false)
+            if (event.target === event.currentTarget && pressed.current && sheet) setOpen(false)
           }}
         >
           <AlertDialog.Popup
