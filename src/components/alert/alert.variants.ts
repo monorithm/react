@@ -6,7 +6,7 @@ export type AlertVariant = 'inline' | 'banner'
 /** The tones of an inline alert. */
 export type AlertTone = 'info' | 'success' | 'warning' | 'danger'
 /** The tones of a banner: the four tones of an alert, and neutral. */
-export type BannerTone = AlertTone | 'neutral'
+export type AlertBannerTone = AlertTone | 'neutral'
 /** The motion of the entrance: expand, fade, or none (alert/motion). */
 export type AlertMotion = 'expand' | 'fade' | 'none'
 
@@ -49,8 +49,11 @@ export const alertMotions: Record<AlertMotion, string> = {
   none: '',
 }
 
-/** The area of the alert: the soft fill of the tone, the icon, the text, the action, and the close button. */
-export const alertContainer = 'flex min-w-0 gap-(--mono-alert-icon-gap)'
+/**
+ * The area of the alert: the soft fill of the tone, the icon, the text, the action, and the close button. alert/align: the
+ * two buttons start at the top, on the line of the title.
+ */
+export const alertContainer = 'flex min-w-0 items-start gap-(--mono-alert-icon-gap)'
 
 /** The shape and the padding of each variant (alert/shape, alert/padding). */
 export const alertShapes: Record<AlertVariant, string> = {
@@ -62,7 +65,7 @@ export const alertShapes: Record<AlertVariant, string> = {
 }
 
 /** The fill of each tone: the soft color of the tone. A neutral banner has the fill of a selected item (alert/fill). */
-export const alertFills: Record<BannerTone, string> = {
+export const alertFills: Record<AlertBannerTone, string> = {
   info: 'bg-mono-accent-soft',
   success: 'bg-mono-success-soft',
   warning: 'bg-mono-warning-soft',
@@ -71,7 +74,7 @@ export const alertFills: Record<BannerTone, string> = {
 }
 
 /** The color of the icon: the text color of the tone (alert/icon-style). */
-export const alertIconColors: Record<BannerTone, string> = {
+export const alertIconColors: Record<AlertBannerTone, string> = {
   info: 'text-mono-accent-text',
   success: 'text-mono-success-text',
   warning: 'text-mono-warning-text',
@@ -90,8 +93,11 @@ export const alertIconLine = 'flex h-lh shrink-0 items-center text-mono-body'
 /** The box of the icon: the icon size of the density (alert/icon-style, alert/density-values). */
 export const alertIconBox = 'inline-flex size-(--mono-size-icon) items-center justify-center [&>svg]:size-full'
 
-/** The title, the text, and the second line. alert/gaps: 2 px between the title and the text. */
-export const alertBody = 'flex min-w-0 flex-col gap-(--mono-alert-title-gap)'
+/**
+ * The title, the text, and the second line. alert/gaps: 2 px between the title and the text. alert/long-word: a word that
+ * is wider than the text goes to the next line.
+ */
+export const alertBody = 'flex min-w-0 flex-col gap-(--mono-alert-title-gap) wrap-anywhere'
 /** alert/density and alert/text-color: the body size, the strong weight, and the strong text color. */
 export const alertTitle = 'text-mono-body font-mono-strong text-mono-fg-strong'
 /** The text: the small size and the secondary color in an inline alert, the body size and the text color in a banner. */

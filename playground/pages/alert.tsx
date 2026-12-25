@@ -38,12 +38,12 @@ export default function AlertPage() {
       </Section>
       <Section title="A stack of five banners: two show" column>
         <AlertStack
-          closedText="You closed all the messages that you can close."
+          dismissedLabel="You closed all the messages that you can close."
           banners={[
-            { id: 'verified', tone: 'success', title: 'Your account is verified', text: 'You can use all the functions.', closable: true },
-            { id: 'offline', tone: 'neutral', icon: <IconOffline />, title: 'You are offline', text: 'Your changes stay on this device.', closable: true },
-            { id: 'version', title: 'A new version is available', text: 'The app installs it at the next start.', closable: true },
-            { id: 'storage', tone: 'warning', title: 'Your storage is almost full', text: 'Delete files, or get more storage.', closable: true },
+            { id: 'verified', tone: 'success', title: 'Your account is verified', text: 'You can use all the functions.', dismissible: true },
+            { id: 'offline', tone: 'neutral', icon: <IconOffline />, title: 'You are offline', text: 'Your changes stay on this device.', dismissible: true },
+            { id: 'version', title: 'A new version is available', text: 'The app installs it at the next start.', dismissible: true },
+            { id: 'storage', tone: 'warning', title: 'Your storage is almost full', text: 'Delete files, or get more storage.', dismissible: true },
             { id: 'payment', tone: 'danger', title: 'The payment did not complete', text: 'Use a different card, or try again.', action: { label: 'Try again' } },
           ]}
         />

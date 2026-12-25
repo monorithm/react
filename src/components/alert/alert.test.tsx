@@ -2,14 +2,15 @@
 // browser test (test/browser/alert.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode, useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRef, StrictMode, useState } from 'react'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Alert } from './alert'
-import { AlertStack, type AlertStackProps, type StackBanner } from './alert.stack'
+import { AlertStack, type AlertStackProps, type AlertStackBanner } from './alert.stack'
 
 const contract = loadContract('alert')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[] }) | undefined
@@ -38,7 +39,7 @@ describe('Alert', () => {
       'alert/banner-position', 'alert/banner-max', 'alert/show-again', 'alert/use', 'alert/motion', 'alert/reduced-motion',
       'alert/moment', 'alert/button-moment', 'alert/no-direct-feedback', 'alert/phone', 'alert/car', 'alert/watch', 'alert/xr',
       'alert/stack-max', 'alert/stack-order', 'alert/stack-arrival', 'alert/stack-role', 'alert/stack-close', 'alert/stack-focus',
-      'alert/stack-again', 'alert/stack-gap', 'alert/stack-moment',
+      'alert/stack-again', 'alert/stack-gap', 'alert/stack-moment', 'alert/align', 'alert/long-word', 'alert/focus-stays',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -205,6 +206,24 @@ describe('Alert', () => {
     expect(banner).toContain('pe-(--mono-alert-banner-padding-end)')
   })
 
+  it('alert/align and alert/long-word: the buttons start at the line of the title, and a long word can go to the next line (measured in Chrome)', () => {
+    for (const actionBelow of [false, true]) {
+      const { container, unmount } = render(<Alert actionBelow={actionBelow} title="Offline" text="Text" action={{ label: 'Retry' }} />)
+      expect(part(container, 'container').className).toMatch(/(^| )items-start( |$)/)
+      expect(part(container, 'container').className).not.toContain('items-center')
+      expect(part(container, 'body').className).toContain('wrap-anywhere')
+      unmount()
+    }
+  })
+
+  it('alert/role: the description arrives at the message, and the ref and the other attributes at the root', () => {
+    const ref = createRef<HTMLDivElement>()
+    const { container } = render(<Alert ref={ref} id="offline" className="own" data-testid="alert" aria-describedby="note" title="Offline" text="Text" />)
+    expect(screen.getByRole('status').getAttribute('aria-describedby')).toBe('note')
+    expect([ref.current, screen.getByTestId('alert')]).toEqual([root(container), root(container)])
+    expect([root(container).id, root(container).classList.contains('own')]).toEqual(['offline', true])
+  })
+
   it('alert/direction: the icon comes first and the buttons come last in the DOM, on the logical sides (measured in Chrome)', () => {
     const { container } = render(
       <Alert variant="banner" title="Offline" text="Text" action={{ label: 'Retry' }} onDismiss={() => {}} dismissLabel="Close" />,
@@ -272,7 +291,7 @@ describe('Alert', () => {
     for (const b of screen.getAllByRole('button')) expect(b.className).toContain('after:min-h-(--mono-size-target-min)')
   })
 
-  it('alert/action: one action, a small outline button with the label of the step', async () => {
+  it('alert/action: one action, a small button with the label of the step: outline in an inline alert, secondary in a banner', async () => {
     const onClick = vi.fn()
     render(<Alert tone="danger" title="Payment failed" text="Text" action={{ label: 'Try again', onClick }} />)
     const button = screen.getByRole('button', { name: 'Try again' })
@@ -282,6 +301,10 @@ describe('Alert', () => {
     expect(button.getAttribute('type')).toBe('button')
     await userEvent.setup().click(button)
     expect(onClick).toHaveBeenCalledTimes(1)
+    // A banner has a button with a fill: the border of an outline button is almost not visible on the fill of the tone.
+    render(<Alert variant="banner" title="Account limited" text="Text" action={{ label: 'Add an ID' }} />)
+    const { variant, size } = screen.getByRole('button', { name: 'Add an ID' }).dataset
+    expect([variant, size]).toEqual(['secondary', 'sm'])
     // @ts-expect-error alert/action: an alert has one action or no action, not a list.
     const two = <Alert title="Payment failed" text="Text" action={[{ label: 'Try again' }, { label: 'Help' }]} />
     expect(two).toBeTruthy()
@@ -306,6 +329,21 @@ describe('Alert', () => {
     expect(container.querySelector('[data-mono="alert"]')).toBeNull()
   })
 
+  it('alert/close: when the app removes the banner during its exit, onDismiss is not called', async () => {
+    let finish = () => {}
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', { value: () => [{ finished }], configurable: true })
+    onTestFinished(() => void Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations'))
+    const onDismiss = vi.fn()
+    const { unmount } = render(<Alert variant="banner" title="Offline" text="Text" onDismiss={onDismiss} dismissLabel="Close" />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }))
+    unmount()
+    await act(async () => finish())
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+
   it('alert/close: the banner closes after its exit transition (data-ending-style), then calls onDismiss', async () => {
     let finish = () => {}
     const finished = new Promise<void>((resolve) => {
@@ -327,6 +365,37 @@ describe('Alert', () => {
     }
   })
 
+  it('alert/focus-stays: when a banner with the focus goes away, the focus goes to the nearest control of the page', async () => {
+    const user = userEvent.setup()
+    /** The app removes the danger alert at the press on its action. */
+    function Page({ onDismiss }: { onDismiss?: () => void }) {
+      const [failed, setFailed] = useState(true)
+      return (
+        <>
+          <button type="button">Before</button>
+          <Alert variant="banner" title="New version" text="Text" onDismiss={() => onDismiss?.()} dismissLabel="Close" />
+          <button type="button">Between</button>
+          {failed ? <Alert tone="danger" title="Payment failed" text="Text" action={{ label: 'Try again', onClick: () => setFailed(false) }} /> : null}
+        </>
+      )
+    }
+    const button = (name: string) => screen.getByRole('button', { name })
+    const { unmount } = render(<Page />)
+    button('Close').focus()
+    await user.keyboard('{Enter}')
+    expect([screen.queryByText('New version'), document.activeElement]).toEqual([null, button('Between')])
+    button('Try again').focus()
+    await user.keyboard('{Enter}')
+    // There is no next control, thus the previous one.
+    expect([screen.queryByText('Payment failed'), document.activeElement]).toEqual([null, button('Between')])
+    unmount()
+    // The app knows a better place.
+    render(<Page onDismiss={() => button('Before').focus()} />)
+    button('Close').focus()
+    await user.keyboard('{Enter}')
+    expect([screen.queryByText('New version'), document.activeElement]).toEqual([null, button('Before')])
+  })
+
   it('alert/close-name: the close button has the dismiss label as its name; the icon adds nothing to it', () => {
     render(<Alert variant="banner" title="Offline" text="Text" onDismiss={() => {}} dismissLabel="Close" />)
     const close = screen.getByRole('button', { name: 'Close' })
@@ -339,8 +408,8 @@ describe('Alert', () => {
 
   it('alert/blocking: a banner about a blocking problem has no close button', () => {
     // @ts-expect-error alert/blocking: a blocking banner takes no close button.
-    const closable = <Alert variant="banner" blocking onDismiss={() => {}} dismissLabel="Close" title="Account limited" text="Text" />
-    render(closable)
+    const dismissible = <Alert variant="banner" blocking onDismiss={() => {}} dismissLabel="Close" title="Account limited" text="Text" />
+    render(dismissible)
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('Account limitedText')
   })
@@ -505,15 +574,13 @@ describe('Alert', () => {
     ])
   })
 
-  it('alert/no-direct-feedback: the entrance and a press call no vibration API and play no sound', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
-    render(<Alert variant="banner" tone="danger" title="Payment failed" text="Text" action={{ label: 'Try again' }} />)
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
-    expect(vibrate).not.toHaveBeenCalled()
-    expect(play).not.toHaveBeenCalled()
-    play.mockRestore()
+  it('alert/no-direct-feedback: the entrance and a press start no haptic and no sound', async () => {
+    const feedback = watchFeedback()
+    render(<Alert variant="banner" tone="danger" title="Payment failed" text="Text" action={{ label: 'Try again' }} onDismiss={() => {}} dismissLabel="Close" />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    feedback.expectNone()
   })
 
   it('alert/phone: with actionBelow, the action goes below the text and the close button stays at the end side (measured in Chrome)', () => {
@@ -535,11 +602,11 @@ describe('Alert', () => {
   })
 
   describe('the stack of banners', () => {
-    const danger: StackBanner = { id: 'danger', tone: 'danger', title: 'Payment failed', text: 'Try again', action: { label: 'Try again' } }
-    const warning: StackBanner = { id: 'warning', tone: 'warning', title: 'Limited account', text: 'Add an ID', action: { label: 'Add an ID' } }
-    const info: StackBanner = { id: 'info', title: 'New version', text: 'It installs later', closable: true }
-    const neutral: StackBanner = { id: 'neutral', tone: 'neutral', icon: <Offline />, title: 'You are offline', text: 'Changes stay here' }
-    const success: StackBanner = { id: 'success', tone: 'success', title: 'Account verified', text: 'You can start', closable: true }
+    const danger: AlertStackBanner = { id: 'danger', tone: 'danger', title: 'Payment failed', text: 'Try again', action: { label: 'Try again' } }
+    const warning: AlertStackBanner = { id: 'warning', tone: 'warning', title: 'Limited account', text: 'Add an ID', action: { label: 'Add an ID' } }
+    const info: AlertStackBanner = { id: 'info', title: 'New version', text: 'It installs later', dismissible: true }
+    const neutral: AlertStackBanner = { id: 'neutral', tone: 'neutral', icon: <Offline />, title: 'You are offline', text: 'Changes stay here' }
+    const success: AlertStackBanner = { id: 'success', tone: 'success', title: 'Account verified', text: 'You can start', dismissible: true }
     const titles = () => [...document.querySelectorAll('[data-part="stack-item"] [data-part="title"]')].map((e) => e.textContent)
     const close = () => screen.getAllByRole('button', { name: 'Close' })[0] as HTMLElement
     /** The app gives its banners. It does not remove a closed banner. */
@@ -578,17 +645,17 @@ describe('Alert', () => {
     })
 
     it('alert/stack-close: the stack removes the banner, tells the app, and shows the next banner', async () => {
-      const onClose = vi.fn()
-      const { rerender } = render(<Stack banners={[info, success, neutral]} onClose={onClose} />)
+      const onDismiss = vi.fn()
+      const { rerender } = render(<Stack banners={[info, success, neutral]} onDismiss={onDismiss} />)
       expect(titles()).toEqual(['New version', 'You are offline'])
       await userEvent.click(close())
-      expect(onClose).toHaveBeenCalledExactlyOnceWith('info')
+      expect(onDismiss).toHaveBeenCalledExactlyOnceWith('info')
       expect(titles()).toEqual(['You are offline', 'Account verified'])
       // The same message stays closed. After the app removes the message, a new message with this id shows again.
-      rerender(<Stack banners={[info, neutral]} onClose={onClose} />)
+      rerender(<Stack banners={[info, neutral]} onDismiss={onDismiss} />)
       expect(titles()).toEqual(['You are offline'])
-      rerender(<Stack banners={[neutral]} onClose={onClose} />)
-      rerender(<Stack banners={[info, neutral]} onClose={onClose} />)
+      rerender(<Stack banners={[neutral]} onDismiss={onDismiss} />)
+      rerender(<Stack banners={[info, neutral]} onDismiss={onDismiss} />)
       expect(titles()).toEqual(['New version', 'You are offline'])
     })
 
@@ -607,10 +674,42 @@ describe('Alert', () => {
       expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Messages' }))
     })
 
-    it('alert/stack-again: the closed message shows after the last closable banner, and its action shows the banners again', async () => {
+    it('alert/stack-focus: the focus goes to the stack when its banners show again, and to the page when the stack goes away', async () => {
+      const user = userEvent.setup()
+      const page = (dismissedLabel?: string) => (
+        <>
+          <Stack banners={[info]} dismissedLabel={dismissedLabel} />
+          <button type="button">Next</button>
+        </>
+      )
+      const { unmount } = render(page('You closed all the messages.'))
+      await user.tab()
+      await user.keyboard('{Enter}')
+      const stack = screen.getByRole('region', { name: 'Messages' })
+      expect([titles(), document.activeElement]).toEqual([[], stack])
+      await user.tab()
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show all messages again' }))
+      await user.keyboard('{Enter}')
+      expect([titles(), document.activeElement]).toEqual([['New version'], stack])
+      unmount()
+      render(page())
+      await user.tab()
+      await user.keyboard('{Enter}')
+      expect([screen.queryByRole('region'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'Next' })])
+    })
+
+    it('alert/stack-role: the ref and the attributes arrive at the region', () => {
+      const ref = createRef<HTMLElement>()
+      render(<Stack ref={ref} id="messages" className="own" data-testid="stack" aria-describedby="note" />)
+      const stack = screen.getByRole('region', { name: 'Messages' })
+      expect([ref.current, screen.getByTestId('stack')]).toEqual([stack, stack])
+      expect([stack.id, stack.classList.contains('own'), stack.getAttribute('aria-describedby')]).toEqual(['messages', true, 'note'])
+    })
+
+    it('alert/stack-again: the closed message shows after the last dismissible banner, and its action shows the banners again', async () => {
       const user = userEvent.setup()
       const onShowAgain = vi.fn()
-      render(<Stack banners={[danger, info]} closedText="You closed all the messages." onShowAgain={onShowAgain} />)
+      render(<Stack banners={[danger, info]} dismissedLabel="You closed all the messages." onShowAgain={onShowAgain} />)
       expect(screen.queryByText('You closed all the messages.')).toBeNull()
       await user.click(close())
       await vi.waitFor(() => expect(screen.getByText('You closed all the messages.')).toBeTruthy())
@@ -622,7 +721,7 @@ describe('Alert', () => {
 
     it('alert/stack-moment: a banner that waits emits no moment; it emits its moment when it shows', async () => {
       const events: MomentEvent[] = []
-      const stack = (banners: StackBanner[]) => (
+      const stack = (banners: AlertStackBanner[]) => (
         <MomentProvider onMoment={(e) => events.push(e)}>
           <Stack banners={banners} />
         </MomentProvider>
