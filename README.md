@@ -7,12 +7,13 @@ The package has the components of the language. New components come with each ve
 | Group | Components |
 | --- | --- |
 | Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl`, `ActionBar` |
-| Forms | `Form` and `FormSection`, `TextField`, `MoneyField`, `PhoneField`, `AddressField`, `Select`, `Combobox`, `MultiCombobox`, `LocalePicker`, `DatePicker`, `DateRangePicker`, `Checkbox`, `RadioGroup` and `Radio`, `OptionGroup`, `Switch`, `Slider`, `Stepper`, `CodeEntry` |
+| Forms | `Form` and `FormSection`, `TextField`, `MoneyField`, `PhoneField`, `AddressField`, `Select`, `Combobox`, `MultiCombobox`, `LocalePicker`, `DatePicker`, `DateRangePicker`, `Checkbox`, `RadioGroup` and `Radio`, `OptionGroup`, `Switch`, `Slider`, `Stepper`, `CodeEntry`, `Composer` |
 | Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `List` and `ListRow`, `KeyValueList`, `Timeline`, `DeadlineNotice`, `Accordion`, `DataTable` |
 | Navigation | `Tabs`, `TabBar`, `Breadcrumb`, `Steps`, `Pagination`, `AppBar`, `Sidebar`, `NavigationRail`, `AppShell` |
 | Overlays | `Menu`, `CommandMenu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `NotificationList`, `ToastProvider` and `useToast` |
 | Text | `Text`, `Heading`, `TextLink` |
 | Moments | `FeedbackProvider`, `MomentProvider`, `useMoment` |
+| Screen readers | `AnnouncerProvider` and `useAnnounce`: a status message for a screen reader |
 
 Some parts have their own entry point, thus an app loads only the parts that it uses:
 
