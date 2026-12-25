@@ -4,7 +4,7 @@
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { box, style } from './harness'
-import { giveImage, type Live, live, ROOT } from './media.live'
+import { axeFindings, giveImage, type Live, live, longWord, ROOT } from './media.live'
 
 const ENTRY = `
 import { createElement as h } from 'react'
@@ -152,7 +152,9 @@ describe('ImageFrame in Chrome', () => {
     expect(await page.locator('#small button svg').isVisible()).toBe(true)
     expect(await page.locator('#wide [data-part="text"]').isVisible()).toBe(true)
     expect(await page.locator('#wide button svg').isVisible()).toBe(false)
+    expect(await longWord(page, '#wide [data-part="text"]')).toBe(0)
     expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(2)
+    expect(await axeFindings(page)).toEqual([])
     const [frame, button] = [await box(page, '#small [data-mono="image-frame"]'), await box(page, '#small button')]
     expect(button.x).toBeGreaterThanOrEqual(frame.x)
     expect(button.x + button.width).toBeLessThanOrEqual(frame.x + frame.width)

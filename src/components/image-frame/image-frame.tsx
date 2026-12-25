@@ -1,12 +1,13 @@
 // The Image frame of the language (contract: ir/contracts/image-frame.json): one image at a fixed ratio. The frame has
 // its full size in each state, thus the layout does not move. Base UI has no part for an image with these states. The
 // tokens and the geometry of the contract give the look (image-frame.variants.ts, components.css).
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { cx } from '@monorithm/react/lib/cx'
 import { SkeletonShape } from '../progress/progress.skeleton'
 import { FailedMessage, ProcessingMessage } from './image-frame.message'
 import { useImagePhase } from './image-frame.phase'
-import { frame, frameImage, frameRadii, frameRatios, frameShape, frameThumbnail, type ImageRadius, type ImageRatio } from './image-frame.variants'
+import { frame, frameImage, frameRadii, frameRatios, frameShape, frameThumbnail, type ImageFrameRadius, type ImageFrameRatio } from './image-frame.variants'
 
 export interface ImageFrameProps {
   /**
@@ -15,9 +16,9 @@ export interface ImageFrameProps {
    */
   alt: string
   /** square 1 : 1, portrait 4 : 5 (the default), story 9 : 16, or wide 16 : 9 (image-frame/ratio). */
-  ratio?: ImageRatio
+  ratio?: ImageFrameRatio
   /** lg on a card (the default), md for a thumbnail, none in the full-screen feed (image-frame/radius). */
-  radius?: ImageRadius
+  radius?: ImageFrameRadius
   /** The address of the sharp image. With no address, the frame stays in the loading state. */
   src?: string
   /** The sizes of the image, for example "bag-480.jpg 480w, bag-960.jpg 960w" (image-frame/source). */
@@ -36,9 +37,9 @@ export interface ImageFrameProps {
   processingLabel?: string
   failedLabel?: string
   retryLabel?: string
-  /** Called when the sharp image is loaded. */
+  /** Called one time for each address, when the sharp image is loaded. */
   onLoad?: () => void
-  /** Called when the sharp image cannot load. */
+  /** Called when the sharp image cannot load. Try again is a new load. */
   onError?: () => void
   /** Called at Try again, before the image loads again. */
   onRetry?: () => void
@@ -46,6 +47,10 @@ export interface ImageFrameProps {
   children?: ReactNode
   id?: string
   className?: string
+  /** One more description of the image. */
+  'aria-describedby'?: string
+  /** The frame. The data attributes also go to it. */
+  ref?: Ref<HTMLDivElement>
 }
 
 export function ImageFrame({
@@ -67,47 +72,54 @@ export function ImageFrame({
   children,
   id,
   className,
+  'aria-describedby': description,
+  ref,
+  ...data
 }: ImageFrameProps) {
   const [attempt, setAttempt] = useState(0)
   const frameRef = useRef<HTMLDivElement>(null)
   const imageRef = useRef<HTMLImageElement>(null)
   const thumbnailRef = useRef<HTMLImageElement>(null)
   const actionRef = useRef<HTMLButtonElement>(null)
-  const [phase, settle] = useImagePhase(imageRef, `${src} ${srcSet} ${attempt}`)
+  const [phase, settle] = useImagePhase(imageRef, `${src} ${srcSet} ${attempt}`, (result) => (result === 'loaded' ? onLoad?.() : onError?.()))
   const [small, settleSmall] = useImagePhase(thumbnailRef, thumbnail ?? '')
   const state = processing ? 'processing' : phase
   const available = Boolean(src || srcSet)
+  useImperativeHandle(ref, () => frameRef.current as HTMLDivElement, [])
 
-  // image-frame/retry: after Try again, the frame holds the focus. If the image fails again, the action gets it back.
+  // image-frame/retry: after Try again, the action goes away, thus the frame holds the focus. It is not a stop of the Tab
+  // key: a script can focus it only after this. If the image fails again, the action gets the focus back.
+  useKeptFocus(frameRef, () => {
+    if (frameRef.current) frameRef.current.tabIndex = -1
+    return frameRef.current
+  })
   useLayoutEffect(() => {
     if (state === 'failed' && document.activeElement === frameRef.current) actionRef.current?.focus({ preventScroll: true })
   }, [state])
 
   const retry = () => {
     onRetry?.()
-    // The action goes away, thus the focus moves to the frame and not to the top of the page. The frame is not a stop
-    // of Tab: a script can focus it only after this press.
-    if (frameRef.current) {
-      frameRef.current.tabIndex = -1
-      frameRef.current.focus({ preventScroll: true })
-    }
     setAttempt((n) => n + 1)
   }
 
   // image-frame/lazy: the browser loads the first image immediately, and each other image near the screen. The attribute
   // must come before the address in the element: some browsers start the load when they read the address.
   const loading = first ? 'eager' : 'lazy'
-  const named = alt !== '' && (state === 'failed' || state === 'processing')
+  const hasImage = available && (state === 'loading' || state === 'loaded')
+  // image-frame/name: the frame has the alternative text as its name when no image element is there. After Try again, the
+  // frame has the focus, thus it keeps the name.
+  const named = alt !== '' && (!hasImage || attempt > 0)
   return (
     <div
+      {...data}
       ref={frameRef}
       id={id}
       data-mono="image-frame"
       data-ratio={ratio}
       data-state={state}
-      // image-frame/name: while no image element is there, the frame has the alternative text as its name.
       role={named ? 'group' : undefined}
       aria-label={named ? alt : undefined}
+      aria-describedby={hasImage ? undefined : description}
       className={cx(frame, frameRatios[ratio], frameRadii[radius], className)}
     >
       {/* image-frame/loading: the shape shows until an image shows. */}
@@ -132,12 +144,13 @@ export function ImageFrame({
           className={frameThumbnail}
         />
       ) : null}
-      {available && (state === 'loading' || state === 'loaded') ? (
+      {hasImage ? (
         <img
           // A new element for each attempt: the browser asks for the image again.
           key={attempt}
           ref={imageRef}
           alt={alt}
+          aria-describedby={description}
           data-part="image"
           data-shown={state === 'loaded' ? '' : undefined}
           loading={loading}
@@ -147,14 +160,8 @@ export function ImageFrame({
           sizes={sizes ?? (srcSet && !first ? 'auto, 100vw' : undefined)}
           srcSet={srcSet}
           src={src}
-          onLoad={() => {
-            settle('loaded')
-            onLoad?.()
-          }}
-          onError={() => {
-            settle('failed')
-            onError?.()
-          }}
+          onLoad={() => settle('loaded')}
+          onError={() => settle('failed')}
           className={frameImage}
         />
       ) : null}

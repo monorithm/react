@@ -2,11 +2,11 @@
 // (--mono-image-frame-*, components.css) give each value.
 import { FOCUS } from '@monorithm/react/lib/row'
 
-export type ImageRatio = 'square' | 'portrait' | 'story' | 'wide'
-export type ImageRadius = 'lg' | 'md' | 'none'
+export type ImageFrameRatio = 'square' | 'portrait' | 'story' | 'wide'
+export type ImageFrameRadius = 'lg' | 'md' | 'none'
 
 /** image-frame/ratio: the width divided by the height. */
-export const frameRatios: Record<ImageRatio, string> = {
+export const frameRatios: Record<ImageFrameRatio, string> = {
   square: 'aspect-(--mono-ratio-square)',
   portrait: 'aspect-(--mono-ratio-portrait)',
   story: 'aspect-(--mono-ratio-story)',
@@ -14,7 +14,7 @@ export const frameRatios: Record<ImageRatio, string> = {
 }
 
 /** image-frame/radius: large on a card, medium for a thumbnail, none in the full-screen feed. */
-export const frameRadii: Record<ImageRadius, string> = {
+export const frameRadii: Record<ImageFrameRadius, string> = {
   lg: 'rounded-mono-lg',
   md: 'rounded-mono-md',
   none: 'rounded-none',
@@ -57,7 +57,7 @@ export const frameShape = 'absolute inset-0 grid'
 
 /** The message of a failed image and of the processing: at the center of the frame. */
 export const frameMessage = [
-  'absolute inset-0 flex flex-col items-center justify-center text-center',
+  'absolute inset-0 flex flex-col items-center justify-center text-center wrap-anywhere',
   'gap-(--mono-image-frame-message-gap) p-(--mono-image-frame-message-padding)',
   // image-frame/density: the caption size of the density.
   'text-mono-caption text-mono-fg-muted',

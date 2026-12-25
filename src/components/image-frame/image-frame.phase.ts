@@ -1,14 +1,35 @@
 // The phase of one image: it loads, it is loaded, or it failed. The events of the element give the phase. An image can
 // also end its load before React adds the events (server rendering, or a copy in the cache). Thus the hook examines
 // the element one time for each source.
-import { type RefObject, useCallback, useLayoutEffect, useState } from 'react'
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 export type ImagePhase = 'loading' | 'loaded' | 'failed'
 
-/** The phase of the image with this source, and the function that the events call. */
-export function useImagePhase(image: RefObject<HTMLImageElement | null>, source: string): [ImagePhase, (phase: ImagePhase) => void] {
+/**
+ * The phase of the image with this source, and the function that the events call. onSettle tells the result one time for
+ * each source, also when the load ended before the events.
+ */
+export function useImagePhase(
+  image: RefObject<HTMLImageElement | null>,
+  source: string,
+  onSettle?: (phase: 'loaded' | 'failed') => void,
+): [ImagePhase, (phase: 'loaded' | 'failed') => void] {
   const [result, setResult] = useState<{ source: string; phase: ImagePhase }>({ source, phase: 'loading' })
-  const settle = useCallback((phase: ImagePhase) => setResult({ source, phase }), [source])
+  const latest = useRef(onSettle)
+  useLayoutEffect(() => {
+    latest.current = onSettle
+  })
+  const told = useRef('')
+  const settle = useCallback(
+    (phase: 'loaded' | 'failed') => {
+      setResult({ source, phase })
+      const key = `${phase} ${source}`
+      if (told.current === key) return
+      told.current = key
+      latest.current?.(phase)
+    },
+    [source],
+  )
 
   useLayoutEffect(() => {
     const el = image.current
