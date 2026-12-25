@@ -7,7 +7,7 @@ import { count as countPill, label as labelGrid, labelLayer, type Size, tab, tab
 export interface TabsTabProps {
   value: string
   label: string
-  /** The count in the number format of the locale, for example "24" or "٢٤". */
+  /** The count in the number format of the locale, for example "24", or in the Arabic digits. */
   count?: string
   disabled?: boolean
   disabledReason?: string

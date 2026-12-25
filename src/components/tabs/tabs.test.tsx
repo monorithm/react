@@ -2,18 +2,19 @@
 // (test/browser/tabs.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
-import { type TabItem, Tabs, type TabsProps } from './tabs'
+import { type TabsItem, Tabs, type TabsProps } from './tabs'
 import { revealTab } from './tabs.scroll'
 
 const contract = loadContract('tabs')
 const level = (id: string) => contract.clauses.find((c: { id: string }) => c.id === id)?.level
 
-const storefront: readonly TabItem[] = [
+const storefront: readonly TabsItem[] = [
   { value: 'products', label: 'Products', count: 24, panel: <p>The products of the shop</p> },
   { value: 'posts', label: 'Posts', count: 58, panel: <button type="button">New post</button> },
   { value: 'orders', label: 'Orders', disabled: true, disabledReason: 'Not available at this time', panel: <p>The orders</p> },
@@ -33,7 +34,7 @@ describe('Tabs', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'tabs/role', 'tabs/name', 'tabs/use', 'tabs/panel', 'tabs/keyboard', 'tabs/arrow-keys', 'tabs/home-end',
-      'tabs/panel-focus', 'tabs/target', 'tabs/focus', 'tabs/selected-sign', 'tabs/indicator', 'tabs/list', 'tabs/label',
+      'tabs/panel-focus', 'tabs/target', 'tabs/focus', 'tabs/focus-stays', 'tabs/selected-sign', 'tabs/indicator', 'tabs/list', 'tabs/label',
       'tabs/density', 'tabs/count', 'tabs/count-shape', 'tabs/count-name', 'tabs/overflow', 'tabs/overflow-focus',
       'tabs/hover', 'tabs/direction', 'tabs/direction-keys', 'tabs/motion', 'tabs/motion-keyboard', 'tabs/reduced-motion',
       'tabs/panel-motion', 'tabs/swipe', 'tabs/swipe-direction', 'tabs/moment', 'tabs/no-direct-feedback', 'tabs/disabled',
@@ -286,7 +287,7 @@ describe('Tabs', () => {
     const values = () => [...container.querySelectorAll('[data-part="count"]')].map((c) => c.textContent)
     expect(values()).toEqual(['1,200', '24'])
     rerender(counts({ locale: 'ar-EG' }))
-    expect(values()).toEqual(['١٬٢٠٠', '٢٤'])
+    expect(values()).toEqual(['\u0661\u066c\u0662\u0660\u0660', '\u0662\u0664'])
     expect([...container.querySelectorAll('[data-part="count"]')].every((c) => c.getAttribute('dir') === 'ltr')).toBe(true)
     rerender(counts({ locale: 'de-DE' }))
     expect(values()).toEqual(['1.200', '24'])
@@ -494,5 +495,50 @@ describe('Tabs', () => {
     expect(level('tabs/car')).toBe('MUST')
     expect(level('tabs/watch')).toBe('MUST')
     expect(level('tabs/xr')).toBe('MUST')
+  })
+
+  it('tabs/role: the ref gives the root, the other attributes arrive at it, and the description is on the tab list', () => {
+    const ref = createRef<HTMLDivElement>()
+    const onFocusCapture = vi.fn()
+    render(<Storefront ref={ref} id="tabs" className="own" data-testid="tabs" aria-describedby="hint" onFocusCapture={onFocusCapture} />)
+    const root = screen.getByTestId('tabs')
+    expect(ref.current).toBe(root)
+    expect([root.id, root.classList.contains('own'), root.dataset.mono, root.hasAttribute('aria-describedby')]).toEqual(['tabs', true, 'tabs', false])
+    expect(screen.getByRole('tablist').getAttribute('aria-describedby')).toBe('hint')
+    act(() => tab('Products 24').focus())
+    expect(onFocusCapture).toHaveBeenCalledTimes(1)
+  })
+
+  it('tabs/panel: when the app removes the selected tab, the first tab that is not disabled is selected, with no moment', () => {
+    const onMoment = vi.fn()
+    const onValueChange = vi.fn()
+    const at = (tabs: readonly TabsItem[]) => (
+      <MomentProvider onMoment={onMoment}>
+        <Storefront tabs={tabs} defaultValue="posts" onValueChange={onValueChange} />
+      </MomentProvider>
+    )
+    const { rerender } = render(at(storefront))
+    rerender(at(storefront.filter((t) => t.value !== 'posts')))
+    expect(selected()).toEqual(['true', 'false', 'false'])
+    expect(panel().textContent).toBe('The products of the shop')
+    // The tab comes back: the selection does not change again.
+    rerender(at(storefront))
+    expect(selected()).toEqual(['true', 'false', 'false', 'false'])
+    expect(onMoment).not.toHaveBeenCalled()
+    expect(onValueChange).not.toHaveBeenCalled()
+  })
+
+  it('tabs/focus-stays: the focus goes to the selected tab when the panel or the tab with the focus goes away', () => {
+    const { rerender } = render(<Storefront value="posts" />)
+    act(() => screen.getByRole('button', { name: 'New post' }).focus())
+    rerender(<Storefront value="products" />)
+    expect(document.activeElement).toBe(tab('Products 24'))
+    rerender(<Storefront value="posts" tabs={storefront.filter((t) => t.value !== 'products')} />)
+    expect(document.activeElement).toBe(tab('Posts 58'))
+    // The app keeps the value of a tab that is not there. The first tab gets the focus, and the app gets its value.
+    const onValueChange = vi.fn()
+    rerender(<Storefront value="posts" tabs={storefront.filter((t) => t.value !== 'posts')} onValueChange={onValueChange} />)
+    expect(document.activeElement).toBe(tab('Products 24'))
+    expect(onValueChange.mock.calls).toEqual([['products']])
   })
 })

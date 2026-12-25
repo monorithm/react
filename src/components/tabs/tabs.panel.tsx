@@ -1,25 +1,10 @@
 // One panel of the Tabs (contract: ir/contracts/tabs.json): the content of one view.
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
 import { type ReactNode, useCallback, useState } from 'react'
+import { FOCUSABLE } from '@monorithm/react/hooks/use-kept-focus'
 import { cx } from '@monorithm/react/lib/cx'
 import { FOCUS } from '@monorithm/react/lib/row'
 import { panel } from './tabs.variants'
-
-/** The items that the Tab key can focus. */
-const FOCUSABLE = [
-  'a[href]',
-  'area[href]',
-  'button:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  'iframe',
-  'audio[controls]',
-  'video[controls]',
-  'summary',
-  '[contenteditable]:not([contenteditable="false"])',
-  '[tabindex]:not([tabindex^="-"])',
-].join(',')
 
 /** The attributes that can change the items that the Tab key can focus. */
 const WATCHED = ['disabled', 'tabindex', 'href', 'hidden', 'inert', 'contenteditable', 'controls', 'type']

@@ -20,7 +20,7 @@ export const root = [
 
 /** The scroller: it scrolls the list on the horizontal axis when the list is too wide (tabs/overflow). */
 export const scroller = [
-  'min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+  'relative min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
   // tabs/focus: the padding and the negative margin keep the focus ring in the scroll area, with no change of the layout.
   'py-(--tabs-ring) -my-(--tabs-ring)',
   // tabs/overflow-focus: a tab that gets the focus shows with its focus ring.
@@ -77,8 +77,9 @@ export type TargetPlace = keyof typeof tabTargets
 /** The size of the label and its weight (tabs/density, tabs/label, tabs/selected-sign, tabs/tv-label). */
 export const tabSizes: Record<Size, string> = {
   md: 'text-mono-body data-[active]:font-mono-strong',
-  // tabs/tv-label: 24 px, with a line height of 32 px and the weight 500.
-  tv: 'text-(length:--mono-tabs-tv-label-size) leading-(--mono-tabs-tv-label-line-height) font-mono-strong',
+  // tabs/tv-label: 24 px, with a line height of 32 px and the weight 500. The letter spacing is the one of title-1, which is
+  // also 24 px.
+  tv: 'text-(length:--mono-tabs-tv-label-size) leading-(--mono-tabs-tv-label-line-height) tracking-(--mono-letter-spacing-title-1) font-mono-strong',
 }
 
 /** The label and a copy in the strong weight. The copy keeps the width of the tab when the weight changes. */

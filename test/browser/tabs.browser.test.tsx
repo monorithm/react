@@ -10,7 +10,7 @@ import type { Browser, Page } from 'playwright-core'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type TabItem, Tabs, type TabsProps } from '@monorithm/react/components/tabs/tabs'
+import { type TabsItem, Tabs, type TabsProps } from '@monorithm/react/components/tabs/tabs'
 import { revealTab } from '@monorithm/react/components/tabs/tabs.scroll'
 import { box, cell, openPage, style } from './harness'
 
@@ -19,7 +19,7 @@ let page: Page
 
 const html = (node: ReactNode) => renderToStaticMarkup(<>{node}</>)
 
-const views: readonly TabItem[] = [
+const views: readonly TabsItem[] = [
   { value: 'products', label: 'Products', count: 24, panel: <p>The products</p> },
   { value: 'posts', label: 'Posts', count: 58, panel: <p>The posts</p> },
   { value: 'orders', label: 'Orders', disabled: true, disabledReason: 'Not available at this time', panel: <p>The orders</p> },
@@ -372,7 +372,7 @@ describe('Tabs in Chrome', () => {
     const lb = await box(page, label('rtl', 'Posts'))
     expect(lb.x - (c.x + c.width)).toBeCloseTo(6, 0)
     // The digits of the locale go from left to right.
-    expect(await page.locator(count('rtl', 'Posts')).textContent()).toBe('٥٨')
+    expect(await page.locator(count('rtl', 'Posts')).textContent()).toBe('\u0665\u0668')
     expect(await style(page, count('rtl', 'Posts'), 'direction')).toBe('ltr')
     // The indicator is on the selected tab. For the next tab, it moves to the left.
     const i = await box(page, indicator('rtl'))
