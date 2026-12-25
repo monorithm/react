@@ -1,6 +1,6 @@
-// The page of the Chart: lines, bars, areas, projected values, the group Other, missing and negative values, long names,
-// the table, and the states of the load.
-import { Chart, type ChartProps } from '@monorithm/react/components/chart'
+// The page of the Chart: lines, bars, areas, projected values, the group Other, missing and negative values, thin bars, small
+// values, long names, the table, and the states of the load.
+import { Chart, type ChartProps, ChartShare } from '@monorithm/react/components/chart'
 import { useState } from 'react'
 import { Section } from '../section'
 
@@ -58,6 +58,27 @@ const action = (
   </button>
 )
 
+/** An error, then a load of one second, then the data. The focus stays in the chart. */
+function LoadChart() {
+  const [state, setState] = useState<ChartProps['state']>('error')
+  const load = () => {
+    setState('loading')
+    setTimeout(() => setState('ready'), 1000)
+  }
+  return (
+    <Chart
+      {...trips}
+      title="An error, and the data after a second load"
+      state={state}
+      action={
+        <button type="button" className="cursor-pointer text-mono-small text-mono-fg underline" onClick={load}>
+          Try again
+        </button>
+      }
+    />
+  )
+}
+
 export default function ChartPage() {
   return (
     <>
@@ -69,6 +90,35 @@ export default function ChartPage() {
         <Chart {...trips} title="Trips, with a projection from August" projectedFrom={7} />
         <Chart {...trips} variant="area" title="Bus trips, with a projection from August" series={trips.series.slice(0, 1)} projectedFrom={7} />
         <Chart {...trips} variant="bar" title="Trips in six months" categories={months(6)} projectedFrom={4} />
+      </Section>
+      <Section title="A goal, and two charts in one row">
+        <div className="flex w-full flex-wrap gap-(--mono-space-4)">
+          <Chart
+            {...trips}
+            className="flex-[2_1_--spacing(120)]"
+            variant="area"
+            title="Total trips, with a goal"
+            series={[{ label: 'Trips', values: [2100, 4300, 6100, 8900, 11200, 14100, 18400, 20100, 21600, 23200] }]}
+            projectedFrom={7}
+            goal={{ label: 'Goal', value: 24000 }}
+          />
+          <Chart {...trips} className="flex-[1_1_--spacing(75)]" variant="bar" title="Bus trips in three months" categories={months(3)} series={trips.series.slice(0, 1)} />
+        </div>
+      </Section>
+      <Section title="The parts of one total" column>
+        <div className="max-w-(--mono-size-form-max-width)">
+          <ChartShare
+            label="Storage by file type"
+            unit="GB"
+            parts={[
+              { label: 'Videos', value: 96.5 },
+              { label: 'Photos', value: 48.2 },
+              { label: 'Music', value: 22.8 },
+              { label: 'Other (3)', value: 22.5 },
+            ]}
+            messages={{ other: 'Other (3)' }}
+          />
+        </div>
       </Section>
       <Section title="Eight series: five colors and Other" column>
         <Chart {...many} />
@@ -141,6 +191,36 @@ export default function ChartPage() {
           series={[{ label: 'Outdoor', values: wave(30, 24, 4, 1) }]}
         />
       </Section>
+      <Section title="Thin bars, and small values" column>
+        <Chart
+          {...trips}
+          title="Trips by day and type, September 2026"
+          variant="bar"
+          categoryLabel="Day"
+          categories={days(30)}
+          series={['Bus', 'Train', 'Tram'].map((label, i) => ({ label, values: wave(30, 900 - i * 200, 240, i * 4) }))}
+        />
+        <div className="max-w-150">
+          <Chart
+            {...trips}
+            title="More bars than the frame has space for"
+            variant="bar"
+            categoryLabel="Day"
+            categories={days(90)}
+            series={['Bus', 'Train', 'Tram'].map((label, i) => ({ label, values: wave(90, 900 - i * 200, 240, i * 4) }))}
+          />
+        </div>
+        <Chart
+          {...trips}
+          title="Requests with an error, by month"
+          categories={months(4)}
+          valueLabel="Requests with an error"
+          unit={undefined}
+          numberFormat={{ style: 'percent' }}
+          series={[{ label: 'Service', values: [0.004, 0.012, 0.0145, 0.031] }]}
+          defaultView="table"
+        />
+      </Section>
       <Section title="Data that changes" column>
         <LiveChart />
       </Section>
@@ -148,6 +228,7 @@ export default function ChartPage() {
         <Chart {...trips} title="Trips by month" state="loading" />
         <Chart {...trips} title="Trips by month" series={[]} action={action} />
         <Chart {...trips} title="Trips by month" state="error" action={action} />
+        <LoadChart />
       </Section>
       <Section title="Right-to-left, with the digits of the locale" column>
         <div dir="rtl" lang="ar">

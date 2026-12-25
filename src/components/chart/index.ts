@@ -1,4 +1,5 @@
 export { Chart, type ChartPoint, type ChartProps, type ChartView } from './chart'
-export type { ChartCategory, ChartSeries } from './chart.data'
+export type { ChartCategory, ChartGoal, ChartSeries } from './chart.data'
+export { type ChartPart, ChartShare, type ChartShareProps } from './chart.share'
 export type { ChartMessages } from './chart.text'
 export type { ChartVariant } from './chart.variants'

@@ -54,14 +54,26 @@ export const chartMessages: ChartMessages = {
  * The default summary, in English: the trend of the first series, the highest value, and the lowest value (chart/summary).
  * Give the summary of the app when the app has a different language, or when a different fact is more important.
  */
-export function summaryOf(series: readonly PlotSeries[], categories: readonly PlotCategory[], text: (value: number) => string, projectedFrom: number): string {
+export function summaryOf({ goal, ...facts }: SummaryFacts & { goal: { label: string; value: string } | null }): string {
+  return [...sentencesOf(facts), goal ? `${goal.label}: ${goal.value}.` : ''].filter(Boolean).join(' ')
+}
+
+interface SummaryFacts {
+  series: readonly PlotSeries[]
+  categories: readonly PlotCategory[]
+  /** The text of a value with its unit. */
+  value: (value: number) => string
+  projectedFrom: number
+}
+
+function sentencesOf({ series, categories, value: text, projectedFrom }: SummaryFacts): string[] {
   const one = series.length === 1
   const points = series.flatMap((s) => s.values.flatMap((value, i) => (value === null ? [] : [{ series: s.label, category: categories[i]!, value, i }])))
   const first = points[0]
-  if (!first) return ''
+  if (!first) return []
   const high = points.reduce((a, b) => (b.value > a.value ? b : a))
   const low = points.reduce((a, b) => (b.value < a.value ? b : a))
-  if (high.value === low.value) return `Each value is ${text(high.value)}.`
+  if (high.value === low.value) return [`Each value is ${text(high.value)}.`]
   const place = (p: typeof high) => [one ? '' : p.series, p.category.name, p.i >= projectedFrom ? 'projected' : ''].filter(Boolean).join(', ')
   const sentences = [`The highest value is ${text(high.value)}: ${place(high)}.`, `The lowest value is ${text(low.value)}: ${place(low)}.`]
   // A trend needs a time: two actual values or more of the first series.
@@ -76,5 +88,5 @@ export function summaryOf(series: readonly PlotSeries[], categories: readonly Pl
         : `${first.series} is ${text(last.value)} at the start (${start.category.name}) and at the end (${last.category.name}).`,
     )
   }
-  return sentences.join(' ')
+  return sentences
 }

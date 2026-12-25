@@ -19,10 +19,11 @@ export interface ChartTableProps {
 
 export function ChartTable({ model, text, titleId, summaryId, categoryLabel, axisTitle, selected }: ChartTableProps) {
   const scroller = useRef<HTMLDivElement>(null)
-  // A table that is wider than its frame scrolls. The keyboard then needs a Tab stop.
+  // A table that is wider than its frame scrolls. The keyboard then needs a Tab stop. When the table has sufficient space
+  // again, the region can keep the focus that it has (chart/focus-stays).
   const overflow = useOverflow(scroller)
   const columns = [...model.series.map((s) => ({ ...s, head: s.label })), ...model.rest.map((s) => ({ ...s, head: text.part(s.label, text.other) }))]
-  const region = overflow ? ({ role: 'region', tabIndex: 0, 'aria-labelledby': titleId } as const) : undefined
+  const region = overflow ? ({ role: 'region', tabIndex: 0, 'aria-labelledby': titleId } as const) : { tabIndex: -1 }
   return (
     <div ref={scroller} {...region} className={look.scroller}>
       <table data-part="table" aria-labelledby={titleId} aria-describedby={summaryId} className={look.table}>
@@ -69,6 +70,18 @@ export function ChartTable({ model, text, titleId, summaryId, categoryLabel, axi
             </tr>
           ))}
         </tbody>
+        {model.goal ? (
+          <tfoot>
+            <tr data-part="goal-row" className={look.tableRow}>
+              <th scope="row" className={look.tableRowHead.name}>
+                {model.goal.label}
+              </th>
+              <td colSpan={Math.max(columns.length, 1)} className={look.tableCell}>
+                <bdi>{model.goal.value}</bdi>
+              </td>
+            </tr>
+          </tfoot>
+        ) : null}
       </table>
     </div>
   )

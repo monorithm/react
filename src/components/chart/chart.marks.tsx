@@ -19,12 +19,15 @@ const SHAPES = [
 ] as const
 const CROSS = 4
 
-/** The marker of a series: its shape in its color, with a ring of the surface color. */
-export function Marker({ slot, className = marker }: { slot: number; className?: string }) {
+/**
+ * The marker of a series: its shape in its color, with a ring of the surface color. A marker with a hole is for Other, and
+ * for the last actual point before a projection.
+ */
+export function Marker({ slot, hole = slot === MAX_SERIES, className = marker }: { slot: number; hole?: boolean; className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 14 14" data-part="marker" data-shape={slot} className={cx(className, slotColor[slot])}>
       <path d={SHAPES[slot]} transform={slot === CROSS ? 'rotate(45 7 7)' : undefined} className={markerShape} />
-      {slot === MAX_SERIES ? <circle cx="7" cy="7" r="3" className={markerHole} /> : null}
+      {hole ? <circle cx="7" cy="7" r="3" className={markerHole} /> : null}
     </svg>
   )
 }
