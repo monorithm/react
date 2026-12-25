@@ -5,14 +5,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { tokens } from '@monorithm/react/tokens/values'
 import { Button } from '../button/button'
+import { Menu } from '../menu/menu'
+import { Select } from '../select/select'
 import { Dialog, type DialogProps } from './dialog'
 
 const contract = loadContract('dialog')
@@ -48,7 +51,7 @@ const closed = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toB
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
 
 beforeAll(() => {
-  // The geometry of the contracts: the dialog reads --mono-dialog-phone-below-width for the phone form.
+  // The geometry of the contracts.
   const style = document.createElement('style')
   style.textContent = fs.readFileSync(path.join(import.meta.dirname, '../../tokens/components.css'), 'utf8')
   document.head.append(style)
@@ -69,6 +72,7 @@ describe('Dialog', () => {
       'dialog/phone-close', 'dialog/tablet', 'dialog/target', 'dialog/focus', 'dialog/direction', 'dialog/direction-motion',
       'dialog/motion', 'dialog/motion-phone', 'dialog/motion-reduced', 'dialog/moment', 'dialog/no-direct-feedback',
       'dialog/disabled', 'dialog/surfaces', 'dialog/tv', 'dialog/car', 'dialog/watch', 'dialog/xr', 'dialog/foldable',
+      'dialog/return-menu',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -319,6 +323,114 @@ describe('Dialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' })))
   })
 
+  it.each(['menu', 'action-sheet'] as const)('dialog/return-menu: the focus goes to the trigger of the menu that opened the dialog, with the container %s', async (container) => {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <Menu label="Product actions" container={container} items={[{ label: 'Edit' }]} destructive={{ label: 'Delete', onSelect: () => setOpen(true) }} />
+          <button type="button">After the menu</button>
+          <Delete trigger={undefined} open={open} onOpenChange={setOpen} />
+        </>
+      )
+    }
+    render(
+      <div data-theme="light" data-density="pointer">
+        <Page />
+      </div>,
+    )
+    const user = userEvent.setup()
+    const trigger = screen.getByRole('button', { name: 'Product actions' })
+    await user.click(trigger)
+    await user.click(await screen.findByText('Delete'))
+    await waitFor(() => expect(document.activeElement).toBe(safe()))
+    // The dialog has the axes of the trigger. The action sheet has the touch density, but the page does not.
+    expect(dialog().closest('[data-density]')?.getAttribute('data-density')).toBe('pointer')
+    await user.keyboard('{Escape}')
+    await closed()
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+
+  it('dialog/return-menu: the same for a selection in the list of a select', async () => {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <Select label="Status" options={[{ value: 'gone', label: 'Deleted' }]} onValueChange={() => setOpen(true)} />
+          <button type="button">After the select</button>
+          <Delete trigger={undefined} open={open} onOpenChange={setOpen} />
+        </>
+      )
+    }
+    render(<Page />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Status' }))
+    await user.click(await screen.findByRole('option', { name: 'Deleted' }))
+    await waitFor(() => expect(document.activeElement).toBe(safe()))
+    await user.keyboard('{Escape}')
+    await closed()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Status' })))
+  })
+
+  it('dialog/return-focus: when the app moves the focus at the close, the focus stays there', async () => {
+    const next = createRef<HTMLButtonElement>()
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Remove
+          </button>
+          <button type="button" ref={next}>
+            Undo
+          </button>
+          <Delete trigger={undefined} open={open} onOpenChange={setOpen} />
+        </>
+      )
+    }
+    render(<Page />)
+    const user = userEvent.setup()
+    await openDialog(user, 'Remove')
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('[role="alertdialog"]')) next.current?.focus()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    await user.click(safe())
+    await closed()
+    await tick()
+    observer.disconnect()
+    expect(document.activeElement).toBe(next.current)
+  })
+
+  it('dialog/role: the trigger names the dialog that it controls, with the id of the app and with no id', async () => {
+    for (const id of [undefined, 'own']) {
+      const user = userEvent.setup()
+      const { unmount } = render(<Delete id={id} />)
+      const trigger = screen.getByRole('button', { name: 'Delete' })
+      await openDialog(user)
+      expect(dialog().id).toBe(id ?? trigger.getAttribute('aria-controls'))
+      expect(document.getElementById(trigger.getAttribute('aria-controls') ?? '')).toBe(dialog())
+      unmount()
+    }
+  })
+
+  it('dialog/container: the ref, the id, the classes, and the attributes go to the container', async () => {
+    const ref = createRef<HTMLDivElement>()
+    const props = { id: 'delete', className: 'mine', 'aria-describedby': 'more', 'data-testid': 'container' }
+    render(<Delete defaultOpen ref={ref} {...props} />)
+    await screen.findByRole('alertdialog')
+    expect(ref.current).toBe(dialog())
+    expect(screen.getByTestId('container')).toBe(dialog())
+    expect(dialog().id).toBe('delete')
+    expect(dialog().classList.contains('mine')).toBe(true)
+    // The text of the dialog comes first in its description.
+    const ids = dialog().getAttribute('aria-describedby')?.split(' ')
+    expect(document.getElementById(ids?.[0] ?? '')?.textContent).toBe(TEXT)
+    expect(ids?.[1]).toBe('more')
+  })
+
   describe('dialog/lost-origin', () => {
     /** A list of products. The confirm action of a row removes the row and its trigger. */
     function Products({ initial, inside = false }: { initial: string[]; inside?: boolean }) {
@@ -397,6 +509,26 @@ describe('Dialog', () => {
       await deleteRow(user, 'Lamp')
       expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Products' }))
       expect(document.activeElement).not.toBe(document.body)
+    })
+
+    it('dialog/lost-origin: when the app replaced the page, the focus goes to the main element', async () => {
+      function App() {
+        const [route, setRoute] = useState<'product' | 'products'>('product')
+        return route === 'product' ? (
+          <main key="product">
+            <Delete onConfirm={() => setRoute('products')} />
+          </main>
+        ) : (
+          <main key="products">No products</main>
+        )
+      }
+      render(<App />)
+      const user = userEvent.setup()
+      await openDialog(user)
+      await user.click(confirm())
+      await closed()
+      await tick()
+      expect(document.activeElement).toBe(screen.getByRole('main'))
     })
   })
 
@@ -666,15 +798,14 @@ describe('Dialog', () => {
     expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close'])
   })
 
-  it('dialog/no-direct-feedback: the open, the actions, and the close call no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('dialog/no-direct-feedback: the open, the actions, and the close start no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Delete />)
     const user = userEvent.setup()
     await openDialog(user)
     await user.click(confirm())
     await closed()
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('dialog/disabled: a disabled confirm action stays in the focus order, does not act, and the dialog tells why', async () => {
