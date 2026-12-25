@@ -4,7 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
-import { box, style } from './harness'
+import { box, entrance, style } from './harness'
 
 let client: Client
 
@@ -20,12 +20,20 @@ beforeAll(async () => {
       reduced: at(20, 200, 'data-density="pointer" data-motion="reduced"'),
       disabled: at(340, 200),
       error: at(660, 200),
+      press: at(980, 200),
+      saves: at(20, 380),
     },
     `
+import { useState } from 'react'
 import { PhoneField } from '@monorithm/react/components/phone-field'
-const one = (props) => <><PhoneField label="Phone number" locale="en-DE" defaultValue="+4930123456" {...props} /><button type="button" className="after">After</button></>
+const pressed = (event) => { event.currentTarget.dataset.pressed = '' }
+const one = (props) => <><PhoneField label="Phone number" locale="en-DE" defaultValue="+4930123456" {...props} /><button type="button" className="after" onClick={pressed}>After</button></>
+// An app that disables the field while it saves.
+const Saves = () => { const [disabled, setDisabled] = useState(false); window.disable = setDisabled; return one({ disabled }) }
 const cells = {
+  saves: <Saves />,
   pointer: one(), touch: one(), rtl: one(), light: one(), reduced: one(), disabled: one({ disabled: true }), error: one({ error: 'Use a different number' }),
+  press: one({ defaultValue: '+4930', help: '' }),
 }
 `,
   )
@@ -127,17 +135,54 @@ describe.concurrent('PhoneField in Chrome', () => {
 
   it('phone-field/motion: with reduced motion, the list only fades', async () => {
     const page = await client.open()
-    await page.evaluate(() => {
-      const seen: string[] = []
-      Object.assign(window, { seen })
-      new MutationObserver(() => {
-        const list = document.querySelector('[data-part="list"]')
-        if (list?.hasAttribute('data-starting-style')) seen.push([getComputedStyle(list).scale, getComputedStyle(list).translate].join(' '))
-      }).observe(document.body, { subtree: true, childList: true, attributes: true })
-    })
-    await show(page, 'reduced')
-    const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
-    for (const value of seen) expect(value).toMatch(/^(1|none) (0px|none)( 0px)?$/)
+    const start = async (id: string) => {
+      const from = await entrance(page, LIST, () => page.click(part(id, 'country')))
+      await page.keyboard.press('Escape')
+      await page.waitForSelector(LIST, { state: 'detached' })
+      return [from.opacity, from.scale, from.translate]
+    }
+    expect(await start('pointer')).toEqual(['0', '0.98', '0px -4px'])
+    expect(await start('reduced')).toEqual(['0', '1', '0px'])
+  })
+
+  it('phone-field/field-focus: with the list open, a press on a different control closes the list, and the focus stays there', async () => {
+    const page = await client.open()
+    await show(page, 'pointer')
+    await page.click('#light .after')
+    await page.waitForSelector(LIST, { state: 'detached' })
+    await page.waitForTimeout(100)
+    expect(await page.evaluate(() => document.activeElement?.closest('[id]')?.id)).toBe('light')
+  })
+
+  it('phone-field/error-timing: the error shows after the press, thus it does not take the click away', async () => {
+    const page = await client.open()
+    await page.click(part('press', 'input'))
+    const next = await box(page, '#press .after')
+    await page.mouse.move(next.x + 10, next.y + 2)
+    await page.mouse.down()
+    await page.waitForTimeout(100)
+    expect(await page.locator(part('press', 'error')).count()).toBe(0)
+    await page.mouse.up()
+    expect(await page.getAttribute('#press .after', 'data-pressed')).toBe('')
+    await page.waitForSelector(part('press', 'error'))
+    expect((await box(page, '#press .after')).y).toBeGreaterThan(next.y)
+  })
+
+  it('phone-field/disabled-focus: the input and the button keep the focus when the field becomes disabled', async () => {
+    const page = await client.open()
+    const disable = (disabled: boolean) => page.evaluate((off) => (window as unknown as { disable: (disabled: boolean) => void }).disable(off), disabled)
+    for (const name of ['input', 'country']) {
+      const state = () => page.locator(part('saves', name)).evaluate((control) => [document.activeElement === control, control.matches(':disabled')])
+      await page.locator(part('saves', name)).focus()
+      await disable(true)
+      await page.waitForSelector(`${part('saves', 'box')}[data-disabled]`)
+      await page.keyboard.type('1')
+      expect([await state(), await page.inputValue(part('saves', 'input'))]).toEqual([[true, false], '30 123456'])
+      await page.locator('#saves .after').focus()
+      expect(await state()).toEqual([false, true])
+      await disable(false)
+      await page.waitForSelector(`${part('saves', 'box')}:not([data-disabled])`)
+    }
   })
 
   it('phone-field/list: the list has the theme of the field', async () => {

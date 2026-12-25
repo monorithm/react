@@ -3,9 +3,13 @@
 // phone-field.number.ts parses and formats the number, and phone-field.countries.ts makes the list.
 import { Combobox as Base } from '@base-ui/react/combobox'
 import { Input } from '@base-ui/react/input'
-import { type ClipboardEvent, type FocusEvent, type Ref, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
+import { type ClipboardEvent, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
+import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
+import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron } from '@monorithm/react/icons'
+import { dataOf, holdEnter, useFieldFocus, useOpenList } from '../combobox/combobox.control'
+import { useTextError } from '../combobox/combobox.error'
 import { ComboboxFrame, type ComboboxFieldProps } from '../combobox/combobox.field'
 import { ComboboxOptions } from '../combobox/combobox.options'
 import { axesOf, type ComboboxContainer, ComboboxPopup, ComboboxSearchBar, NO_AXES, useComboboxContainer } from '../combobox/combobox.popup'
@@ -47,28 +51,33 @@ export const phoneFieldMessages: PhoneFieldMessages = {
 export interface PhoneFieldProps extends ComboboxFieldProps {
   /** The number in E.164: "+4930123456". null for no number (phone-field/value). */
   value?: string | null
+  /** The first number. A reset of the form brings it back, with its country (phone-field/reset). */
   defaultValue?: string | null
-  /** Called at the change of the value. A number that is not complete gives null. */
+  /** Called at the change of the value. A number that is not complete gives null. A reset has no moment. */
   onValueChange?: (value: string | null) => void
   /** The region code of the country at the start: "DE". The default is the region of the locale (phone-field/default-country). */
   defaultCountry?: string
-  /** Called when the country changes: a selection in the list, or a number with a plus sign. */
+  /** Called when the country changes: a selection in the list, or a number of a different country. */
   onCountryChange?: (country: string) => void
+  /**
+   * Called when the input gets a text that is not a complete number, and when it has no such text again. Thus the app knows the
+   * difference between this and an empty field: the value of the two is null (phone-field/incomplete).
+   */
+  onIncompleteChange?: (incomplete: boolean) => void
   /** The region codes that the field accepts. The default is each region with a country code. */
   countries?: readonly string[]
   /** The locale of the country names and of the default country, for example "de-DE". The default is the locale of the platform. */
-  locale?: string
+  locale?: Intl.LocalesArgument
   /** The text of the empty input. The default is a sample number of the country. */
   placeholder?: string
+  /** The autofill value of the input. The default is "tel-national": the country has its own autofill. "off" stops the two. */
+  autoComplete?: string
   /** The texts of the field and of the list. The defaults are English. */
   messages?: Partial<PhoneFieldMessages>
   /** The container of the country list. With no value: a full-screen search at a width of less than 768 px, else a popover. */
   container?: ComboboxContainer
   /** Called when the country list opens or closes. The moments open and close come first (phone-field/moment). */
   onOpenChange?: (open: boolean) => void
-  /** Called when the focus leaves the box. */
-  onBlur?: (event: FocusEvent<HTMLElement>) => void
-  ref?: Ref<HTMLInputElement>
 }
 
 interface Content {
@@ -83,19 +92,31 @@ const countryCode = (option: ComboboxOption) => option?.detail ?? ''
 
 export function PhoneField(props: PhoneFieldProps) {
   const { value, defaultValue, onValueChange, defaultCountry, onCountryChange, countries, locale, disabled, name, form, onOpenChange } = props
+  const { autoComplete = 'tel-national' } = props
   const messages = { ...phoneFieldMessages, ...props.messages }
   const emit = useMoment('phone-field')
   const labelId = useId()
   const container = useComboboxContainer(props.container)
   const screen = container === 'screen'
   const box = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLElement>(null)
+  const setInput = useControlRef(inputRef, props.ref)
   const searchRef = useRef<HTMLInputElement>(null)
-  const hidden = useRef<HTMLInputElement>(null)
+  // phone-field/error-timing: the field examines the number when the focus goes out of the field, also out of its list.
+  const focus = useFieldFocus({
+    onFocus: props.onFocus,
+    onBlur: (event) => {
+      settle()
+      props.onBlur?.(event)
+    },
+    disabled,
+    control: inputRef,
+  })
 
   // The text of the regions is the key: an app can give a new array at each render.
   const regions = countries?.join(' ')
-  const options = useMemo(() => countryOptions(regions?.split(' '), locale), [regions, locale])
+  const language = locale === undefined ? undefined : String(locale)
+  const options = useMemo(() => countryOptions(regions?.split(' '), locale), [regions, language])
   const accepted = (region: string | undefined): region is string => options.some((option) => option.value === region)
 
   /** The country and the text for a value of the app (phone-field/default-country). */
@@ -105,11 +126,12 @@ export function PhoneField(props: PhoneFieldProps) {
     const region = parsed.country ?? country
     return accepted(region) ? { country: region, text: nationalGroups(parsed) } : { country, text: parsed.formatInternational() }
   }
-  const [first] = useState(() => {
+  const [first, setFirst] = useState(() => {
     const region = defaultCountry ?? localeCountry(locale)
-    return contentOf(value ?? defaultValue, accepted(region) ? region : (options[0]?.value ?? region))
+    return { value, country: accepted(region) ? region : (options[0]?.value ?? region) }
   })
-  const [{ country, text }, setContent] = useState(first)
+  // null is a value of the app: a field with no number.
+  const [{ country, text }, setContent] = useState(() => contentOf(value === undefined ? defaultValue : value, first.country))
 
   /** The value of a content. A number of a country that is not in the list has no value (phone-field/international). */
   const valueOf = (content: Content): string | null => {
@@ -131,7 +153,7 @@ export function PhoneField(props: PhoneFieldProps) {
     const number = valueOf(next)
     if (number !== current) onValueChange?.(number)
     // phone-field/error-timing: the error goes away when the number is complete. No new error shows here.
-    if (number !== null || next.text.trim() === '') setChecked(false)
+    if (number !== null || next.text.trim() === '') textError.clear()
   }
   /** phone-field/international: a text with a plus sign selects its country, and the input keeps the national number. */
   const write = (typed: string) => {
@@ -139,6 +161,7 @@ export function PhoneField(props: PhoneFieldProps) {
     update(read && accepted(read.country) ? { country: read.country, text: read.national } : { country, text: typed })
   }
   const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    if (disabled) return
     const pasted = event.clipboardData.getData('text')
     const read = readInternational(pasted, country)
     // A full number replaces the text. A different text goes to the position of the caret, as usual.
@@ -148,68 +171,60 @@ export function PhoneField(props: PhoneFieldProps) {
   }
 
   // phone-field/error-timing: the field examines the number when the focus leaves the box, and when the form sends.
-  const [checked, setChecked] = useState(false)
+  const wrong = !disabled && text.trim() !== '' && current === null
+  const textError = useTextError({ root: focus.root, input: inputRef, wrong, form })
   const example = exampleNumber(country)
   const code = `+${callingCode(country)}`
-  const wrong = text.trim() !== '' && current === null
-  const other = wrong && readInternational(text, country) !== undefined
-  const ownError = checked && wrong ? (other ? messages.otherCountry : messages.incomplete({ code, ...digitCounts(country), example })) : undefined
-  const error = disabled ? undefined : (props.error ?? ownError)
-  const check = () => {
-    if (disabled) return
-    // phone-field/format: a complete number shows in the groups of its country.
-    const number = current === null ? undefined : parsePhone(current)
-    if (number) setContent({ country, text: nationalGroups(number) })
-    setChecked(wrong)
+  // A number with the correct count of digits has no value only if its country is not in the list.
+  const other = parsePhone(text, country) !== undefined || readInternational(text, country) !== undefined
+  const ownError = other ? messages.otherCountry : messages.incomplete({ code, ...digitCounts(country), example })
+  // The error of the app is about the number that it got. It is not about a text that is not a complete number.
+  const error = disabled ? undefined : textError.shown ? ownError : wrong ? undefined : props.error
+  /** The user moved away from the field. */
+  const settle = () => {
+    // phone-field/format: a complete number shows in the groups of its country, with its country on the button.
+    const number = disabled || current === null ? undefined : parsePhone(current)
+    if (number) update({ country: accepted(number.country) ? number.country : country, text: nationalGroups(number) })
+    else textError.examine()
   }
-
-  // phone-field/moment: one moment error, in the frame in which the error shows.
-  const hasError = Boolean(error)
-  const wasError = useRef(hasError)
-  const onError = useEffectEvent(() => emit('error'))
+  // phone-field/incomplete
+  const told = useRef(false)
+  const onIncomplete = useEffectEvent(() => props.onIncompleteChange?.(wrong))
   useEffect(() => {
-    if (hasError && !wasError.current) onError()
-    wasError.current = hasError
-  }, [hasError])
+    if (told.current === wrong) return
+    told.current = wrong
+    onIncomplete()
+  }, [wrong])
 
-  const onReset = useEffectEvent(() => {
-    setContent(first)
-    setChecked(false)
-    const number = valueOf(first)
-    if (number !== current) onValueChange?.(number)
-  })
-  const onSubmit = useEffectEvent(check)
-  useEffect(() => {
-    const owner = hidden.current?.form
-    if (!owner) return undefined
-    const submit = () => onSubmit()
-    const reset = () => onReset()
-    owner.addEventListener('submit', submit, true)
-    owner.addEventListener('reset', reset)
-    return () => {
-      owner.removeEventListener('submit', submit, true)
-      owner.removeEventListener('reset', reset)
-    }
-  }, [])
+  // phone-field/reset: the first country and the first number come back. A number that the app gives in its own handler of
+  // the reset stays.
+  useFormReset(
+    focus.root,
+    (setByApp) => {
+      if (setByApp) setFirst({ ...first, value })
+      else update(contentOf(defaultValue === undefined ? first.value : defaultValue, first.country))
+      textError.clear()
+      setQuery('')
+    },
+    form,
+    value === undefined ? undefined : () => value,
+  )
 
   // The country list.
-  const [open, setOpen] = useState(false)
   const [axes, setAxes] = useState(NO_AXES)
   const [query, setQuery] = useState('')
   const picked = useRef(false)
+  const [open, toggle] = useOpenList(disabled, (next) => {
+    if (next) {
+      setAxes(axesOf(box.current, inputRef.current))
+      picked.current = false
+    }
+    emit(next ? 'open' : 'close')
+    onOpenChange?.(next)
+  })
   const found = useMemo(() => (query.trim() === '' ? options : findCountries(options, query)), [options, query])
   const list = useComboboxContent({ options: found, query: '', open })
   const selected = options.find((option) => option.value === country) ?? null
-  const toggle = (next: boolean) => {
-    if (next === open) return
-    if (next) {
-      setAxes(axesOf(box.current))
-      picked.current = false
-    }
-    setOpen(next)
-    emit(next ? 'open' : 'close')
-    onOpenChange?.(next)
-  }
 
   const help = props.help === undefined && example !== '' ? messages.example(selected?.label ?? country, example) : props.help
   return (
@@ -220,9 +235,10 @@ export function PhoneField(props: PhoneFieldProps) {
       isItemEqualToValue={sameCountry}
       itemToStringLabel={countryName}
       itemToStringValue={countryCode}
-      autoComplete="tel-country-code"
+      autoComplete={autoComplete === 'tel-national' ? 'tel-country-code' : 'off'}
       form={form}
-      disabled={disabled}
+      disabled={focus.off}
+      readOnly={focus.held}
       modal={screen}
       autoHighlight
       loopFocus={false}
@@ -244,22 +260,17 @@ export function PhoneField(props: PhoneFieldProps) {
         update({ country: next.value, text })
       }}
     >
-      <ComboboxFrame {...props} mono="phone-field" vars={phoneFieldVars} labelId={labelId} help={help} error={error}>
+      <ComboboxFrame {...props} mono="phone-field" vars={phoneFieldVars} labelId={labelId} focus={focus} help={help} error={error}>
         <div
           ref={box}
           data-part="box"
           data-disabled={disabled ? '' : undefined}
-          data-invalid={hasError ? '' : undefined}
-          onBlur={(event) => {
-            // The focus stays in the field: it goes to the other part of the box, or to the country list.
-            if (open || !event.currentTarget.contains(event.target) || event.currentTarget.contains(event.relatedTarget)) return
-            check()
-            props.onBlur?.(event)
-          }}
+          data-invalid={error ? '' : undefined}
           className={phoneFieldBox}
         >
           <Base.Trigger
             data-part="country"
+            aria-disabled={focus.held || undefined}
             aria-label={messages.country(selected?.label ?? country, code)}
             aria-labelledby={undefined}
             className={phoneFieldCountry}
@@ -268,18 +279,18 @@ export function PhoneField(props: PhoneFieldProps) {
             <IconChevron />
           </Base.Trigger>
           <Input
-            ref={(element: HTMLInputElement | null) => {
-              inputRef.current = element
-              if (typeof props.ref === 'function') props.ref(element)
-              else if (props.ref) props.ref.current = element
-            }}
+            {...dataOf(props)}
+            ref={setInput}
             id={props.id}
             data-part="input"
             type="tel"
             inputMode="tel"
-            autoComplete="tel-national"
+            autoComplete={autoComplete}
             dir="ltr"
             placeholder={props.placeholder ?? example}
+            readOnly={focus.held}
+            aria-disabled={focus.held || undefined}
+            aria-describedby={props['aria-describedby']}
             aria-required={props.required || undefined}
             value={text}
             onValueChange={write}
@@ -287,9 +298,11 @@ export function PhoneField(props: PhoneFieldProps) {
             className={phoneFieldInput}
           />
         </div>
-        <input ref={hidden} type="hidden" name={name} form={form} value={current ?? ''} disabled={disabled} />
+        {name ? <input type="hidden" name={name} form={form} value={current ?? ''} disabled={disabled} /> : null}
       </ComboboxFrame>
       <ComboboxPopup
+        focus={focus}
+        outside
         axes={axes}
         container={container}
         label={messages.countries}
@@ -303,6 +316,7 @@ export function PhoneField(props: PhoneFieldProps) {
           inputRef={searchRef}
           label={messages.search}
           placeholder={messages.search}
+          onKeyDown={(event) => holdEnter(event, open, list)}
           close={screen ? messages.close : undefined}
           onClose={() => toggle(false)}
         />
