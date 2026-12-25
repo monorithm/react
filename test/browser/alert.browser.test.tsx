@@ -21,9 +21,9 @@ const Offline = () => (
   </svg>
 )
 const tones = ['info', 'success', 'warning', 'danger'] as const
-const closable = { onDismiss: () => {}, dismissLabel: 'Close' }
+const dismissible = { onDismiss: () => {}, dismissLabel: 'Close' }
 const banner = (className = '') => (
-  <Alert variant="banner" tone="warning" className={className} title="You are offline" text="Retry" action={{ label: 'Retry' }} {...closable} />
+  <Alert variant="banner" tone="warning" className={className} title="You are offline" text="Retry" action={{ label: 'Retry' }} {...dismissible} />
 )
 const sizes = (
   <>
@@ -59,7 +59,7 @@ beforeAll(async () => {
       'data-density="pointer"',
       html(
         <>
-          <Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...closable} />
+          <Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...dismissible} />
           <div className="below" style={{ height: 20 }} />
         </>,
       ),
@@ -67,7 +67,7 @@ beforeAll(async () => {
     cell(
       'phone',
       'data-density="touch"',
-      html(<Alert variant="banner" tone="danger" actionBelow title="Payment failed" text="Try a different card" action={{ label: 'Try again' }} {...closable} />),
+      html(<Alert variant="banner" tone="danger" actionBelow title="Payment failed" text="Try a different card" action={{ label: 'Try again' }} {...dismissible} />),
     ),
     cell(
       'stack',
@@ -75,11 +75,24 @@ beforeAll(async () => {
       html(
         <AlertStack
           banners={[
-            { id: 'a', tone: 'success', title: 'Account verified', text: 'You can start', closable: true },
+            { id: 'a', tone: 'success', title: 'Account verified', text: 'You can start', dismissible: true },
             { id: 'b', tone: 'warning', title: 'Limited account', text: 'Add an ID' },
             { id: 'c', tone: 'danger', title: 'Payment failed', text: 'Try again' },
           ]}
         />,
+      ),
+    ),
+    ...(['pointer', 'touch'] as const).map((d) =>
+      cell(
+        `long-${d}`,
+        `data-density="${d}"`,
+        html(
+          <>
+            <Alert className="address" variant="banner" tone="warning" title="A long address" text={`Open https://example.com/${'averylongpath'.repeat(4)}`} {...dismissible} />
+            <Alert className="action" variant="banner" tone="danger" title="The payment did not complete" text="Use a different card, or try again at a later time." action={{ label: 'Try again' }} {...dismissible} />
+            <Alert className="inline" tone="danger" title="The payment did not complete" text="Use a different card, or try again at a later time." action={{ label: 'Try again' }} />
+          </>,
+        ),
       ),
     ),
     cell('motion', 'data-density="pointer"', '<div class="slot"></div><div class="below" style="height:20px"></div>'),
@@ -398,6 +411,42 @@ describe('Alert in Chrome', () => {
     expect(c.x + c.width - (close.x + close.width)).toBe(12)
   })
 
+  it('alert/long-word: at 320 px, a long address goes to the next line, before the close button', async () => {
+    for (const d of ['pointer', 'touch']) {
+      const alert = `#long-${d} .address`
+      const [close, height] = [await box(page, part(alert, 'close')), await style(page, part(alert, 'text'), 'line-height')]
+      // The boxes of the characters, not the box of the element.
+      const text = await page.locator(part(alert, 'text')).evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return range.getBoundingClientRect().toJSON() as DOMRect
+      })
+      expect(text.right).toBeLessThanOrEqual(close.x)
+      expect(text.height).toBeGreaterThan(Number.parseFloat(height) * 1.5)
+    }
+  })
+
+  it('alert/align: the action and the close button are at the top, on the line of the title', async () => {
+    for (const d of ['pointer', 'touch']) {
+      for (const name of ['action', 'inline']) {
+        const alert = `#long-${d} .${name}`
+        const [title, action, body] = [await box(page, part(alert, 'title')), await box(page, `${alert} [data-part="action"] button`), await box(page, part(alert, 'body'))]
+        // The text has more lines than the button. The top of the button is the top of the title.
+        expect([body.height > action.height, action.y]).toEqual([true, title.y])
+      }
+      const close = await box(page, `#long-${d} .action [data-part="close"]`)
+      expect(close.y).toBe((await box(page, part(`#long-${d} .action`, 'title'))).y)
+    }
+  })
+
+  it('alert/action: the action of a banner has the secondary fill, and its label has 4.5 : 1 or more on it', async () => {
+    const action = '#long-pointer .action [data-part="action"] button'
+    const fill = rgba(await style(page, action, 'background-color'))
+    expect(fill).toEqual([37, 37, 37, 1])
+    expect(contrast(rgba(await style(page, action, 'color')), fill)).toBeGreaterThanOrEqual(4.5)
+    expect(await style(page, '#long-pointer .inline [data-part="action"] button', 'background-color')).toBe('rgba(0, 0, 0, 0)')
+  })
+
   it('alert/motion: a banner expands in 200 ms with ease-in-out, and the content below it moves down', async () => {
     const t = await enter('motion', html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" />))
     expect(t).toEqual([{ property: 'grid-template-rows', duration: 200, easing: EASE_IN_OUT }])
@@ -422,7 +471,7 @@ describe('Alert in Chrome', () => {
   })
 
   it('alert/motion: a banner that closes goes back in the same time', async () => {
-    await enter('motion', html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...closable} />))
+    await enter('motion', html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...dismissible} />))
     expect(await exit('motion')).toEqual([{ property: 'grid-template-rows', duration: 200, easing: EASE_IN_OUT }])
     await page.waitForTimeout(250)
     expect((await box(page, '#motion .slot [data-mono="alert"]')).height).toBe(0)
@@ -441,7 +490,7 @@ describe('Alert in Chrome', () => {
 
   it('alert/reduced-motion: with the reduced motion of the system, a banner does not expand; it fades in 150 ms and out in 100 ms', async () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    const markup = html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...closable} />)
+    const markup = html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...dismissible} />)
     expect(await enter('motion', markup)).toEqual([{ property: 'opacity', duration: 150, easing: STANDARD }])
     // The content moves to its new position immediately: the alert has its full height at the first frame.
     expect((await box(page, '#motion .slot [data-mono="alert"]')).height).toBeGreaterThan(0)
@@ -451,7 +500,7 @@ describe('Alert in Chrome', () => {
   })
 
   it('alert/reduced-motion: data-motion="reduced" on an ancestor gives the same fades', async () => {
-    const markup = html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...closable} />)
+    const markup = html(<Alert variant="banner" tone="warning" title="You are offline" text="Retry" {...dismissible} />)
     expect(await enter('reduced', markup)).toEqual([{ property: 'opacity', duration: 150, easing: STANDARD }])
     expect(await exit('reduced')).toEqual([{ property: 'opacity', duration: 100, easing: STANDARD }])
     expect(await enter('reduced', html(<Alert tone="danger" title="Payment failed" text="Text" />))).toEqual([

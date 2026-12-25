@@ -1,3 +1,3 @@
-export { Alert, type AlertAction, type AlertProps, type BannerProps, type InlineAlertProps } from './alert'
-export type { AlertTone, AlertVariant, BannerTone } from './alert.variants'
-export { AlertStack, type AlertStackProps, type StackBanner } from './alert.stack'
+export { Alert, type AlertAction, type AlertBannerProps, type AlertInlineProps, type AlertProps } from './alert'
+export type { AlertBannerTone, AlertTone, AlertVariant } from './alert.variants'
+export { AlertStack, type AlertStackBanner, type AlertStackProps } from './alert.stack'

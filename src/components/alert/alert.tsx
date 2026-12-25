@@ -1,16 +1,16 @@
 // The Alert and the banner of the language (contract: ir/contracts/alert.json). The Button gives the action and the Icon
 // button gives the close button: they bring their behavior, their accessibility, and their moment press. The tokens and
 // the geometry of the contract give the look (alert.variants.ts, components.css).
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type HTMLAttributes, type MouseEvent, type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
 import { IconClose } from '@monorithm/react/icons'
 import { toneIcons } from './alert.icons'
 import {
+  type AlertBannerTone,
   type AlertMotion,
   type AlertTone,
   type AlertVariant,
-  type BannerTone,
   alertActionBelow,
   alertActions,
   alertBody,
@@ -31,6 +31,7 @@ import {
   alertTitle,
 } from './alert.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { useFocusAfter } from '@monorithm/react/hooks/use-focus-after'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import type { Moment } from '@monorithm/react/lib/moments'
 
@@ -45,7 +46,8 @@ export interface AlertAction {
   disabledReason?: string
 }
 
-interface CommonProps {
+/** The description goes to the message, the element with the role. The other attributes go to the root. */
+interface CommonProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'children' | 'role'> {
   /** The result of the message: "Payment failed", "Message not sent". Never only the word Error (alert/title). */
   title: ReactNode
   /** The details of the message and the step for the user. */
@@ -54,12 +56,11 @@ interface CommonProps {
   action?: AlertAction
   /** Put the action below the text. Set it on a phone (alert/phone). */
   actionBelow?: boolean
-  id?: string
-  className?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 /** An inline alert: in a section or in a form. It has no close button, and it stays until its section changes (alert/time). */
-export interface InlineAlertProps extends CommonProps {
+export interface AlertInlineProps extends CommonProps {
   variant?: 'inline'
   /** The type of the message. The default is info. Use danger only when the user must do an action (alert/danger-use). */
   tone?: AlertTone
@@ -81,7 +82,10 @@ type BannerCloseProps =
   | { blocking?: false; onDismiss?: undefined; dismissLabel?: undefined }
   | {
       blocking?: false
-      /** Called when the banner closes: after the press on the close button and the exit motion (alert/close). */
+      /**
+       * Called when the banner closes: after the press on the close button and the exit motion (alert/close). The focus
+       * then goes to the nearest control of the page. For a different element, move the focus here (alert/focus-stays).
+       */
       onDismiss: () => void
       /** The accessible name of the close button: the action, for example "Close" (alert/close-name). */
       dismissLabel: string
@@ -89,7 +93,7 @@ type BannerCloseProps =
   | { blocking: true; onDismiss?: never; dismissLabel?: never }
 
 /** A banner: below the header of a page or the app bar of a screen. It is about the page or the account (alert/use). */
-export type BannerProps = CommonProps &
+export type AlertBannerProps = CommonProps &
   BannerToneProps &
   BannerCloseProps & {
     variant: 'banner'
@@ -97,26 +101,49 @@ export type BannerProps = CommonProps &
     secondLine?: ReactNode
   }
 
-export type AlertProps = InlineAlertProps | BannerProps
+export type AlertProps = AlertInlineProps | AlertBannerProps
 
 /** alert/moment: the moment of each tone. An info alert and a neutral banner emit no moment. */
-const toneMoments: Partial<Record<BannerTone, Moment>> = { success: 'success', warning: 'warning', danger: 'error' }
+const toneMoments: Partial<Record<AlertBannerTone, Moment>> = { success: 'success', warning: 'warning', danger: 'error' }
 
 /** alert/motion: a banner and an inline warning alert expand, an inline danger alert fades, the others show. */
-const motionOf = (variant: AlertVariant, tone: BannerTone): AlertMotion =>
+const motionOf = (variant: AlertVariant, tone: AlertBannerTone): AlertMotion =>
   variant === 'banner' || tone === 'warning' ? 'expand' : tone === 'danger' ? 'fade' : 'none'
 
 export function Alert(props: AlertProps) {
-  const { title, text, action, actionBelow, id, className } = props
-  const variant: AlertVariant = props.variant ?? 'inline'
-  const tone: BannerTone = props.tone ?? 'info'
-  const banner = props.variant === 'banner'
+  const [closed, setClosed] = useState(false)
+  // The box is a component of its own: its hooks see that it goes away (alert/focus-stays).
+  return closed ? null : <AlertBox {...props} onClosed={() => setClosed(true)} />
+}
+
+function AlertBox({
+  variant = 'inline',
+  tone = 'info',
+  title,
+  text,
+  secondLine,
+  icon,
+  action,
+  actionBelow,
+  blocking,
+  onDismiss,
+  dismissLabel,
+  onClosed,
+  className,
+  ref,
+  'aria-describedby': description,
+  ...native
+}: AlertProps & { onClosed: () => void }) {
+  const banner = variant === 'banner'
   // alert/blocking and alert/time: only a banner that the user can close has a close button.
-  const onDismiss = banner && !props.blocking ? props.onDismiss : undefined
+  const dismissible = banner && !blocking && onDismiss !== undefined
   const emit = useMoment('alert')
   const root = useRef<HTMLDivElement>(null)
+  useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
+  // alert/focus-stays: the user closed the banner, or the app removed the alert after a press on its action.
+  useFocusAfter(root)
   const entered = useRef(false)
-  const [phase, setPhase] = useState<'shown' | 'ending' | 'closed'>('shown')
+  const [ending, setEnding] = useState(false)
 
   // alert/moment: the moment of the tone at the first frame of the entrance. A layout effect runs before the browser
   // paints that frame. The ref stops a second moment: a new render, or a new tone, is not a new entrance.
@@ -129,33 +156,32 @@ export function Alert(props: AlertProps) {
 
   // alert/close and alert/motion: the banner goes back, then it closes. The exit motion is a transition of the root
   // (data-ending-style). With no running transition (for example in jsdom), the banner closes immediately.
+  const close = useEffectEvent(() => {
+    onClosed()
+    onDismiss?.()
+  })
   useEffect(() => {
-    if (phase !== 'ending') return
+    if (!ending) return
     let active = true
-    const close = () => {
-      if (!active) return
-      active = false
-      setPhase('closed')
-      onDismiss?.()
+    const end = () => {
+      if (active) close()
     }
     const running = root.current?.getAnimations?.() ?? []
-    if (running.length === 0) close()
-    else void Promise.allSettled(running.map((a) => a.finished)).then(close)
+    if (running.length === 0) end()
+    else void Promise.allSettled(running.map((a) => a.finished)).then(end)
     return () => {
       active = false
     }
-  }, [phase, onDismiss])
-
-  if (phase === 'closed') return null
+  }, [ending])
 
   const Icon = tone === 'neutral' ? null : toneIcons[tone]
   // alert/role and alert/announce: the region has the title and the text, not the buttons. A danger alert is an alert
   // (assertive: it stops the current speech). The others are a status (polite: they wait). The two roles are atomic, so
   // the screen reader speaks the title and the text one time, together.
   const message = (
-    <div role={tone === 'danger' ? 'alert' : 'status'} data-part="message" className={cx(alertMessage, !actionBelow && 'flex-1')}>
+    <div role={tone === 'danger' ? 'alert' : 'status'} aria-describedby={description} data-part="message" className={cx(alertMessage, !actionBelow && 'flex-1')}>
       <span aria-hidden="true" data-part="icon" className={cx(alertIconLine, alertIconColors[tone])}>
-        <span className={alertIconBox}>{Icon ? <Icon /> : props.icon}</span>
+        <span className={alertIconBox}>{Icon ? <Icon /> : icon}</span>
       </span>
       <div data-part="body" className={alertBody}>
         <div data-part="title" className={alertTitle}>
@@ -164,36 +190,36 @@ export function Alert(props: AlertProps) {
         <div data-part="text" className={alertTexts[variant]}>
           {text}
         </div>
-        {banner && props.secondLine ? (
+        {banner && secondLine ? (
           <div data-part="second-line" className={alertSecondLine}>
-            {props.secondLine}
+            {secondLine}
           </div>
         ) : null}
       </div>
     </div>
   )
-  // alert/action: one small button. alert/press: it scales to 0.97 at pointer down (the Button).
+  // alert/action: one small button, with a fill in a banner. alert/press: it scales to 0.97 at pointer down (the Button).
   const actionButton = action ? (
-    <Button size="sm" variant="outline" disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.onClick}>
+    <Button size="sm" variant={banner ? 'secondary' : 'outline'} disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.onClick}>
       {action.label}
     </Button>
   ) : null
   // alert/close: a small ghost icon button at the end side. alert/press: it scales to 0.96 at pointer down.
-  const close = onDismiss ? (
+  const closeButton = dismissible ? (
     <span data-part="close" className={alertClose}>
-      <IconButton size="sm" variant="ghost" label={props.dismissLabel ?? ''} icon={<IconClose />} onClick={() => setPhase('ending')} />
+      <IconButton size="sm" variant="ghost" label={dismissLabel ?? ''} icon={<IconClose />} onClick={() => setEnding(true)} />
     </span>
   ) : null
-  const container = cx(alertContainer, alertShapes[variant], alertFills[tone], actionBelow ? 'items-start' : 'items-center')
+  const container = cx(alertContainer, alertShapes[variant], alertFills[tone])
 
   return (
     <div
+      {...native}
       ref={root}
-      id={id}
       data-mono="alert"
       data-variant={variant}
       data-tone={tone}
-      data-ending-style={phase === 'ending' ? '' : undefined}
+      data-ending-style={ending ? '' : undefined}
       className={cx(alertRoot, alertMotions[motionOf(variant, tone)], className)}
     >
       <div className={alertClip}>
@@ -208,19 +234,19 @@ export function Alert(props: AlertProps) {
                 </span>
               ) : null}
             </div>
-            {close}
+            {closeButton}
           </div>
         ) : (
           <div data-part="container" className={container}>
             {message}
-            {actionButton || close ? (
+            {actionButton || closeButton ? (
               <div data-part="actions" className={alertActions}>
                 {actionButton ? (
                   <span data-part="action" className="inline-flex">
                     {actionButton}
                   </span>
                 ) : null}
-                {close}
+                {closeButton}
               </div>
             ) : null}
           </div>
