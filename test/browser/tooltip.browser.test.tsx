@@ -188,7 +188,19 @@ describe.concurrent('Tooltip in Chrome', () => {
 
   it('tooltip/motion: in for 150 ms, out for 100 ms, from 4 px nearer to the trigger at scale 0.98', async () => {
     const page = await client.open()
+    // The first style of the tip. If the browser calculates a different style before it, the tip shows with no fade.
+    await page.evaluate((s) => {
+      new MutationObserver((_, observer) => {
+        const tip = document.querySelector(s)
+        if (!tip) return
+        observer.disconnect()
+        const { opacity, scale, translate } = getComputedStyle(tip)
+        Object.assign(window, { first: [opacity, scale, translate] })
+      }).observe(document.body, { childList: true, subtree: true })
+    }, TIP)
     await show(page, 'pointer')
+    expect(await page.evaluate(() => (window as { first?: string[] }).first)).toEqual(['0', '0.98', '0px 4px'])
+    expect(await style(page, TIP, 'opacity')).toBe('1')
     expect(await style(page, TIP, 'transition-duration')).toBe('0.15s')
     expect(await style(page, TIP, 'transition-property')).toBe('opacity, scale, translate')
     const start = await page.locator(TIP).evaluate((el) => {
@@ -197,11 +209,13 @@ describe.concurrent('Tooltip in Chrome', () => {
       const css = getComputedStyle(el)
       const value = [css.scale, css.translate, css.opacity]
       el.removeAttribute('data-starting-style')
+      const press = css.pointerEvents
       el.setAttribute('data-ending-style', '')
       el.style.transition = ''
-      return [...value, getComputedStyle(el).transitionDuration]
+      return [...value, getComputedStyle(el).transitionDuration, press, getComputedStyle(el).pointerEvents]
     })
-    expect(start).toEqual(['0.98', '0px 4px', '0', '0.1s'])
+    // During its exit, the tip takes no press: a fast press is for the control below it.
+    expect(start).toEqual(['0.98', '0px 4px', '0', '0.1s', 'auto', 'none'])
   })
 
   it('tooltip/motion-reduced: no move and no scale', async () => {
