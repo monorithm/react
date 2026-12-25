@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Chart, type ChartProps } from '@monorithm/react/components/chart'
 import { type Client, openClient } from './bundle'
 import { box, entrance, style } from './harness'
+import { forceColors } from './navigation'
 
 let client: Client
 
@@ -309,6 +310,50 @@ describe.concurrent('Chart in Chrome', () => {
     expect(await borders('future')).toEqual(['none'])
     const dashes = await page.locator('#future [data-fill=none] line').evaluateAll((all) => [all.length, ...new Set(all.map((e) => getComputedStyle(e).strokeDasharray))])
     expect(dashes).toEqual([180, expect.stringMatching(/^\d+px, \d+px$/)])
+  })
+
+  it('chart/forced-colors: the marks keep their colors, and system colors show the lines, the selected parts, and the load', async () => {
+    const page = await still({ only: ['dark', 'bars', 'goal', 'share', 'state'] })
+    const colors = await Promise.all(['c1', 'c2'].map((name) => color(page, 'dark', `--mono-color-chart-${name}`)))
+    const system = await forceColors(page)
+    for (const [i, own] of colors.entries()) {
+      expect(await style(page, `#dark [data-part=marks] g:nth-of-type(${i + 1}) path`, 'stroke')).toBe(own)
+      expect(await style(page, `${point('bars', i, 0)} [data-part=fill] svg`, 'color')).toBe(own)
+      expect(await style(page, `#share [data-part=share-bar] > :nth-child(${i + 1})`, 'background-color')).toBe(own)
+    }
+    for (const line of ['#dark [data-zero]', '#goal [data-part=goal]']) expect(await style(page, line, 'background-color'), line).toBe(system.CanvasText)
+    // The ring between a marker and its line has the color of the page, and not the color of the dark theme.
+    const canvas = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.color = 'Canvas'
+      return getComputedStyle(probe).color
+    })
+    expect(await style(page, '#dark [data-part=marker] path', 'stroke')).toBe(canvas)
+    // The selected view, the value label, and the selected point.
+    expect(await style(page, '#dark button[aria-pressed=true]', 'border-top-color', '::before')).toBe(system.Highlight)
+    await page.focus(point('dark', 0, 0))
+    expect([await style(page, '#dark [data-part=value-label]', 'border-top-width'), await style(page, '#dark [data-part=value-label]', 'border-top-color')]).toEqual(['1px', system.CanvasText])
+    await page.keyboard.press('Enter')
+    await page.locator('#dark').getByRole('button', { name: 'Table' }).click()
+    const outline = async (selector: string) => [await style(page, selector, 'outline-width'), await style(page, selector, 'outline-style'), await style(page, selector, 'outline-color')]
+    expect(await outline('#dark tr[data-selected]')).toEqual(['2px', 'solid', system.Highlight])
+    expect((await outline('#dark tr:not([data-selected])'))[1]).toBe('none')
+    // During the load, an edge shows the place of the summary and of the plot. The focus ring takes its place.
+    await page.evaluate(() => (window as unknown as { setStatus: (s: string) => void }).setStatus('loading'))
+    await page.waitForSelector('#state [data-part=loading]')
+    for (const part of ['[data-part=loading]', 'span.w-3\\/4']) expect(await outline(`#state ${part}`), part).toEqual(['1px', 'solid', system.GrayText])
+    // A key comes before the focus. Thus the browser shows the ring.
+    await page.keyboard.press('Tab')
+    await page.focus('#state [data-part=loading]')
+    expect((await outline('#state [data-part=loading]')).slice(0, 2)).toEqual(['2px', 'solid'])
+  })
+
+  it('chart/print: on paper, the grid, the baseline, the goal, and the parts of a share show also with no fills', async () => {
+    const page = await still({ only: ['goal', 'share'] })
+    await page.emulateMedia({ media: 'print' })
+    for (const part of ['#goal [data-part=grid] > :not([data-zero])', '#goal [data-zero]', '#goal [data-part=goal]', '#share [data-part=share-bar] > *']) {
+      expect(await style(page, part, 'print-color-adjust'), part).toBe('exact')
+    }
   })
 
   it('chart/value-axis: a very small value starts at the baseline, and it goes in the direction of the value', async () => {
@@ -636,7 +681,7 @@ describe.concurrent('Chart in Chrome', () => {
   })
 
   it('chart/goal: the line is at its value, and its text and the last actual value are inside the plot and over no line', async () => {
-    const page = await client.open({ only: ['goal', 'goal-rtl'] })
+    const page = await still({ only: ['goal', 'goal-rtl'] })
     for (const id of ['goal', 'goal-rtl']) {
       const plot = await box(page, `#${id} [data-part="plot"]`)
       const line = await box(page, `#${id} [data-part="goal"]`)

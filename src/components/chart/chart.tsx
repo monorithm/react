@@ -32,6 +32,7 @@ import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 
 export type ChartView = 'chart' | 'table'
 
@@ -165,7 +166,7 @@ export function Chart({
   // The Mobile layout: a width of less than 768 px (chart/axis-labels).
   const mobile = useMediaQuery(media.belowTablet)
   const client = useClient()
-  const text = { ...chartMessages, ...messages }
+  const text = withMessages(chartMessages, messages)
   const [ownView, setOwnView] = useState(defaultView)
   const [ownSelected, setOwnSelected] = useState(defaultSelected)
   const view = viewProp ?? ownView
@@ -261,7 +262,7 @@ export function Chart({
         {state === 'ready' || state === 'loading' ? (
           <div role="group" aria-label={text.view} data-part="view-switch" className={viewSwitch}>
             {(['chart', 'table'] as const).map((option) => (
-              <button key={option} type="button" aria-pressed={view === option} onClick={() => changeView(option)} className={viewButton}>
+              <button key={option} type="button" tabIndex={0} aria-pressed={view === option} onClick={() => changeView(option)} className={viewButton}>
                 {text[option]}
               </button>
             ))}

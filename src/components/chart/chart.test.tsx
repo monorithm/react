@@ -144,6 +144,8 @@ describe('Chart', () => {
   it('chart/keyboard: the points are one Tab stop, and the keys move between the points and between the series', async () => {
     render(<Chart {...base} />)
     expect(points().filter((p) => p.tabIndex === 0)).toHaveLength(1)
+    // With its default setting, Safari goes past a native button with no tabindex.
+    for (const view of ['Chart', 'Table']) expect(screen.getByRole('button', { name: view }).getAttribute('tabindex'), view).toBe('0')
     await userEvent.tab()
     await userEvent.tab()
     await userEvent.tab()

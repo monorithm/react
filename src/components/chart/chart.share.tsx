@@ -6,6 +6,7 @@ import { Marker } from './chart.marks'
 import { type ChartMessages, chartMessages } from './chart.text'
 import { legendMarker, share, shareBar, shareList, shareName, sharePart, sharePercent, shareRow, shareValue, slotColor } from './chart.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 
 export interface ChartPart {
   /** The name of the part. Each part has a different name. */
@@ -48,7 +49,7 @@ function partsOf(parts: readonly ChartPart[], other: string): (ChartPart & { slo
 }
 
 export function ChartShare({ label, parts, unit, locale, numberFormat, messages, className, ...rest }: ChartShareProps) {
-  const text = { ...chartMessages, ...messages }
+  const text = withMessages(chartMessages, messages)
   const shown = partsOf(parts, text.other)
   const total = shown.reduce((sum, p) => sum + p.value, 0)
   const number = new Intl.NumberFormat(locale, numberFormat)
