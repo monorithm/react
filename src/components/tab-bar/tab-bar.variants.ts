@@ -84,10 +84,15 @@ export const labelLayer = [
  */
 const badgeAnchor = 'pointer-events-none absolute top-(--mono-tab-bar-count-offset-top) inset-s-[calc(50%+var(--mono-tab-bar-count-offset-inline))]'
 
+/**
+ * tab-bar/count-maximum: the space of the count ends before the end edge of the destination. A long count, for example 99+,
+ * can be wider. Then it goes out at the start side. It does not cover the next destination or go out of the screen.
+ */
+export const countPlace = `${badgeAnchor} inset-e-(--mono-tab-bar-count-ring) flex justify-end`
+
 /** tab-bar/count-badge: the accent fill, the accent foreground text, a full radius, and a height of 17 px or more. */
 export const count = [
-  badgeAnchor,
-  'inline-flex items-center justify-center whitespace-nowrap tabular-nums leading-none',
+  'me-auto inline-flex shrink-0 items-center justify-center whitespace-nowrap tabular-nums leading-none',
   'min-h-(--mono-tab-bar-count-min-height) min-w-(--mono-tab-bar-count-min-width) px-(--mono-tab-bar-count-padding-inline)',
   'rounded-mono-full bg-mono-accent text-mono-accent-fg text-mono-tab-label font-mono-strong',
   // tab-bar/count-position: a ring of 2 px in the background color.

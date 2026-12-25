@@ -2,7 +2,7 @@
 // (test/browser/tab-bar.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { type AnchorHTMLAttributes, type MouseEvent, useState } from 'react'
+import { type AnchorHTMLAttributes, createRef, type MouseEvent, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
@@ -48,8 +48,8 @@ describe('Tab bar', () => {
       'tab-bar/role', 'tab-bar/name', 'tab-bar/current', 'tab-bar/count', 'tab-bar/sequence', 'tab-bar/label',
       'tab-bar/label-wrap', 'tab-bar/height', 'tab-bar/safe-area', 'tab-bar/bar', 'tab-bar/layout', 'tab-bar/icon',
       'tab-bar/target', 'tab-bar/density', 'tab-bar/color', 'tab-bar/selected-sign', 'tab-bar/primary-destination',
-      'tab-bar/count-badge', 'tab-bar/count-position', 'tab-bar/count-name', 'tab-bar/dot', 'tab-bar/keyboard',
-      'tab-bar/focus', 'tab-bar/not-obscured', 'tab-bar/hover', 'tab-bar/press', 'tab-bar/reselect', 'tab-bar/direction',
+      'tab-bar/count-badge', 'tab-bar/count-position', 'tab-bar/count-maximum', 'tab-bar/count-name', 'tab-bar/dot', 'tab-bar/keyboard',
+      'tab-bar/focus', 'tab-bar/focus-stays', 'tab-bar/not-obscured', 'tab-bar/hover', 'tab-bar/press', 'tab-bar/reselect', 'tab-bar/direction',
       'tab-bar/direction-icons', 'tab-bar/direction-focus', 'tab-bar/text-size', 'tab-bar/motion', 'tab-bar/reduced-motion',
       'tab-bar/moment', 'tab-bar/no-direct-feedback', 'tab-bar/disabled', 'tab-bar/disabled-cause', 'tab-bar/primary-screens',
       'tab-bar/toast', 'tab-bar/layouts', 'tab-bar/foldable', 'tab-bar/tv', 'tab-bar/car', 'tab-bar/watch', 'tab-bar/xr',
@@ -236,7 +236,7 @@ describe('Tab bar', () => {
     render(<Bar />)
     const count = screen.getByRole('link', { name: /^Orders/ }).querySelector('[data-part="count"]') as HTMLElement
     expect(count.textContent).toBe('12')
-    expect(count.getAttribute('aria-hidden')).toBe('true')
+    expect(count.closest('[aria-hidden="true"]')).toBeTruthy()
     expect(count.className).toContain('bg-mono-accent')
   })
 
@@ -244,6 +244,18 @@ describe('Tab bar', () => {
     render(<Bar destinations={[home, { ...orders, count: 0 }, create]} />)
     expect(document.querySelector('[data-part="count"]')).toBeNull()
     expect(screen.getByRole('link', { name: 'Orders' })).toBeTruthy()
+  })
+
+  it('tab-bar/count-maximum: a larger count shows the maximum and a plus sign, and the name tells the full number', () => {
+    const shown = () => screen.getByRole('link', { name: 'Orders, 1200 new' }).querySelector('[data-part="count"]')?.textContent
+    const many = [home, { ...orders, count: 1200 }, create] as const
+    const { rerender } = render(<Bar destinations={many} />)
+    expect(shown()).toBe('99+')
+    rerender(<Bar destinations={many} maxCount={1500} />)
+    expect(shown()).toBe('1,200')
+    // The digits do not come from the locale of the computer. Thus a server and a browser give the same HTML.
+    rerender(<Bar destinations={many} maxCount={9} locale="ar-EG" />)
+    expect(shown()).toBe('\u0669+')
   })
 
   it('tab-bar/count-name: a destination with a count has the label and the count in its name', () => {
@@ -334,7 +346,7 @@ describe('Tab bar', () => {
     )
     expect(screen.getAllByRole('link')[0]).toBe(screen.getByRole('link', { name: 'Home' }))
     const count = document.querySelector('[data-part="count"]') as HTMLElement
-    expect(count.className).toContain('inset-s-')
+    expect(count.parentElement?.className).toContain('inset-s-')
   })
 
   it('tab-bar/direction-icons: an icon that points forward or back mirrors in right-to-left; others keep their form', () => {
@@ -487,5 +499,33 @@ describe('Tab bar', () => {
     expect(clause('tab-bar/car')?.classes).toEqual(['car'])
     expect(clause('tab-bar/watch')?.classes).toEqual(['watch'])
     expect(clause('tab-bar/xr')?.classes).toEqual(['xr'])
+  })
+
+  it('tab-bar/role: the ref gives the landmark, and the other attributes arrive at it', () => {
+    const ref = createRef<HTMLElement>()
+    render(<Bar ref={ref} id="bar" className="own" aria-describedby="hint" data-testid="bar" />)
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(ref.current).toBe(nav)
+    expect([nav.id, nav.classList.contains('own'), nav.getAttribute('aria-describedby'), nav.dataset.testid]).toEqual(['bar', true, 'hint', 'bar'])
+  })
+
+  it('tab-bar/disabled: a disabled destination does not get the path of the router, thus a middle click opens no screen', () => {
+    const { rerender } = render(<Bar destinations={[home, orders, payouts]} render={(props) => <a {...props} href="/path" />} />)
+    const link = () => screen.getByRole('link', { name: 'Payouts', description: 'Verify your account first' })
+    expect([link().hasAttribute('href'), link().tabIndex]).toEqual([false, 0])
+    rerender(<Bar destinations={[home, orders, payouts]} render={<a href="/path" />} />)
+    expect([link().hasAttribute('href'), link().tabIndex]).toEqual([false, 0])
+  })
+
+  it('tab-bar/focus-stays: the focus stays on a destination that changes; it goes to the current destination when the destination goes away', () => {
+    const Router = (props: AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} />
+    const at = (destinations: TabBarDestinations) => <Bar destinations={destinations} render={(props) => <Router {...props} />} />
+    const { rerender } = render(at([home, orders, create, inbox]))
+    const link = (name: string) => screen.getByRole('link', { name })
+    link('Inbox, New items').focus()
+    rerender(at([home, orders, create, { ...inbox, disabled: true }]))
+    expect(document.activeElement).toBe(link('Inbox, New items'))
+    rerender(at([home, orders, create]))
+    expect(document.activeElement).toBe(link('Home'))
   })
 })

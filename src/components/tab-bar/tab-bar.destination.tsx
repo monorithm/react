@@ -2,9 +2,10 @@
 // count or dot. Base UI (useRender) gives the render prop: the app can give the link component of its router.
 import { useRender } from '@base-ui/react/use-render'
 import { type AnchorHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type Ref, useId } from 'react'
+import { countText } from '../badge/badge.count'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { FOCUS } from '@monorithm/react/lib/row'
-import { count as countClass, destination, dot as dotClass, glyph, glyphSizes, icon as iconClass, label as labelClass, labelLayer, mirrored, primaryMark } from './tab-bar.variants'
+import { count as countClass, countPlace, destination, dot as dotClass, glyph, glyphSizes, icon as iconClass, label as labelClass, labelLayer, mirrored, primaryMark } from './tab-bar.variants'
 
 interface DestinationBase {
   /** The id of the destination, for example "orders". The current destination of the bar has this value. */
@@ -55,6 +56,7 @@ export type TabBarLinkState = {
   value: string
   href: string | undefined
   current: boolean
+  /** False in a render function: a disabled destination does not use the link of the router. */
   disabled: boolean
   primary: boolean
 }
@@ -70,6 +72,8 @@ export interface TabBarItemProps {
   current: boolean
   primary: boolean
   countLabel: (count: number) => string
+  maxCount: number
+  locale: Intl.LocalesArgument
   render: TabBarRender | undefined
   onSelect: (value: string, event: MouseEvent<HTMLAnchorElement>) => void
   onReselect: (value: string, event: MouseEvent<HTMLAnchorElement>) => void
@@ -79,7 +83,7 @@ export interface TabBarItemProps {
 const opensElsewhere = (event: MouseEvent<HTMLAnchorElement>) =>
   event.currentTarget.hasAttribute('href') && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
 
-export function TabBarItem({ destination: d, current, primary, countLabel, render, onSelect, onReselect }: TabBarItemProps) {
+export function TabBarItem({ destination: d, current, primary, countLabel, maxCount, locale, render, onSelect, onReselect }: TabBarItemProps) {
   const reasonId = useId()
   const disabled = d.disabled === true
   const reason = disabled && d.disabledReason ? reasonId : undefined
@@ -87,17 +91,18 @@ export function TabBarItem({ destination: d, current, primary, countLabel, rende
   // tab-bar/count-name and tab-bar/dot: the name starts with the label, then it tells that new items wait.
   const badge = count !== undefined ? countLabel(count) : d.dot
   // tab-bar/disabled: a disabled destination has no href, thus it opens no screen, also with a middle click. It stays a
-  // link in the focus order, so that assistive technology can tell its cause.
+  // link in the focus order, so that assistive technology can tell its cause. For the same reason, it does not use the link
+  // of the router: that link has its own path.
   const href = disabled ? undefined : d.href
   // tab-bar/role: with no href, the destination is a link with the link role. With the render prop, the router gives it.
   const roleLink = href === undefined && (render === undefined || disabled)
   const state: TabBarLinkState = { value: d.value, href, current, disabled, primary }
   const element = useRender<TabBarLinkState, HTMLAnchorElement>({
     defaultTagName: 'a',
-    render: render as useRender.RenderProp<TabBarLinkState> | undefined,
+    render: disabled ? undefined : (render as useRender.RenderProp<TabBarLinkState> | undefined),
     state,
-    // The state gives data-current, data-disabled, and data-primary. The value and the href are not data attributes.
-    stateAttributesMapping: { value: () => null, href: () => null },
+    // The state gives data-value, data-current, data-disabled, and data-primary. The href is not a data attribute.
+    stateAttributesMapping: { href: () => null },
     props: {
       href,
       role: roleLink ? 'link' : undefined,
@@ -149,8 +154,11 @@ export function TabBarItem({ destination: d, current, primary, countLabel, rende
             </span>
           </span>
           {count !== undefined ? (
-            <span aria-hidden="true" data-part="count" className={countClass}>
-              {count}
+            <span aria-hidden="true" className={countPlace}>
+              <span data-part="count" className={countClass}>
+                {/* The number and its plus sign go from left to right in each layout. */}
+                <span dir="ltr">{countText(count, maxCount, locale)}</span>
+              </span>
             </span>
           ) : d.dot ? (
             <span aria-hidden="true" data-part="dot" className={dotClass} />
