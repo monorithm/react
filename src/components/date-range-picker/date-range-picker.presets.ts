@@ -3,18 +3,18 @@ import { addDays, clampDay, type DateLimits, isDate } from '../date-picker/date-
 import type { DateFormats } from '../date-picker/date-picker.locale'
 
 /** A first day and a last day, in ISO 8601. The two days are part of the range. */
-export interface DateRange {
+export interface DateRangePickerValue {
   start: string
   end: string
 }
 
 /** A range that the user selects with one press. */
-export interface DateRangePreset {
+export interface DateRangePickerPreset {
   /** A unique name, for example "last-7-days". */
   id: string
   label: string
   /** The range for the current day, in ISO 8601. */
-  range: (today: string) => DateRange
+  range: (today: string) => DateRangePickerValue
 }
 
 /** The labels of the default presets, and of Custom. */
@@ -42,7 +42,7 @@ export const presetMessages: PresetMessages = {
 export const CUSTOM = 'custom'
 
 /** The default presets. The current day is part of each range, but not of Yesterday and Last month. */
-export function defaultPresets(text: PresetMessages, formats: DateFormats): DateRangePreset[] {
+export function defaultPresets(text: PresetMessages, formats: DateFormats): DateRangePickerPreset[] {
   const last = (days: number) => (today: string) => ({ start: addDays(today, 1 - days), end: today })
   return [
     { id: 'today', label: text.todayPreset, range: last(1) },
@@ -62,15 +62,15 @@ export function defaultPresets(text: PresetMessages, formats: DateFormats): Date
 }
 
 /** The range from the app, with the first day first. A text that is not a date gives no range (date-range-picker/value). */
-export function readRange(range: DateRange | null | undefined): DateRange | null {
+export function readRange(range: DateRangePickerValue | null | undefined): DateRangePickerValue | null {
   if (!range || !isDate(range.start) || !isDate(range.end)) return null
   return range.start <= range.end ? range : { start: range.end, end: range.start }
 }
 
-export const sameRange = (a: DateRange | null, b: DateRange | null): boolean => a?.start === b?.start && a?.end === b?.end
+export const sameRange = (a: DateRangePickerValue | null, b: DateRangePickerValue | null): boolean => a?.start === b?.start && a?.end === b?.end
 
 /** The permitted part of a range, or null if it has no permitted day (date-range-picker/calendar). */
-export function limitRange(range: DateRange | null, limits: DateLimits): DateRange | null {
+export function limitRange(range: DateRangePickerValue | null, limits: DateLimits): DateRangePickerValue | null {
   if (!range || (limits.min && range.end < limits.min) || (limits.max && range.start > limits.max)) return null
   return { start: clampDay(range.start, limits), end: clampDay(range.end, limits) }
 }
@@ -93,4 +93,4 @@ export function pickDay({ start, end }: DateDraft, day: string): DateDraft {
 }
 
 /** The range of the selected days. Only a first day gives a range of one day (date-range-picker/apply). */
-export const rangeOf = ({ start, end }: DateDraft): DateRange | null => (start === null ? null : { start, end: end ?? start })
+export const rangeOf = ({ start, end }: DateDraft): DateRangePickerValue | null => (start === null ? null : { start, end: end ?? start })

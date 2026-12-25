@@ -3,25 +3,28 @@
 // less than 768 px, the picker is the bottom sheet of the language.
 import { Field } from '@base-ui/react/field'
 import { Popover as Base } from '@base-ui/react/popover'
-import { type ComponentProps, type ReactNode, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { type ComponentProps, type ReactNode, type Ref, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
+import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
+import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconCalendar, IconChevron } from '@monorithm/react/icons'
-import { tokens } from '@monorithm/react/tokens/values'
 import { BottomSheet, type BottomSheetSnap } from '../bottom-sheet'
 import { Button } from '../button'
 import { Chip } from '../chip'
+import { dataOf, FieldList, showItem, useFieldFocus, useOpenList, useSame } from '../combobox/combobox.control'
 import { type ComboboxFieldProps, ComboboxFrame } from '../combobox/combobox.field'
 import { axesOf, NO_AXES, useComboboxContainer } from '../combobox/combobox.popup'
 import { Calendar, type CalendarMessages, calendarMessages, focusDay, viewOf } from '../date-picker/date-picker.calendar'
 import { clampDay, currentDay, daysIn } from '../date-picker/date-picker.iso'
-import type { Weekday } from '../date-picker/date-picker.locale'
+import type { DatePickerWeekday } from '../date-picker/date-picker.locale'
 import { CalendarPopup } from '../date-picker/date-picker.popup'
 import { useDateFormats } from '../date-picker/date-picker.state'
 import {
   CUSTOM,
   type DateDraft,
-  type DateRange,
-  type DateRangePreset,
+  type DateRangePickerPreset,
+  type DateRangePickerValue,
   defaultPresets,
   limitRange,
   NO_DAYS,
@@ -37,6 +40,7 @@ import {
   rangeCalendar,
   rangeChevron,
   rangeChips,
+  rangeDates,
   rangeFooter,
   rangeIcon,
   rangeMain,
@@ -46,6 +50,7 @@ import {
   rangeSheet,
   rangeSheetSummary,
   rangeSummary,
+  rangeSummaryDates,
   rangeText,
   rangeTrigger,
   rangeVars,
@@ -79,14 +84,15 @@ const defaults: DateRangePickerMessages = {
   close: 'Close',
 }
 
-export type DateRangeContainer = 'popover' | 'sheet'
+export type DateRangePickerContainer = 'popover' | 'sheet'
 
 export interface DateRangePickerProps extends Omit<ComboboxFieldProps, 'name'> {
   /** The first day and the last day in ISO 8601. null is no range (date-range-picker/value). */
-  value?: DateRange | null
-  defaultValue?: DateRange | null
-  /** Called at a press on Apply, when the range changes (date-range-picker/apply). */
-  onValueChange?: (value: DateRange | null) => void
+  value?: DateRangePickerValue | null
+  /** The first range. A reset of the form brings it back (date-range-picker/reset). */
+  defaultValue?: DateRangePickerValue | null
+  /** Called at a press on Apply, when the range changes (date-range-picker/apply), and at a reset that changes the range. */
+  onValueChange?: (value: DateRangePickerValue | null) => void
   /** The form sends the first day under this name. */
   startName?: string
   /** The form sends the last day under this name. */
@@ -96,29 +102,20 @@ export interface DateRangePickerProps extends Omit<ComboboxFieldProps, 'name'> {
   /** The last permitted day, in ISO 8601. A filter for the past has the current day here. */
   max?: string
   /** The presets. The default is Today to Last month. An empty list shows only the calendar (date-range-picker/presets). */
-  presets?: readonly DateRangePreset[]
+  presets?: readonly DateRangePickerPreset[]
   /** The locale of the names, the digits, and the formats. The default is the locale of the runtime. */
   locale?: Intl.LocalesArgument
   /** The calendar of Intl, for example "persian". The default is the Gregorian calendar. */
   calendar?: string
   /** The first day of the week: 1 is Monday, and 7 is Sunday. The default is the first day of the locale. */
-  firstDay?: Weekday
+  firstDay?: DatePickerWeekday
   /** The current day in ISO 8601. The default is the day on the clock of the user. */
   today?: string
   /** The text of the trigger with no range. The default is "Select the dates". */
   placeholder?: string
   /** With no value, the bottom sheet at a width of less than 768 px, and the popover on a larger screen. */
-  container?: DateRangeContainer
+  container?: DateRangePickerContainer
   messages?: Partial<DateRangePickerMessages>
-}
-
-/** date-range-picker/months: the width for two months. */
-const WIDE = `(min-width: ${tokens['breakpoint.desktop'].value.value}px)`
-const wide = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(WIDE) : undefined)
-function subscribe(onChange: () => void): () => void {
-  const query = wide()
-  query?.addEventListener('change', onChange)
-  return () => query?.removeEventListener('change', onChange)
 }
 
 export function DateRangePicker(props: DateRangePickerProps) {
@@ -127,21 +124,31 @@ export function DateRangePicker(props: DateRangePickerProps) {
   const messages = { ...defaults, ...props.messages }
   const emit = useMoment('date-range-picker')
   const labelId = useId()
-  const textId = useId()
   const ownId = useId()
   const id = props.id ?? ownId
-  const trigger = useRef<HTMLButtonElement>(null)
+  const trigger = useRef<HTMLElement>(null)
+  const setTrigger = useControlRef(trigger, props.ref)
+  const focus = useFieldFocus({ ...props, control: trigger })
   const panel = useRef<HTMLDivElement>(null)
   const limits = { min, max }
 
-  const [own, setOwn] = useState(props.defaultValue ?? null)
-  const value = readRange(props.value === undefined ? own : props.value)
+  const [given, setValue] = useFieldValue<DateRangePickerValue | null>(focus.root, {
+    value: useSame(props.value),
+    defaultValue: props.defaultValue,
+    empty: null,
+    // Two objects can have the same days.
+    onChange: (next) => {
+      if (!sameRange(readRange(next), value)) props.onValueChange?.(readRange(next))
+    },
+    form,
+  })
+  const value = readRange(given)
 
   const sheet = useComboboxContainer(props.container === 'sheet' ? 'screen' : props.container) === 'screen'
-  const large = useSyncExternalStore(subscribe, () => wide()?.matches === true, () => false)
+  // date-range-picker/months: the width for two months.
+  const large = useMediaQuery(media.fromDesktop)
   const months = large && !sheet ? 2 : 1
 
-  const [open, setOpen] = useState(false)
   const [axes, setAxes] = useState(NO_AXES)
   const [today, setToday] = useState('')
   const [view, setView] = useState('')
@@ -156,8 +163,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
     const least = min ? formats.startOfMonth(min) : from
     setView(from < least ? least : from)
   }
-  const change = (next: boolean) => {
-    if (next === open || (next && disabled)) return
+  const [open, change] = useOpenList(disabled, (next) => {
     if (next) {
       const now = props.today ?? currentDay()
       setAxes(axesOf(trigger.current))
@@ -169,8 +175,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
     }
     // date-range-picker/moment: the bottom sheet emits its own moments open and close.
     if (!sheet) emit(next ? 'open' : 'close')
-    setOpen(next)
-  }
+  })
 
   const presets = (props.presets ?? defaultPresets(messages, formats)).map((preset) => ({
     ...preset,
@@ -216,16 +221,13 @@ export function DateRangePicker(props: DateRangePickerProps) {
   // date-range-picker/clear: an empty calendar removes the range of the field, but not a necessary range.
   const canApply = range !== null || (value !== null && !required)
   const apply = () => {
-    if (!sameRange(range, value)) {
-      setOwn(range)
-      props.onValueChange?.(range)
-    }
+    if (!sameRange(range, value)) setValue(range)
     change(false)
   }
 
-  /** The dates in the format of the locale, with the direction and the language of the locale. */
-  const dates = ({ start, end }: DateRange) => (
-    <bdi lang={formats.lang} dir={formats.dir}>
+  /** The dates in the format of the locale, with the direction and the language of the locale. The class sets the line height. */
+  const dates = ({ start, end }: DateRangePickerValue, className: string) => (
+    <bdi lang={formats.lang} dir={formats.dir} className={className}>
       {formats.range(start, end)}
     </bdi>
   )
@@ -234,7 +236,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
     <p data-part="summary" aria-live="polite" aria-atomic="true" className={rangeSummary}>
       {range ? (
         <>
-          {dates(range)} {'\u00b7'} <bdi data-part="days">{messages.days(days, formats.number(days))}</bdi>
+          {dates(range, rangeSummaryDates)} {'\u00b7'} <bdi data-part="days">{messages.days(days, formats.number(days))}</bdi>
           {draft.end === null ? `. ${messages.selectEnd}` : null}
         </>
       ) : (
@@ -271,20 +273,25 @@ export function DateRangePicker(props: DateRangePickerProps) {
 
   const control = (
     <RangeTrigger
-      ref={trigger}
+      {...dataOf(props)}
+      ref={setTrigger}
       id={id}
-      labelledBy={`${labelId} ${textId}`}
-      invalid={Boolean(props.error)}
-      disabled={disabled}
+      aria-labelledby={labelId}
+      aria-describedby={props['aria-describedby']}
+      aria-required={required || undefined}
+      aria-disabled={focus.held || undefined}
+      invalid={Boolean(props.error) && !disabled}
+      dim={disabled}
+      disabled={focus.off}
       text={
-        <span id={textId} data-part="value" data-placeholder={value ? undefined : ''} className={rangeText}>
-          {value ? dates(value) : (props.placeholder ?? 'Select the dates')}
+        <span data-part="value" data-placeholder={value ? undefined : ''} className={rangeText}>
+          {value ? dates(value, rangeDates) : (props.placeholder ?? 'Select the dates')}
         </span>
       }
     />
   )
   return (
-    <ComboboxFrame {...props} mono="date-range-picker" vars={rangeVars} labelId={labelId}>
+    <ComboboxFrame {...props} mono="date-range-picker" vars={rangeVars} labelId={labelId} focus={focus}>
       {sheet ? (
         // date-range-picker/sheet: the full month is in view. At half of a phone screen, some weeks are below the edge.
         <BottomSheet
@@ -299,15 +306,16 @@ export function DateRangePicker(props: DateRangePickerProps) {
           footer={applyButton(true)}
         >
           <div ref={panel} data-mono="date-range-picker" data-part="popup" className={rangeSheet}>
+            <FieldList focus={focus} />
             {choices.length ? (
-              <div role="group" aria-label={messages.presets} data-part="presets" className={rangeChips}>
+              <RangePresets label={messages.presets} on={on} className={rangeChips}>
                 {choices.map(({ key, label, disabled: off, press }) => (
                   // The chip emits the moment select.
                   <Chip key={key} pressed={key === on} disabled={off} onPressedChange={press}>
                     {label}
                   </Chip>
                 ))}
-              </div>
+              </RangePresets>
             ) : null}
             {calendar()}
             <div className={rangeSheetSummary}>
@@ -318,11 +326,11 @@ export function DateRangePicker(props: DateRangePickerProps) {
         </BottomSheet>
       ) : (
         <Base.Root open={open} onOpenChange={change} triggerId={id}>
-          <Base.Trigger id={id} disabled={disabled} render={control} />
-          <CalendarPopup axes={axes} anchor={trigger} labelledBy={labelId}>
+          <Base.Trigger id={id} disabled={focus.off} render={control} />
+          <CalendarPopup axes={axes} focus={focus} anchor={trigger} labelledBy={labelId}>
             <div ref={panel} data-mono="date-range-picker" className={rangePanel}>
               {choices.length ? (
-                <div role="group" aria-label={messages.presets} data-part="presets" className={rangePresets}>
+                <RangePresets label={messages.presets} on={on} className={rangePresets}>
                   {choices.map(({ key, label, disabled: off, press }) => (
                     <button
                       key={key}
@@ -339,7 +347,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
                       {label}
                     </button>
                   ))}
-                </div>
+                </RangePresets>
               ) : null}
               <div className={rangeMain}>
                 {calendar(rangeCalendar)}
@@ -361,30 +369,53 @@ export function DateRangePicker(props: DateRangePickerProps) {
   )
 }
 
-interface TriggerProps extends Omit<ComponentProps<'button'>, 'value' | 'defaultValue'> {
-  labelledBy: string
+interface PresetsProps {
+  label: string
+  /** The key of the selected preset. */
+  on: string | undefined
+  className: string
+  children: ReactNode
+}
+
+/** The group of the presets. It scrolls, and the selected preset is always in view (date-range-picker/presets). */
+function RangePresets({ label, on, className, children }: PresetsProps) {
+  const group = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => showItem(group.current, group.current?.querySelector('[aria-pressed="true"]')), [on])
+  return (
+    <div ref={group} role="group" aria-label={label} data-part="presets" className={className}>
+      {children}
+    </div>
+  )
+}
+
+interface TriggerProps extends Omit<ComponentProps<'button'>, 'value' | 'defaultValue' | 'ref'> {
+  ref: Ref<HTMLElement>
   invalid: boolean
+  /** The look of a disabled field, also while the trigger keeps the focus. */
+  dim?: boolean
   text: ReactNode
 }
 
 /**
- * The trigger: a button with the look of a text field. Base UI Field gives it the id for the label and the description:
- * the help text or the error. Field knows inputs, thus the button drops the properties that only an input has.
+ * The trigger: a button with the look of a text field. Its role is combobox, as the trigger of a Select: the label is the
+ * name, the dates are the value, and assistive technology tells that it is necessary or not valid (date-range-picker/role).
+ * Base UI Field gives it the id for the label and the description: the help text or the error. Field knows inputs, thus the
+ * button drops the properties that only an input has.
  */
-function RangeTrigger({ labelledBy, invalid, text, ...props }: TriggerProps) {
+function RangeTrigger({ invalid, dim, text, ...props }: TriggerProps) {
   return (
     <Field.Control
       {...(props as ComponentProps<typeof Field.Control>)}
-      aria-labelledby={labelledBy}
       render={(control) => {
         const { value: _value, defaultValue: _defaultValue, onChange: _onChange, name: _name, ...rest } = control as ComponentProps<'input'>
         return (
           <button
             {...(rest as ComponentProps<'button'>)}
             type="button"
+            role="combobox"
             data-part="trigger"
             data-invalid={invalid ? '' : undefined}
-            data-disabled={props.disabled ? '' : undefined}
+            data-disabled={dim ? '' : undefined}
             className={rangeTrigger}
           >
             <span aria-hidden="true" data-part="icon" className={rangeIcon}>

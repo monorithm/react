@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { type DateRange, DateRangePicker } from '@monorithm/react/components/date-range-picker'
+import { type DateRangePickerValue, DateRangePicker } from '@monorithm/react/components/date-range-picker'
 import { Section } from '../section'
 
 export const title = 'Date range picker'
@@ -8,7 +8,7 @@ export const group = 'Inputs'
 const october = { start: '2026-10-01', end: '2026-10-27' }
 
 function Controlled() {
-  const [range, setRange] = useState<DateRange | null>(october)
+  const [range, setRange] = useState<DateRangePickerValue | null>(october)
   return (
     <DateRangePicker
       label="Period"

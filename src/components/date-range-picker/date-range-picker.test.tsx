@@ -1,14 +1,16 @@
 // The tests of the Date range picker. Each name starts with the id of a clause of ir/contracts/date-range-picker.json. The
 // browser test (test/browser/date-range-picker.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef, type ReactNode, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { DateRangePicker, type DateRangePickerProps } from './date-range-picker'
-import { pickDay } from './date-range-picker.presets'
+import { type DateRangePickerValue, pickDay } from './date-range-picker.presets'
 
 const contract = loadContract('date-range-picker')
 
@@ -17,7 +19,7 @@ const Period = (props: Partial<DateRangePickerProps>) => (
 )
 const week = { start: '2026-10-01', end: '2026-10-07' }
 
-const trigger = () => screen.getByRole('button', { name: /^Period/ })
+const trigger = () => screen.getByRole('combobox', { name: /^Period/ })
 const part = (name: string) => document.querySelector(`[data-part="${name}"]`)
 const sent = () => ['from', 'to'].map((name) => document.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value)
 const day = (iso: string) => {
@@ -39,6 +41,19 @@ const open = async (user: ReturnType<typeof userEvent.setup>) => {
 /** The media of the window: a query with one of these texts matches. */
 const media = (...texts: string[]) =>
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: texts.some((text) => query.includes(text)), addEventListener: () => {}, removeEventListener: () => {} }))
+const Form = ({ onSend, children }: { onSend?: () => void; children: ReactNode }) => (
+  <form
+    onSubmit={(event) => {
+      event.preventDefault()
+      onSend?.()
+    }}
+  >
+    {children}
+    <button type="submit">Send</button>
+    <button type="reset">Reset</button>
+  </form>
+)
+const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -49,17 +64,18 @@ describe('Date range picker', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = [
       'role', 'value', 'format', 'presets', 'pick', 'swap', 'apply', 'escape', 'clear', 'summary', 'band', 'calendar', 'months', 'sheet',
-      'field', 'density', 'direction', 'motion', 'moment', 'no-direct-feedback', 'disabled', 'error',
+      'field', 'density', 'direction', 'motion', 'moment', 'no-direct-feedback', 'disabled', 'disabled-focus', 'error', 'layer', 'field-focus', 'reset',
+      'required',
     ].map((id) => `date-range-picker/${id}`)
     const other = contract.clauses.filter((clause) => clause.level === 'SHOULD').map((clause) => clause.id)
     expect(contract.clauses.map((clause) => clause.id).filter((id) => !tested.includes(id) && !other.includes(id))).toEqual([])
   })
 
-  it('date-range-picker/role: a button with the label and the dates, a dialog with a name, and a group of presets', async () => {
+  it('date-range-picker/role: a combobox with the label as its name and the dates as its value, a dialog with a name, and a group of presets', async () => {
     const user = userEvent.setup()
     render(<Period defaultValue={week} />)
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBe(trigger())
     expect(plain(trigger().textContent)).toBe('1-7 Oct 2026')
-    expect(trigger().getAttribute('aria-labelledby')?.split(' ').map((id) => plain(document.getElementById(id)?.textContent))).toEqual(['Period', '1-7 Oct 2026'])
     expect([trigger().getAttribute('aria-haspopup'), trigger().getAttribute('aria-expanded')]).toEqual(['dialog', 'false'])
     await open(user)
     expect(trigger().getAttribute('aria-expanded')).toBe('true')
@@ -75,9 +91,25 @@ describe('Date range picker', () => {
     expect(await violations(document.body)).toEqual([])
     await open(user)
     expect(await violations(document.body)).toEqual([])
-    rerender(<Period key="sheet" container="sheet" error="Select the dates" max="2026-10-28" />)
+    rerender(<Period key="sheet" container="sheet" error="Select the dates" max="2026-10-28" required />)
+    expect(await violations(document.body)).toEqual([])
     await open(user)
     expect(await violations(document.body)).toEqual([])
+  })
+
+  it.each(['popover', 'sheet'] as const)('date-range-picker/role: the ref, the id, the description, and the data attributes arrive at the trigger (%s)', (container) => {
+    const ref = createRef<HTMLElement>()
+    render(
+      <>
+        <Period container={container} ref={ref} id="period" aria-describedby="note" data-testid="period" help="Help" className="mine" />
+        <p id="note">Note</p>
+      </>,
+    )
+    expect(ref.current).toBe(trigger())
+    expect([trigger().id, trigger().dataset.testid]).toEqual(['period', 'period'])
+    const described = (trigger().getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent)
+    expect(described).toEqual(expect.arrayContaining(['Note', 'Help']))
+    expect(document.querySelector('.mine')?.getAttribute('data-mono')).toBe('date-range-picker')
   })
 
   it('date-range-picker/value: two days in ISO 8601, the first day first; the form sends each day under its own name', async () => {
@@ -288,6 +320,17 @@ describe('Date range picker', () => {
     expect(screen.getAllByRole('columnheader')[0]?.getAttribute('aria-label')).toBe('Sunday')
   })
 
+  it('date-range-picker/months, date-range-picker/calendar: at the last date of ISO 8601, the last month is at the end side', async () => {
+    const user = userEvent.setup()
+    media('min-width: 1024px')
+    render(<Period defaultValue={{ start: '9999-12-31', end: '9999-12-31' }} />)
+    await open(user)
+    expect([titles(), press('Next month').getAttribute('aria-disabled')]).toEqual([['November 9999', 'December 9999'], 'true'])
+    act(() => day('9999-12-31').focus())
+    await user.keyboard('{ArrowRight}{PageDown}')
+    expect(document.activeElement).toBe(day('9999-12-31'))
+  })
+
   it('date-range-picker/months: two months from 1024 px, and the buttons move the two months together', async () => {
     const user = userEvent.setup()
     media('min-width: 1024px')
@@ -375,14 +418,137 @@ describe('Date range picker', () => {
     expect(await next(() => user.click(press('Apply')))).toEqual(['button press', 'bottom-sheet close'])
   })
 
+  it('date-range-picker/layer: in a dialog, the picker has the layer of the dialog', async () => {
+    const user = userEvent.setup()
+    render(
+      <div className="z-(--mono-layer-dialog)">
+        <Period />
+      </div>,
+    )
+    await open(user)
+    expect(part('popup')?.parentElement?.className.match(/z-\S+/g)).toEqual(['z-(--mono-layer-dialog)'])
+    // The area below it catches a press out of it: the dialog stays open (measured in Chrome).
+    expect(part('backdrop')?.className).toContain('z-(--mono-layer-dialog)')
+  })
+
+  it.each(['popover', 'sheet'] as const)('date-range-picker/field-focus: one call when the focus comes, and one when it goes out, not for the picker (%s)', async (container) => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    render(
+      <>
+        <Period container={container} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+        <button type="button">Next</button>
+      </>,
+    )
+    await open(user)
+    await user.click(press('Last 7 days'))
+    await user.click(press('Apply'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await wait(50)
+    expect([calls, document.activeElement]).toEqual([['focus'], trigger()])
+    await user.click(screen.getByText('Next'))
+    await waitFor(() => expect(calls).toEqual(['focus', 'blur']))
+  })
+
+  it('date-range-picker/reset: the first range comes back, the app gets it one time, and there is no moment', async () => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    const moments: string[] = []
+    const { rerender } = render(
+      <MomentProvider onMoment={({ moment }) => moments.push(moment)}>
+        <Form>
+          <Period defaultValue={week} onValueChange={onValueChange} />
+        </Form>
+      </MomentProvider>,
+    )
+    const change = async () => {
+      await open(user)
+      await user.click(press('Last 7 days'))
+      await user.click(press('Apply'))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(sent()).toEqual(['2026-10-22', '2026-10-28'])
+      onValueChange.mockClear()
+      moments.length = 0
+    }
+    await change()
+    await user.click(screen.getByText('Reset'))
+    await waitFor(() => expect(sent()).toEqual(['2026-10-01', '2026-10-07']))
+    await user.click(screen.getByText('Reset'))
+    await wait(20)
+    expect([onValueChange.mock.calls, moments]).toEqual([[[week]], []])
+    rerender(
+      <Form>
+        <Period key="empty" onValueChange={onValueChange} />
+      </Form>,
+    )
+    await change()
+    await user.click(screen.getByText('Reset'))
+    await waitFor(() => expect([sent(), trigger().textContent]).toEqual([['', ''], 'Select the dates']))
+    expect(onValueChange.mock.calls).toEqual([[null]])
+  })
+
+  it('date-range-picker/reset: the first range comes back when the app gives a new object at each render, and keeps its own values', async () => {
+    const user = userEvent.setup()
+    const App = () => {
+      const [range, setRange] = useState<DateRangePickerValue | null>(week)
+      const [resets, setResets] = useState(0)
+      return (
+        <form onReset={() => setResets(resets + 1)}>
+          <Period value={range && { ...range }} onValueChange={setRange} />
+          <button type="reset">Reset</button>
+          <output>{resets}</output>
+        </form>
+      )
+    }
+    render(<App />)
+    await open(user)
+    await user.click(press('Last 7 days'))
+    await user.click(press('Apply'))
+    await waitFor(() => expect(sent()).toEqual(['2026-10-22', '2026-10-28']))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await user.click(screen.getByText('Reset'))
+    await waitFor(() => expect(sent()).toEqual([week.start, week.end]))
+    expect(document.querySelector('output')?.textContent).toBe('1')
+  })
+
+  it.each(['popover', 'sheet'] as const)('date-range-picker/required: assistive technology tells the state, and the browser does no check (%s)', async (container) => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(
+      <Form onSend={onSend}>
+        <Period container={container} required />
+      </Form>,
+    )
+    expect(trigger().getAttribute('aria-required')).toBe('true')
+    expect(document.querySelector(':required')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('date-range-picker/moment: the error emits one moment when it shows, not at the first render, and not in a disabled field', () => {
+    const moments: string[] = []
+    const sample = (props: Partial<DateRangePickerProps>) => (
+      <MomentProvider onMoment={({ source, moment }) => moments.push(`${source}:${moment}`)}>
+        <Period {...props} />
+      </MomentProvider>
+    )
+    const { rerender } = render(sample({ error: 'Select the dates' }))
+    expect(moments).toEqual([])
+    rerender(sample({}))
+    rerender(sample({ error: 'Select the dates' }))
+    rerender(sample({ error: 'Select 7 days or less' }))
+    expect(moments).toEqual(['date-range-picker:error'])
+    rerender(sample({}))
+    rerender(sample({ disabled: true, error: 'Select the dates' }))
+    expect(moments).toHaveLength(1)
+  })
+
   it('date-range-picker/no-direct-feedback: the date range picker starts no haptic and no sound', async () => {
-    const vibrate = vi.fn()
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
-    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { vibrate }))
+    const feedback = watchFeedback()
     render(<Period />)
     fireEvent.click(trigger())
     fireEvent.click(await waitFor(() => day('2026-10-14')))
-    expect([vibrate.mock.calls, play.mock.calls]).toEqual([[], []])
+    feedback.expectNone()
     expect(contract.clauses.find((clause) => clause.id === 'date-range-picker/no-direct-feedback')?.level).toBe('NEVER')
   })
 
@@ -398,6 +564,44 @@ describe('Date range picker', () => {
     expect((trigger() as HTMLButtonElement).disabled).toBe(true)
     expect(part('help')?.textContent).toBe('The report is complete')
     expect([...new FormData(container.querySelector('form') ?? undefined).keys()]).toEqual([])
+  })
+
+  it.each(['popover', 'sheet'] as const)('date-range-picker/disabled-focus: a field that becomes disabled keeps the focus, and the user cannot change or send it (%s)', async (container) => {
+    const user = userEvent.setup()
+    const [onSend, onValueChange, onBlur] = [vi.fn(), vi.fn(), vi.fn()]
+    const sample = (disabled: boolean) => (
+      <Form onSend={onSend}>
+        <Period container={container} defaultValue={week} disabled={disabled} onValueChange={onValueChange} onBlur={onBlur} />
+      </Form>
+    )
+    const { rerender } = render(sample(false))
+    const form = () => document.querySelector('form') as HTMLFormElement
+    const state = () => [document.activeElement === trigger(), trigger().matches(':disabled'), trigger().getAttribute('aria-disabled'), [...new FormData(form()).values()]]
+    act(() => trigger().focus())
+    rerender(sample(true))
+    expect(state()).toEqual([true, false, 'true', []])
+    expect(trigger().hasAttribute('data-disabled')).toBe(true)
+    await user.keyboard('{Enter} ')
+    await user.click(trigger())
+    expect([screen.queryByRole('dialog'), onSend.mock.calls]).toEqual([null, []])
+    rerender(sample(false))
+    expect(state()).toEqual([true, false, null, [week.start, week.end]])
+    // An open picker closes with no change, and the trigger keeps the focus.
+    await open(user)
+    await user.click(press('Today'))
+    rerender(sample(true))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await wait(20)
+    expect(state()).toEqual([true, false, 'true', []])
+    expect([onValueChange.mock.calls, onBlur.mock.calls]).toEqual([[], []])
+    act(() => trigger().blur())
+    expect([trigger().matches(':disabled'), trigger().getAttribute('aria-disabled'), onBlur.mock.calls.length]).toEqual([true, null, 1])
+  })
+
+  it.each(['popover', 'sheet'] as const)('date-range-picker/disabled: a disabled picker shows the cause, not the error (%s)', (container) => {
+    render(<Period container={container} disabled error="Select the dates" disabledReason="The report is complete" />)
+    expect([part('error'), part('help')?.textContent]).toEqual([null, 'The report is complete'])
+    expect(document.querySelector('[aria-invalid="true"], [data-invalid]')).toBeNull()
   })
 
   it('date-range-picker/error: the error replaces the help text and is the description of the trigger', () => {
