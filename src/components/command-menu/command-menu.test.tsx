@@ -246,6 +246,105 @@ describe('CommandMenu', () => {
     expect(document.activeElement).toBe(before)
   })
 
+  it('command-menu/focus: when the place of the user goes away or hides while the menu is open, the trigger gets the focus, or the nearest item', async () => {
+    const places: unknown[] = []
+    const place = () => (document.activeElement === document.body ? 'body' : document.activeElement?.textContent)
+    const note: readonly CommandMenuGroup[] = [{ label: 'Pages', commands: [{ id: 'orders', label: 'Orders', onSelect: () => places.push(place()) }] }]
+    const Page = ({ row, trigger }: { row: 'shows' | 'hidden' | 'gone'; trigger: boolean }) => (
+      <div>
+        {row === 'gone' ? null : (
+          <p hidden={row === 'hidden'}>
+            <button type="button">Row</button>
+          </p>
+        )}
+        <CommandMenu groups={note} trigger={trigger ? <button type="button">Search</button> : undefined} />
+        <button type="button">After</button>
+      </div>
+    )
+    for (const trigger of [true, false]) {
+      for (const row of ['hidden', 'gone'] as const) {
+        for (const key of ['{Enter}', '{Escape}']) {
+          const user = userEvent.setup()
+          const { rerender, unmount } = render(<Page row="shows" trigger={trigger} />)
+          act(() => screen.getByRole('button', { name: 'Row' }).focus())
+          await user.keyboard(ctrlK)
+          await waitFor(() => expect(document.activeElement).toBe(input()))
+          rerender(<Page row={row} trigger={trigger} />)
+          await user.keyboard(key)
+          await gone()
+          expect([trigger, row, key, place()]).toEqual([trigger, row, key, trigger ? 'Search' : 'After'])
+          unmount()
+        }
+      }
+    }
+    // The command starts with the focus at this place.
+    expect(places).toEqual(['Search', 'Search', 'After', 'After'])
+  })
+
+  it('command-menu/keyboard: the active command stays the same command when the commands change, and Enter does it', async () => {
+    const user = userEvent.setup()
+    const done = vi.fn()
+    const [pages, actions] = sample(done) as [CommandMenuGroup, CommandMenuGroup]
+    const orders = { label: 'Recent', commands: ['A', 'B', 'C'].map((name) => ({ id: name, label: `Order ${name}`, onSelect: () => done(name) })) }
+    const element = (groups: readonly CommandMenuGroup[]) => <Menu defaultOpen groups={groups} />
+    const { rerender } = render(element([pages, actions]))
+    await waitFor(() => expect(document.activeElement).toBe(input()))
+    /** The active command after a change. A task of the browser comes before it. */
+    const after = async (groups: readonly CommandMenuGroup[]) => {
+      rerender(element(groups))
+      await act(() => new Promise((resolve) => setTimeout(resolve)))
+      expect(screen.getAllByRole('option', { selected: true })).toHaveLength(1)
+      return active()
+    }
+    // The first command, also when the user did not move to it.
+    expect([active(), await after([orders, pages, actions])]).toEqual(['Orders', 'Orders'])
+    await user.keyboard('{ArrowDown}{ArrowDown}')
+    expect(active()).toBe('Create a report')
+    // A group above it goes away, a group moves, and a group comes above it.
+    expect([await after([pages, actions]), await after([actions, pages]), await after([orders, actions, pages])]).toEqual(Array(3).fill('Create a report'))
+    // The next key continues from there.
+    await user.keyboard('{ArrowUp}')
+    expect(active()).toBe('Order C')
+    // A command that goes away: the first command is active.
+    expect(await after([actions, pages])).toBe('Create a report')
+    await user.hover(screen.getByRole('option', { name: /^Orders/ }))
+    expect([active(), await after([orders, actions, pages])]).toEqual(['Orders', 'Orders'])
+    await user.keyboard('{Enter}')
+    expect(done.mock.calls).toEqual([['orders']])
+    await gone()
+  })
+
+  it('command-menu/keyboard: with a server, the first command of a new query is active, until the user moves', async () => {
+    const user = userEvent.setup()
+    const groups = (...names: string[]) => [{ label: 'Results', commands: names.map((name) => ({ id: name, label: name, onSelect: none })) }]
+    const element = (loading: boolean, ...names: string[]) => <Menu defaultOpen filter={false} loading={loading} groups={groups(...names)} />
+    const { rerender } = render(element(false, 'Menu', 'Members', 'Memory'))
+    await waitFor(() => expect(document.activeElement).toBe(input()))
+    const after = async (loading: boolean, ...names: string[]) => {
+      rerender(element(loading, ...names))
+      await act(() => new Promise((resolve) => setTimeout(resolve)))
+      return active()
+    }
+    // The active command of the last query is not the best one for the new query.
+    await user.keyboard('{ArrowDown}m')
+    expect([active(), await after(true, 'Menu', 'Members', 'Memory')]).toEqual(['Menu', 'Menu'])
+    expect([await after(true, 'Members', 'Menu'), await after(true, 'Memory', 'Members', 'Menu')]).toEqual(['Members', 'Memory'])
+    // The answer is complete. A group that comes later does not change the active command.
+    expect([await after(false, 'Memory', 'Members', 'Menu'), await after(false, 'Map', 'Memory', 'Members')]).toEqual(['Memory', 'Memory'])
+    // The user moves before the answer comes.
+    await user.keyboard('e{ArrowDown}')
+    expect(active()).toBe('Memory')
+    expect([await after(true, 'Merge', 'Map', 'Memory'), await after(false, 'Memory', 'Merge')]).toEqual(['Memory', 'Memory'])
+    // The phone corrects the word. Base UI does not make the first command active after this change.
+    await user.keyboard('{ArrowDown}')
+    expect(active()).toBe('Merge')
+    fireEvent.input(input(), { target: { value: 'men' }, inputType: 'insertReplacementText' })
+    expect([await after(true, 'Memory', 'Merge'), await after(false, 'Mentions', 'Memory')]).toEqual(['Memory', 'Mentions'])
+    // An app that does not tell that it loads.
+    await user.keyboard('m')
+    expect([await after(false, 'Members', 'Memory'), await after(false, 'Map', 'Members')]).toEqual(['Members', 'Members'])
+  })
+
   it('command-menu/keyboard: the arrow keys move the active command and continue at the other end, and Enter does it', async () => {
     const user = userEvent.setup()
     const done = vi.fn()
@@ -454,10 +553,12 @@ describe('CommandMenu', () => {
   })
 
   it('command-menu/hints: the footer is not for assistive technology, and the app gives its texts', () => {
-    render(<Menu defaultOpen messages={{ move: 'Bouger', open: 'Ouvrir', enterKey: 'Entr\u00e9e', escapeKey: '\u00c9chap', close: 'Fermer' }} />)
+    // A translation that is missing keeps the default text.
+    render(<Menu defaultOpen messages={{ label: undefined, move: 'Bouger', open: 'Ouvrir', enterKey: 'Entr\u00e9e', escapeKey: '\u00c9chap', close: 'Fermer' }} />)
     const footer = document.querySelector('[data-part="footer"]')
     expect([footer?.getAttribute('aria-hidden'), footer?.textContent]).toEqual(['true', '\u2191\u2193BougerEntr\u00e9eOuvrir'])
     expect(screen.getByRole('button', { name: 'Fermer \u00c9chap' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Command menu' })).toBeTruthy()
   })
 
   it('command-menu/phone: Back closes the menu', async () => {
@@ -481,6 +582,15 @@ describe('CommandMenu', () => {
     act(() => watchers[0]?.onclose?.())
     await gone()
     expect(watchers.map((watcher) => watcher.destroyed)).toEqual([true])
+    watchers.length = 0
+    // The app can keep the menu open, for example to go back to the first page of the menu. Each Back arrives.
+    const onOpenChange = vi.fn()
+    render(<Menu open onOpenChange={onOpenChange} />)
+    for (const count of [1, 2, 3]) {
+      await waitFor(() => expect(watchers).toHaveLength(count))
+      act(() => watchers[count - 1]?.onclose?.())
+      expect(onOpenChange.mock.calls).toEqual(Array(count).fill([false]))
+    }
   })
 
   it('command-menu/density and command-menu/direction: the menu gets the axes of its place in the page', () => {

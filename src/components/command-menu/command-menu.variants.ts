@@ -18,17 +18,18 @@ export const commandScrim = `fixed inset-0 z-(--mono-layer-dialog) bg-mono-scrim
 export const commandViewport = [
   'fixed inset-0 z-(--mono-layer-dialog) flex items-start justify-center overflow-hidden',
   'pt-[var(--cmd-top,var(--mono-command-menu-surface-top))]',
-  // command-menu/phone: the menu fills the window.
+  // command-menu/phone: the menu fills the window. The keyboard of a phone can have round corners, thus the surface goes on
+  // behind it, and its content ends above it. The keyboard covers the safe area at the bottom.
   'max-mono-tablet:[--cmd-top:0px] max-mono-tablet:[--cmd-width:100%] max-mono-tablet:[--cmd-radius:0px]',
-  'max-mono-tablet:[--cmd-min-height:calc(100dvh-var(--cmd-keyboard,0px))] max-mono-tablet:[--cmd-max-height:calc(100dvh-var(--cmd-keyboard,0px))]',
-  'max-mono-tablet:[--cmd-safe-top:env(safe-area-inset-top,0px)] max-mono-tablet:[--cmd-safe-bottom:env(safe-area-inset-bottom,0px)]',
+  'max-mono-tablet:[--cmd-min-height:100dvh] max-mono-tablet:[--cmd-max-height:100dvh] max-mono-tablet:[--cmd-inset:var(--cmd-keyboard,0px)]',
+  'max-mono-tablet:[--cmd-safe-top:env(safe-area-inset-top,0px)] max-mono-tablet:[--cmd-safe-bottom:max(0px,env(safe-area-inset-bottom,0px)-var(--cmd-keyboard,0px))]',
 ].join(' ')
 
-/** The surface (command-menu/look). It stays above the keyboard of the screen: --cmd-keyboard is its height. */
+/** The surface (command-menu/look). Its content stays above the keyboard of the screen: --cmd-keyboard is its height. */
 export const commandSurface = [
   'flex flex-col overflow-hidden bg-mono-raised shadow-mono-overlay text-start text-mono-body text-mono-fg outline-none',
   'w-[var(--cmd-width,var(--mono-command-menu-surface-width))] rounded-[var(--cmd-radius,var(--mono-radius-lg))]',
-  'pt-[var(--cmd-safe-top,0px)] min-h-[var(--cmd-min-height,0px)]',
+  'pt-[var(--cmd-safe-top,0px)] pb-[var(--cmd-inset,0px)] min-h-[var(--cmd-min-height,0px)]',
   'max-h-[var(--cmd-max-height,min(var(--mono-command-menu-surface-max-height),calc(100dvh-var(--mono-command-menu-surface-top)-var(--mono-command-menu-surface-margin)-var(--cmd-keyboard,0px))))]',
   'origin-top [transition-property:opacity,scale]',
   fade,
@@ -40,7 +41,7 @@ export const commandSurface = [
 
 /** The row of the input, with a line below it (command-menu/look). */
 export const commandHeader = [
-  'flex shrink-0 items-center h-(--mono-command-menu-input-height) gap-(--mono-command-menu-input-gap)',
+  'flex shrink-0 items-center min-h-(--mono-command-menu-input-height) gap-(--mono-command-menu-input-gap)',
   'px-(--mono-command-menu-input-padding) border-b border-solid border-mono-line-subtle text-mono-fg-muted',
 ].join(' ')
 export const commandSearchIcon = 'inline-flex size-(--mono-command-menu-input-icon) shrink-0 items-center justify-center [&>svg]:size-full'
@@ -51,19 +52,22 @@ export const commandSpinner = [
 ].join(' ')
 /** The input has no box: it is the only control of its row, and it always has the focus. */
 export const commandInput =
-  'min-w-0 flex-1 self-stretch border-0 bg-transparent text-start text-mono-command-input text-mono-fg outline-none placeholder:text-mono-fg-muted'
+  'w-full min-w-0 flex-1 self-stretch border-0 bg-transparent text-start text-mono-command-input text-mono-fg outline-none placeholder:text-mono-fg-muted'
 
 // command-menu/hints: the key caps show only with a pointer that can hover, from a window of 768 px wide.
 const HINT_FLEX = 'hidden mono-tablet:[@media(hover:hover)]:flex'
 
 const cap = [
-  'shrink-0 items-center justify-center h-(--mono-command-menu-key-height) min-w-(--mono-command-menu-key-min-width) px-(--mono-command-menu-key-padding)',
+  'shrink-0 items-center justify-center min-h-(--mono-command-menu-key-height) min-w-(--mono-command-menu-key-min-width) px-(--mono-command-menu-key-padding)',
   'rounded-(--mono-command-menu-key-radius) bg-mono-selected border-b-(length:--mono-command-menu-key-line) border-solid border-mono-line-strong',
   'font-mono-code text-(length:--mono-command-menu-key-text) leading-none tracking-(--mono-letter-spacing-code) text-mono-fg-2',
 ].join(' ')
 
-/** A key cap (command-menu/end, command-menu/hints). */
+/** A key cap in the footer (command-menu/hints). */
 export const commandKey = `inline-flex ${cap}`
+
+/** The key cap of a command. In a small window it does not show next to a detail: the label needs the space (command-menu/end). */
+export const commandItemKey = `[display:var(--cmd-cap,inline-flex)] max-mono-tablet:[[data-part=detail]~&]:[--cmd-cap:none] ${cap}`
 
 /** The close button: a key cap with a pointer, and an icon in other windows (command-menu/hints). */
 export const commandClose = [
@@ -100,8 +104,8 @@ export const commandItem = [
   // command-menu/active: the fill and a line inside the edge. The focus stays in the input, thus there is no focus ring.
   'data-[highlighted]:[--cmd-on:var(--mono-color-role-selected)] active:[--cmd-down:var(--mono-color-role-pressed)]',
   'data-[highlighted]:inset-ring data-[highlighted]:inset-ring-mono-line-strong',
-  // The muted color has only 4.47:1 on this fill in the light theme.
-  'data-[highlighted]:[--cmd-detail:var(--mono-color-role-fg-2)]',
+  // The muted color has only 4.47:1 on this fill in the light theme, and 4.04:1 on the pressed fill.
+  '[&[data-highlighted],&:active]:[--cmd-detail:var(--mono-color-role-fg-2)]',
 ].join(' ')
 export const commandItemIcon = 'inline-flex size-(--mono-size-icon) shrink-0 items-center justify-center text-mono-fg-muted [&>svg]:size-full'
 /** The label goes to a second line. It does not truncate (command-menu/end). */

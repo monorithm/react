@@ -21,6 +21,7 @@ beforeAll(async () => {
       long: at(500),
       details: at(550),
       dialog: at(600),
+      server: at(650),
     },
     `
 import { useState } from 'react'
@@ -43,7 +44,14 @@ const details = [{ label: 'Pages', commands: [
   { id: 'long', label: 'Members of the workspace, of its groups, of its shared folders, and of the projects that each group has', detail: 'Settings of the workspace and of its members and more', onSelect: go('long') },
   { id: 'word', label: 'Members', detail: 'Settings/'.repeat(8), onSelect: go('word') },
   { id: 'short', label: 'Members', detail: 'Settings / Members', onSelect: go('short') },
+  { id: 'key', label: 'Members of the workspace', icon: <IconBox />, detail: 'Settings / Workspace', shortcut: 'Ctrl+Shift+M', onSelect: go('key') },
 ] }]
+// The answer of a server comes above the commands of the menu.
+function Server() {
+  const [more, setMore] = useState([])
+  window.answer = () => setMore([{ label: 'Orders', commands: [1, 2, 3, 4, 5, 6].map((n) => ({ id: 'n' + n, label: 'Order ' + n, onSelect: go('n' + n) })) }])
+  return one({ groups: [...more, ...groups] })
+}
 const one = (props) => <CommandMenu groups={groups} openKeys="none" trigger={<button type="button">Open</button>} {...props} />
 function Confirm() {
   const [open, setOpen] = useState(false)
@@ -52,7 +60,7 @@ function Confirm() {
 }
 const cells = {
   pointer: <>{one({ openKeys: 'all', onOpenChange: (open) => window.log.push(open) })}<input id="field" aria-label="Field" /></>,
-  touch: one(), light: one(), rtl: one(), reduced: one(), long: one({ groups: many }), details: one({ groups: details }), dialog: <Confirm />,
+  touch: one(), light: one(), rtl: one(), reduced: one(), long: one({ groups: many }), details: one({ groups: details }), dialog: <Confirm />, server: <Server />,
 }
 `,
   )
@@ -126,6 +134,26 @@ describe.concurrent('CommandMenu in Chrome', () => {
     expect(await detail()).toBe('rgb(82, 82, 82)')
     await light.keyboard.press('ArrowDown')
     expect(await detail()).toBe('rgb(107, 107, 107)')
+    // A pressed command that is not the active one, as below a finger.
+    await light.hover(part('item'))
+    await light.mouse.down()
+    await light.keyboard.press('ArrowDown')
+    expect(await light.$eval(part('item'), (el) => el.matches(':active:not([data-highlighted])'))).toBe(true)
+    expect([await detail(), await style(light, part('item'), 'background-color')]).toEqual(['rgb(82, 82, 82)', 'rgb(224, 224, 224)'])
+  })
+
+  it('command-menu/keyboard: the active command stays active and in view when a group comes above it', async () => {
+    const page = await client.open({ height: 360 })
+    await show(page, 'server')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    const active = () => page.$eval('[aria-selected="true"]', (el) => [el.querySelector('[data-part="label"]')?.textContent, (el.closest('[data-part="list"]') as HTMLElement).getBoundingClientRect().bottom - el.getBoundingClientRect().bottom >= 0])
+    expect(await active()).toEqual(['Create a report', true])
+    await page.evaluate(() => (window as unknown as { answer: () => void }).answer())
+    await page.waitForFunction((s) => document.querySelectorAll(s).length === 10, part('item'))
+    expect(await active()).toEqual(['Create a report', true])
+    await page.keyboard.press('Enter')
+    expect((await log(page)).at(-1)).toBe('create')
   })
 
   it('command-menu/density: the input is 15 px and 16 px, and a command has the medium height', async () => {
@@ -155,7 +183,7 @@ describe.concurrent('CommandMenu in Chrome', () => {
     await tablet.waitForSelector(MENU, { state: 'detached' })
   })
 
-  it('command-menu/phone: at 390 px, the menu fills the window and stays above the keyboard of the screen', async () => {
+  it('command-menu/phone: at 390 px, the menu fills the window, and its content stays above the keyboard of the screen', async () => {
     const page = await client.open({ width: 390, height: 800 })
     await show(page, 'long')
     expect(await box(page, MENU)).toEqual({ x: 0, y: 0, width: 390, height: 800 })
@@ -165,7 +193,9 @@ describe.concurrent('CommandMenu in Chrome', () => {
       Object.defineProperty(viewport, 'height', { value: 500, configurable: true })
       viewport.dispatchEvent(new Event('resize'))
     })
-    await page.waitForFunction((s) => document.querySelector(s)?.getBoundingClientRect().height === 500, MENU)
+    await page.waitForFunction((s) => document.querySelector(s)?.getBoundingClientRect().bottom === 500, part('list'))
+    // The surface goes on behind the keyboard: the page does not show at its round corners.
+    expect(await box(page, MENU)).toEqual({ x: 0, y: 0, width: 390, height: 800 })
     await page.locator(part('item')).last().scrollIntoViewIfNeeded()
     const last = await page.locator(part('item')).last().boundingBox()
     expect((last?.y ?? 999) + (last?.height ?? 0)).toBeLessThanOrEqual(500)
@@ -218,7 +248,7 @@ describe.concurrent('CommandMenu in Chrome', () => {
     expect(await focused()).toBe('Open')
   })
 
-  it('command-menu/end: a long label goes to more lines, and it is not cut', async () => {
+  it('command-menu/end: a long label and a long detail go to more lines, and the label keeps half of the row or more', async () => {
     const page = await client.open()
     await show(page, 'long')
     const label = page.locator(part('label')).first()
@@ -226,13 +256,10 @@ describe.concurrent('CommandMenu in Chrome', () => {
     const [text, detail, item] = [await label.boundingBox(), await box(page, part('detail')), await box(page, part('item'))]
     expect((text?.x ?? 0) + (text?.width ?? 0)).toBeLessThanOrEqual(detail.x)
     expect(item.x + item.width - (detail.x + detail.width)).toBeCloseTo(8, 0)
-  })
-
-  it('command-menu/end: a long detail goes to more lines, and the label keeps half of the row or more', async () => {
     for (const width of [320, 1280]) {
-      const page = await client.open({ width, height: 700 })
-      await show(page, 'details')
-      const rows = await page.locator(part('item')).evaluateAll((items) =>
+      const other = await client.open({ width, height: 700 })
+      await show(other, 'details')
+      const rows = await other.locator(part('item')).evaluateAll((items) =>
         items.map((item) => {
           const [label, detail] = ['label', 'detail'].map((name) => (item.querySelector(`[data-part="${name}"]`) as HTMLElement).getBoundingClientRect()) as [DOMRect, DOMRect]
           const row = item.getBoundingClientRect()
@@ -240,10 +267,21 @@ describe.concurrent('CommandMenu in Chrome', () => {
           return { label: label.width / row.width, height: row.height, gap: detail.left - label.right, end: Math.round(row.right - detail.right), cut: part.scrollWidth > part.clientWidth + 1 }
         }),
       )
-      expect(rows.map(({ label, gap, end, cut }) => [label >= 0.5, gap >= 0, end, cut])).toEqual(Array(3).fill([true, true, 8, false]))
+      expect(rows.slice(0, 3).map(({ label, gap, end, cut }) => [label >= 0.5, gap >= 0, end, cut])).toEqual(Array(3).fill([true, true, 8, false]))
       // A short detail stays on one line.
       expect(rows[2]?.height).toBe(32)
-      await page.close()
+      // A detail and a key: in a small window, the key does not show. The label does not divide a word.
+      const [key] = await other.locator(part('shortcut')).evaluateAll((all) => all.map((el) => (el as HTMLElement).checkVisibility()))
+      const words = await other.locator(part('label')).nth(3).evaluate((el) => {
+        const [text, range] = [(el.firstElementChild as Element).firstChild as Text, document.createRange()]
+        return text.data.split(' ').map((word) => {
+          range.setStart(text, text.data.indexOf(word))
+          range.setEnd(text, text.data.indexOf(word) + word.length)
+          return range.getClientRects().length
+        })
+      })
+      expect([key, words]).toEqual([width === 1280, [1, 1, 1, 1]])
+      await other.close()
     }
   })
 

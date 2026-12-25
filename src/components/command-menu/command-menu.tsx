@@ -5,12 +5,15 @@ import { Dialog as Base } from '@base-ui/react/dialog'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { type CSSProperties, type ReactElement, type Ref, useCallback, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { useBack } from '@monorithm/react/hooks/use-back'
+import { nearestFocusable } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { cx } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { useKeyboardInset } from '../action-bar/action-bar.keyboard'
-import { axesOf, NO_AXES } from '../popover/popover.axes'
-import { type CommandMenuKeys, keyShortcuts, useBack, useCommandKeys } from './command-menu.keys'
+import { type CommandMenuKeys, keyShortcuts, useCommandKeys } from './command-menu.keys'
 import { CommandList } from './command-menu.list'
 import { matchCommands } from './command-menu.match'
 import { type CommandMenuCommand, type CommandMenuGroup, type CommandMenuMessages, commandMenuMessages } from './command-menu.types'
@@ -61,14 +64,13 @@ export function CommandMenu({
   // The description and the data attributes go to the surface.
   ...native
 }: CommandMenuProps) {
-  const messages = { ...commandMenuMessages, ...ownMessages }
+  const messages = withMessages(commandMenuMessages, ownMessages)
   const emit = useMoment('command-menu')
   const [state, setState] = useState(defaultOpen)
   const [query, setQuery] = useState('')
-  const [axes, setAxes] = useState(NO_AXES)
   const controlled = openProp !== undefined
   const open = openProp ?? state
-  const keyboard = useKeyboardInset(open)
+  const { height: keyboard } = useKeyboardInset(open)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const placeRef = useRef<HTMLSpanElement>(null)
   const surfaceId = useId()
@@ -88,6 +90,7 @@ export function CommandMenu({
   const origin = useRef<HTMLElement | null>(null)
   const returned = useRef(false)
   const place = () => triggerRef.current ?? placeRef.current
+  const axes = useOverlayAxes(open, place)
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -106,6 +109,7 @@ export function CommandMenu({
   }
 
   useCommandKeys({ keys: openKeys, open, place, onToggle: () => setOpen(!open) })
+  // command-menu/phone: Back closes the menu.
   useBack(open, () => setOpen(false))
 
   // command-menu/moment: open at the first frame of the entrance, close at the first frame of the exit.
@@ -122,12 +126,21 @@ export function CommandMenu({
     if (!surfaceRef.current?.contains(active)) {
       origin.current = active instanceof HTMLElement && active !== document.body ? active : triggerRef.current
     }
-    setAxes(axesOf(place()))
     reset()
   })
   useLayoutEffect(() => {
     if (open) onOpen()
   }, [open])
+
+  /**
+   * command-menu/focus: the place that the user came from. If the app removed or hid it while the menu was open, the trigger
+   * gets the focus, or the item that is the nearest one to the menu in the page. Null: the user came from no item.
+   */
+  const placeToReturn = () => {
+    const from = origin.current
+    if (!from || (from.isConnected && !from.closest('[hidden], [inert]'))) return from
+    return triggerRef.current ?? (placeRef.current && nearestFocusable(placeRef.current))
+  }
 
   // command-menu/select: the menu closes, the focus goes back, and then the app does the command. Thus a command can move
   // the focus, and a dialog that it opens knows the place of the user.
@@ -135,15 +148,24 @@ export function CommandMenu({
     emit('select')
     returned.current = true
     flushSync(() => setOpen(false))
+    const back = placeToReturn()
     if (wasOpen.current) returned.current = false
-    else if (origin.current) origin.current.focus({ preventScroll: true })
+    else if (back) back.focus({ preventScroll: true })
     else inputRef.current?.blur()
     command.onSelect()
   }
 
   // command-menu/focus: Base UI returns the focus after the exit. It does not take the focus from a command, or from a
   // place that the app selected.
-  const finalFocus = () => !returned.current && (document.activeElement === document.body || surfaceRef.current?.contains(document.activeElement) === true)
+  const finalFocus = () => {
+    const { activeElement, body } = document
+    if (returned.current || !(activeElement === body || surfaceRef.current?.contains(activeElement))) return false
+    const back = placeToReturn()
+    if (back || !origin.current) return back ?? true
+    // The dialog hides the page from assistive technology until the end of this change. Then the nearest item is there.
+    queueMicrotask(() => placeToReturn()?.focus({ preventScroll: true }))
+    return false
+  }
 
   const shown = useMemo(() => (filter ? matchCommands(groups, query) : groups.filter((group) => group.commands.length > 0)), [filter, groups, query])
 
@@ -174,6 +196,7 @@ export function CommandMenu({
                 groups={shown}
                 query={query}
                 onQuery={change}
+                filter={filter}
                 loading={loading}
                 messages={messages}
                 inputRef={inputRef}

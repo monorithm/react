@@ -2,11 +2,12 @@
 // autocomplete) gives the combobox, the listbox, the active option, and the arrow keys. It must be in a Dialog.Popup.
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Dialog } from '@base-ui/react/dialog'
-import { type RefObject, useEffect, useMemo, useState } from 'react'
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { IconClose, IconSearch } from '@monorithm/react/icons'
 import { matchParts } from '../combobox/combobox.match'
 import { useSettled } from '../combobox/combobox.search'
 import { SEARCH_LOADING } from '../combobox/combobox.types'
+import { useActiveCommand } from './command-menu.active'
 import type { CommandMenuCommand, CommandMenuGroup, CommandMenuMessages } from './command-menu.types'
 import {
   commandClose,
@@ -23,6 +24,7 @@ import {
   commandInput,
   commandItem,
   commandItemIcon,
+  commandItemKey,
   commandItemLabel,
   commandKey,
   commandList,
@@ -35,6 +37,8 @@ interface CommandListProps {
   groups: readonly CommandMenuGroup[]
   query: string
   onQuery: (query: string) => void
+  /** false: the app or its server finds the commands. */
+  filter: boolean
   loading: boolean
   messages: CommandMenuMessages
   inputRef: RefObject<HTMLInputElement | null>
@@ -55,15 +59,20 @@ function useSlow(loading: boolean): boolean {
   return loading && slow
 }
 
-export function CommandList({ groups, query, onQuery, loading, messages, inputRef, onRun }: CommandListProps) {
+export function CommandList({ groups, query, onQuery, filter, loading, messages, inputRef, onRun }: CommandListProps) {
   const text = query.trim()
   const slow = useSlow(loading)
-  const items = useMemo(() => groups.map((group) => ({ label: group.label, items: group.commands })), [groups])
+  const items = useMemo(() => {
+    let start = 0
+    return groups.map(({ label, commands }) => ({ label, items: commands, start: (start += commands.length) - commands.length }))
+  }, [groups])
   const total = groups.reduce((sum, group) => sum + group.commands.length, 0)
   const none = total === 0 && text !== '' && !loading
   // command-menu/count and command-menu/loading: one live region tells the result after the user stops typing.
   const result = slow ? messages.loading : loading || text === '' ? '' : none ? messages.empty(text) : messages.count(total)
   const settled = useSettled(result)
+  const listRef = useRef<HTMLDivElement>(null)
+  const choose = useActiveCommand({ list: listRef, ids: groups.flatMap((group) => group.commands.map((command) => command.id)), query, filter, loading })
   return (
     <Autocomplete.Root
       open
@@ -73,6 +82,9 @@ export function CommandList({ groups, query, onQuery, loading, messages, inputRe
       // command-menu/keyboard: one command is always active, and the pointer can leave the list.
       autoHighlight="always"
       keepHighlight
+      onItemHighlighted={(command, { reason }) => {
+        if (command && reason !== 'none') choose(command.id)
+      }}
       itemToStringValue={(command: CommandMenuCommand) => command.label}
       value={query}
       onValueChange={(next, { reason }) => {
@@ -114,14 +126,17 @@ export function CommandList({ groups, query, onQuery, loading, messages, inputRe
           {none ? messages.empty(text) : messages.loading}
         </div>
       ) : null}
-      <Autocomplete.List data-part="list" aria-label={messages.label} aria-busy={loading || undefined} hidden={total === 0} className={commandList}>
-        {(group: { label: string; items: readonly CommandMenuCommand[] }) => (
+      <Autocomplete.List ref={listRef} data-part="list" aria-label={messages.label} aria-busy={loading || undefined} hidden={total === 0} className={commandList}>
+        {(group: (typeof items)[number]) => (
           <Autocomplete.Group key={group.label} items={group.items} data-part="group" className={commandGroup}>
             <Autocomplete.GroupLabel data-part="group-label" className={commandGroupLabel}>
               {group.label}
             </Autocomplete.GroupLabel>
             <Autocomplete.Collection>
-              {(command: CommandMenuCommand) => <CommandItem key={command.id} command={command} query={text} onRun={onRun} />}
+              {(command: CommandMenuCommand, index) => (
+                // The place in the full list. Without it, Base UI counts the commands some time after a group moves.
+                <CommandItem key={command.id} index={group.start + index} command={command} query={text} onRun={onRun} />
+              )}
             </Autocomplete.Collection>
           </Autocomplete.Group>
         )}
@@ -142,10 +157,18 @@ export function CommandList({ groups, query, onQuery, loading, messages, inputRe
   )
 }
 
-function CommandItem({ command, query, onRun }: { command: CommandMenuCommand; query: string; onRun: (command: CommandMenuCommand) => void }) {
+interface CommandItemProps {
+  command: CommandMenuCommand
+  index: number
+  query: string
+  onRun: (command: CommandMenuCommand) => void
+}
+
+function CommandItem({ command, index, query, onRun }: CommandItemProps) {
   return (
     <Autocomplete.Item
       value={command}
+      index={index}
       onClick={() => onRun(command)}
       data-part="item"
       aria-keyshortcuts={command.shortcut}
@@ -161,9 +184,9 @@ function CommandItem({ command, query, onRun }: { command: CommandMenuCommand; q
       {/* command-menu/direction: a text that starts with a number keeps its order, also in a different direction. */}
       <span data-part="label" className={commandItemLabel}>
         <bdi>
-          {matchParts(command.label, query).map((part, index) =>
+          {matchParts(command.label, query).map((part, i) =>
             part.hit ? (
-              <b key={index} data-part="match" className={commandHit}>
+              <b key={i} data-part="match" className={commandHit}>
                 {part.text}
               </b>
             ) : (
@@ -181,7 +204,7 @@ function CommandItem({ command, query, onRun }: { command: CommandMenuCommand; q
         </>
       ) : null}
       {command.shortcut ? (
-        <kbd aria-hidden="true" data-part="shortcut" className={commandKey}>
+        <kbd aria-hidden="true" data-part="shortcut" className={commandItemKey}>
           {command.shortcut}
         </kbd>
       ) : null}
