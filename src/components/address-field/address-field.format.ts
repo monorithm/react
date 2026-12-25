@@ -3,6 +3,8 @@
 import { formatPhone } from '../phone-field'
 import { localeCountry } from '../phone-field/phone-field.number'
 import type { AutoComplete, InputMode } from '../text-field/text-field.types'
+import type { AddressFieldValue } from './address-field'
+import type { AddressFieldLocationSpec } from './address-field.location'
 
 /** The values of an address: one text for each part. */
 export type AddressFieldTexts = Readonly<Record<string, string>>
@@ -78,11 +80,14 @@ export const usualParts: Record<string, Pick<AddressFieldPart, 'autoComplete' | 
 /** The parts that a different country keeps (address-field/keep). */
 const PERSONAL = ['name', 'phone', 'instructions']
 export const isPersonal = (part: string): boolean => PERSONAL.includes(part)
-export const personalValues = (values: AddressFieldTexts): AddressFieldTexts => Object.fromEntries(Object.entries(values).filter(([part]) => isPersonal(part)))
 
 /** A list that can come from the other values. */
 export const listOf = <Item,>(list: readonly Item[] | ((values: AddressFieldTexts) => readonly Item[]) | undefined, values: AddressFieldTexts): readonly Item[] =>
   (typeof list === 'function' ? list(values) : list) ?? []
+
+/** A location is possible: an area or a pin. With no pin, a region with no areas has no location (address-field/location). */
+export const hasLocation = ({ areas, pin }: AddressFieldLocationSpec, { values, location }: AddressFieldValue): boolean =>
+  pin !== false || location !== undefined || listOf(areas, values).length > 0
 
 export interface PartErrors {
   /** The error of an empty text, and of an empty list. */
@@ -101,29 +106,31 @@ export function partError(part: AddressFieldPart, text: string, values: AddressF
 export const countryName = (format: AddressFieldFormat, locale?: Intl.LocalesArgument): string =>
   format.name ?? new Intl.DisplayNames(locale, { type: 'region' }).of(format.country) ?? format.country
 
-const SIGNS = '[\\s,;/-]'
+/** A part in braces, or round brackets that have a part. */
+const PART = /(\([^(){}]*\{[^()]*\)|\{[^{}]*\})/
 /**
  * The lines of an address in the format of its country (address-field/lines). An empty part leaves no sign. The name of the
- * country is the last line for a reader in a different country.
+ * country is the last line for a reader in a different country. Show each line in its own element with dir="auto": then a
+ * number keeps its sequence in a right-to-left page.
  */
 export function addressLines(format: AddressFieldFormat, values: AddressFieldTexts, locale?: Intl.LocalesArgument): readonly string[] {
-  const lines = format.lines.map((line) => {
-    // An empty part takes the signs before it. At the start of the line, it takes the signs after it.
-    const parts = line.split(/(\{\w+\})/)
+  const fill = (line: string): string => {
     let text = ''
     let signs = ''
-    for (const piece of parts) {
-      const key = /^\{(\w+)\}$/.exec(piece)?.[1]
-      if (key === undefined) {
+    // A split gives the signs and the parts: each second piece is a part.
+    for (const [index, piece] of line.split(PART).entries()) {
+      if (index % 2 === 0) {
         signs = piece
         continue
       }
-      const value = values[key]?.trim() ?? ''
-      if (value !== '') text += (text === '' ? signs.replace(new RegExp(`^${SIGNS}+$`), '') : signs) + (key === 'phone' ? formatPhone(value, locale) : value)
-      signs = ''
+      const content = piece.slice(1, -1)
+      const value = piece.startsWith('(') ? fill(content).replace(/^.+$/, '($&)') : (values[content]?.trim() ?? '')
+      // An empty part takes the signs before it. At the start of the line, it takes the signs after it.
+      if (value !== '') text += (text === '' ? signs.replace(/^[\s,;/-]+$/, '') : signs) + (content === 'phone' ? formatPhone(value, locale) : value)
     }
     return text === '' ? '' : text + signs
-  })
+  }
+  const lines = format.lines.map(fill)
   if (format.country !== localeCountry(locale)) lines.push(countryName(format, locale))
   return lines.filter((line) => line !== '')
 }

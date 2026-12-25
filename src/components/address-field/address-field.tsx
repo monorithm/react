@@ -4,10 +4,12 @@
 // The state of the full address is in address-field.state.ts.
 import { type FocusEvent, type Ref, useId, useMemo, useRef } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Alert } from '../alert'
 import { dataOf } from '../combobox/combobox.control'
 import type { PhoneFieldMessages } from '../phone-field'
-import { type AddressFieldFormat, type AddressFieldTexts, countryName, isPersonal, type PartErrors } from './address-field.format'
+import { isCountry, regionWords } from '../phone-field/phone-field.number'
+import { type AddressFieldFormat, type AddressFieldTexts, countryName, hasLocation, isPersonal, type PartErrors } from './address-field.format'
 import {
   type AddressFieldLocation,
   AddressLocationField,
@@ -16,7 +18,7 @@ import {
   type AddressFieldLocationSpec,
 } from './address-field.location'
 import { AddressChoice, AddressPartField } from './address-field.part'
-import { LOCATION, useAddress } from './address-field.state'
+import { COUNTRY, LOCATION, useAddress } from './address-field.state'
 import { addressCell, addressForm, addressShare } from './address-field.variants'
 
 /** The value of an address: the country, the texts of its parts, and the location. */
@@ -55,13 +57,19 @@ export interface AddressFieldProps {
   /** The format of each country that the app accepts (address-field/formats). */
   formats: readonly AddressFieldFormat[]
   value?: AddressFieldValue
-  /** The first address. A reset of the form brings it back (address-field/reset). The default country is the region of the locale, or the first format. */
+  /**
+   * The first address. A reset of the form brings it back (address-field/reset). The default country is the region of the
+   * locale, or the first format. An address of a country with no format shows no country: the user selects one.
+   */
   defaultValue?: Partial<AddressFieldValue>
   /** Called at each change. `complete` is true when no necessary part is empty and each part is correct. */
   onValueChange?: (value: AddressFieldValue, details: { complete: boolean }) => void
   /** The area or the pin, when a person must find the place (address-field/location). */
   location?: AddressFieldLocationSpec
-  /** The locale of the page, for the names and for the default country. The default is the locale of the platform. */
+  /**
+   * The locale of the page, for the names and for the default country. The default is the locale of the platform. Always
+   * give it when a server renders the page: the locale of the server can be different.
+   */
   locale?: Intl.LocalesArgument
   messages?: Partial<AddressFieldMessages>
   disabled?: boolean
@@ -85,7 +93,7 @@ export interface AddressFieldProps {
 
 export function AddressField(props: AddressFieldProps) {
   const { label, formats, location: spec, locale, disabled, name, form } = props
-  const messages = { ...addressFieldMessages, ...props.messages }
+  const messages = withMessages(addressFieldMessages, props.messages)
   const root = useRef<HTMLDivElement>(null)
   const summaryId = useId()
   const address = useAddress(props, messages, root)
@@ -96,9 +104,12 @@ export function AddressField(props: AddressFieldProps) {
   const language = locale === undefined ? undefined : String(locale)
   const countries = useMemo(() => {
     const sequence = new Intl.Collator(locale)
-    return formats.map((item) => ({ value: item.country, label: countryName(item, locale) })).sort((a, b) => sequence.compare(a.label, b.label))
+    const wordsOf = regionWords(locale)
+    return formats
+      .map((item) => ({ value: item.country, label: countryName(item, locale), keywords: isCountry(item.country) ? wordsOf(item.country) : item.country }))
+      .sort((a, b) => sequence.compare(a.label, b.label))
   }, [formats, language])
-  const labelOf = (part: string) => (part === LOCATION ? spec?.label : parts.find((item) => item.part === part)?.label) ?? part
+  const labelOf = (part: string) => (part === COUNTRY ? messages.country : part === LOCATION ? spec?.label : parts.find((item) => item.part === part)?.label) ?? part
   const nameOf = (part: string) => (name === undefined ? undefined : `${name}.${part}`)
 
   return (
@@ -112,7 +123,7 @@ export function AddressField(props: AddressFieldProps) {
       aria-describedby={describedBy(props['aria-describedby'], sent.length > 0 && summaryId)}
       className={cx(addressForm, props.className)}
     >
-      <div data-part="country" data-name="country" className={cx(addressCell, addressShare.full)}>
+      <div data-part="country" data-name={COUNTRY} className={cx(addressCell, addressShare.full)}>
         <AddressChoice
           ref={props.ref}
           label={messages.country}
@@ -120,13 +131,15 @@ export function AddressField(props: AddressFieldProps) {
           value={format ? country : ''}
           onChange={address.changeCountry}
           help={format?.note}
+          // address-field/country: the app has no format for the country of a saved address.
+          error={address.shown.includes(COUNTRY) ? messages.missingOption : undefined}
           required
           autoComplete="country"
           disabled={disabled}
           disabledReason={props.disabledReason}
-          name={nameOf('country')}
+          name={nameOf(COUNTRY)}
           form={form}
-          {...address.focusOf('country')}
+          {...address.focusOf(COUNTRY)}
         />
       </div>
       {sent.length > 0 ? (
@@ -145,7 +158,7 @@ export function AddressField(props: AddressFieldProps) {
           <AddressPartField part={part} address={address} messages={messages} locale={locale} disabled={disabled} name={nameOf(part.part)} form={form} />
         </div>
       ))}
-      {spec ? (
+      {spec && hasLocation(spec, address.value) ? (
         <AddressLocationField
           key={`${round}-${country}`}
           spec={spec}

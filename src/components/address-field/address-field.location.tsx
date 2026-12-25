@@ -29,9 +29,9 @@ export interface AddressFieldLocationSpec {
   label: string
   /** The address is not complete with no location. */
   required?: boolean
-  /** The areas, for example the delivery zones of the region. With no areas, only a pin is possible. */
+  /** The areas, for example the delivery zones of the region. With no areas, only a pin is possible. A saved area that is not in the list stays. */
   areas?: readonly AddressFieldOption[] | ((values: AddressFieldTexts) => readonly AddressFieldOption[])
-  /** A pin is possible. The default is true with no areas. */
+  /** A pin is possible. The default is true with no areas. With false, a region with no areas has no location. */
   pin?: boolean
   /** Who sees the pin. It shows before the user selects the location button. */
   pinHelp?: string
@@ -75,13 +75,15 @@ export const addressLocationMessages: AddressFieldLocationMessages = {
 
 /** The code of the Geolocation API for a refused permission. */
 const REFUSED = 1
+/** The device gives an error after this time, in ms. With no limit, a device with no signal can wait and never answer. */
+const LOCATE_TIME = 30_000
 const locateDevice = (): Promise<AddressFieldPosition> =>
   new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) return reject(new Error('No geolocation'))
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
       reject,
-      { enableHighAccuracy: true },
+      { enableHighAccuracy: true, timeout: LOCATE_TIME },
     )
   })
 
@@ -102,12 +104,15 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
   const errorId = useId()
   const helpId = useId()
   const value = address.value.location
-  const areas = listOf(spec.areas, address.value.values)
-  const canPin = spec.pin ?? areas.length === 0
+  const pin = value?.type === 'pin' ? value : undefined
+  const area = value?.type === 'area' ? value.area : null
+  const list = listOf(spec.areas, address.value.values)
+  // address-field/location: a saved location stays and shows, also when the app does not have it now.
+  const areas = area === null || list.some((option) => option.value === area) ? list : [...list, { value: area, label: area }]
+  const canPin = pin !== undefined || (spec.pin ?? list.length === 0)
   // With no selection of the user, an area comes first: it needs no permission.
   const [selected, setSelected] = useState(value?.type)
   const type = areas.length === 0 ? 'pin' : canPin ? (value?.type ?? selected ?? 'area') : 'area'
-  const pin = value?.type === 'pin' ? value : undefined
 
   const [state, setState] = useState<'idle' | 'locating' | 'refused' | 'failed'>('idle')
   // A late answer changes nothing after the user selects an area or leaves the page, and in a disabled field.
@@ -128,7 +133,8 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
   const locate = () => {
     const current = (request.current += 1)
     setState('locating')
-    ;(spec.locate ?? locateDevice)().then(
+    // A function of the app can also stop with an error before it gives its promise.
+    new Promise<AddressFieldPosition>((resolve) => resolve((spec.locate ?? locateDevice)())).then(
       (position) => {
         if (current !== request.current) return
         setPin(position)
@@ -198,11 +204,11 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
           <RadioGroup
             label={messages.areas}
             help={messages.areaHelp}
-            value={value?.type === 'area' ? value.area : null}
+            value={area}
             required={spec.required}
             disabled={disabled}
             aria-describedby={error}
-            onValueChange={(area) => address.changeLocation(area === null ? undefined : { type: 'area', area })}
+            onValueChange={(next) => address.changeLocation(next === null ? undefined : { type: 'area', area: next })}
           >
             {areas.map((option) => (
               <Radio key={option.value} value={option.value} label={option.label} />
@@ -235,7 +241,7 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
         )}
       </div>
       {wrong ? <ChoiceMessage id={errorId} error={messages.missingLocation} helpClass={fieldHelp} /> : null}
-      {name && value?.type === 'area' ? <input type="hidden" name={`${name}.area`} form={form} value={value.area} disabled={disabled} /> : null}
+      {name && area !== null ? <input type="hidden" name={`${name}.area`} form={form} value={area} disabled={disabled} /> : null}
       {name && pin ? (
         <>
           <input type="hidden" name={`${name}.latitude`} form={form} value={pin.latitude} disabled={disabled} />

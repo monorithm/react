@@ -9,8 +9,10 @@ import { type ComboboxControlProps, useGroupFocus, useSame } from '../combobox/c
 import { hasSummary, useFormCheck } from '../combobox/combobox.error'
 import { localeCountry } from '../phone-field/phone-field.number'
 import type { AddressFieldProps, AddressFieldValue } from './address-field'
-import { type AddressFieldFormat, type AddressFieldTexts, listOf, partError, type PartErrors, personalValues } from './address-field.format'
+import { type AddressFieldFormat, type AddressFieldTexts, hasLocation, isPersonal, listOf, partError, type PartErrors } from './address-field.format'
 
+/** The name of the country. */
+export const COUNTRY = 'country'
 /** The part with the phone number. */
 export const PHONE = 'phone'
 /** The name of the location. The other names are the parts of the country. */
@@ -41,8 +43,8 @@ function stopSearch(search: Search | undefined) {
 }
 
 export interface AddressState extends Errors {
-  /** The value that shows: its country has a format. */
   value: AddressFieldValue
+  /** The format of the country. Undefined: the app has no format for the country of the value (address-field/country). */
   format: AddressFieldFormat | undefined
   /** The number of the resets. It is in the React key of each part: after a reset, a part has no old text and no old state. */
   round: number
@@ -71,17 +73,20 @@ function controlOf(cell: Element | undefined): HTMLElement | undefined {
 
 export function useAddress(props: AddressFieldProps, texts: PartErrors, root: RefObject<HTMLElement | null>): AddressState {
   const { formats, defaultValue, onValueChange, location: spec, locale, disabled = false, form } = props
-  const formatOf = (country: string) => formats.find((format) => format.country === country) ?? formats[0]
-  /** The full value. The default country is the region of the locale, or the first format (address-field/country). */
-  const addressOf = (start: Partial<AddressFieldValue> = {}): AddressFieldValue => {
-    const country = start.country ?? localeCountry(locale)
-    return { country: formatOf(country)?.country ?? country, values: start.values ?? NO_TEXTS, location: start.location }
+  const formatOf = (country: string) => formats.find((format) => format.country === country)
+  /**
+   * The full value. With no country, it has the region of the locale, or the first format (address-field/country). A country
+   * with no format stays: an address never gets a different country without the user.
+   */
+  const addressOf = ({ country, values = NO_TEXTS, location }: Partial<AddressFieldValue>): AddressFieldValue => {
+    const region = localeCountry(locale)
+    return { country: country || (formatOf(region) ?? formats[0])?.country || region, values, location }
   }
 
   const given = useSame(props.value)
-  const [first, setFirst] = useState(() => addressOf(defaultValue ?? given))
+  const [first, setFirst] = useState<Partial<AddressFieldValue>>(defaultValue ?? given ?? {})
   const [inner, setInner] = useState(first)
-  const value = given ? addressOf(given) : inner
+  const value = addressOf(given ?? inner)
   const { country } = value
   // The last value, also before the next render: one press can change two parts.
   const latest = useRef(value)
@@ -93,10 +98,10 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   /** The names of the parts with an error, in the sequence of the country. A phone number that is not complete has no value. */
   const wrongOf = (address: AddressFieldValue, open = incomplete): Names => {
     const { values } = address
-    const names = (formatOf(address.country)?.parts ?? [])
-      .filter((part) => (part.part === PHONE && open && !values[PHONE]) || partError(part, values[part.part] ?? '', values, texts) !== undefined)
-      .map((part) => part.part)
-    return spec?.required && !address.location ? [...names, LOCATION] : names
+    const names = formatOf(address.country)
+      ?.parts.filter((part) => (part.part === PHONE && open && !values[PHONE]) || partError(part, values[part.part] ?? '', values, texts) !== undefined)
+      .map((part) => part.part) ?? [COUNTRY]
+    return spec?.required && !address.location && hasLocation(spec, address) ? [...names, LOCATION] : names
   }
   const wrong = wrongOf(value)
 
@@ -121,8 +126,9 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   }, [incomplete])
 
   const [phone, setPhone] = useState(0)
-  // address-field/keep: each country keeps its values while the form is open.
+  // address-field/keep: each country keeps its values while the form is open. The personal values go to each country that has them.
   const kept = useRef<Record<string, Omit<AddressFieldValue, 'country'>>>({})
+  const personal = useRef(NO_TEXTS)
 
   const changeCountry = (next: string) => {
     const { country: before, values, location } = latest.current
@@ -131,7 +137,10 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
     setErrors(NO_ERRORS)
     if (!values[PHONE] && !incomplete) setPhone((now) => now + 1)
     const old = kept.current[next]
-    tell({ country: next, values: { ...old?.values, ...personalValues(values) }, location: old?.location })
+    const only = (texts: AddressFieldTexts, keep: (name: string) => boolean) => Object.fromEntries(Object.entries(texts).filter(([name]) => keep(name)))
+    personal.current = { ...personal.current, ...only(values, isPersonal) }
+    const shows = (name: string) => formatOf(next)?.parts.some((part) => part.part === name) === true
+    tell({ country: next, values: { ...old?.values, ...only(personal.current, shows) }, location: old?.location })
   }
 
   const changePart = (name: string, text: string) => {
@@ -193,7 +202,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   const cellOf = (name: string | null | undefined) => [...(root.current?.children ?? [])].find((cell) => cell.getAttribute('data-name') === name)
   const group = useGroupFocus(props)
   // address-field/focus-stays: the nearest part, or the country when the part is not in the new country.
-  useKeptFocus(root, () => controlOf(cellOf(group.last.current)) ?? controlOf(cellOf('country')))
+  useKeptFocus(root, () => controlOf(cellOf(group.last.current)) ?? controlOf(cellOf(COUNTRY)))
 
   /** address-field/error-timing: the error of one part, after its blur. */
   const examine = (name: string) => {
@@ -230,15 +239,12 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   // has its own summary, and it takes the focus.
   useFormCheck(
     root,
-    (event) => {
+    (owner) => {
       const names = disabled ? NONE : wrongOf(latest.current)
       if (names.length === 0) return false
-      const summary = hasSummary(event.target)
       // The summary moves the parts down, thus it shows before the focus moves.
-      flushSync(() => setErrors({ shown: names, sent: summary ? NONE : names }))
-      // The first field that stops the form gets the focus. It can be a field before the address.
-      if (!summary && (!event.defaultPrevented || root.current?.contains(document.activeElement))) controlOf(cellOf(names[0]))?.focus()
-      return true
+      flushSync(() => setErrors({ shown: names, sent: hasSummary(owner) ? NONE : names }))
+      return controlOf(cellOf(names[0])) ?? null
     },
     form,
   )
@@ -249,7 +255,8 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
     (setByApp) => {
       stopAll()
       kept.current = {}
-      const start = setByApp ? latest.current : defaultValue ? addressOf(defaultValue) : first
+      personal.current = NO_TEXTS
+      const start = setByApp ? latest.current : addressOf(defaultValue ?? first)
       setFirst(start)
       setErrors(NO_ERRORS)
       setRound((now) => now + 1)
