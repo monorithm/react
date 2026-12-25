@@ -3,6 +3,7 @@
 // jsdom cannot compute: the sizes, the colors, the direction, and the motion.
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
@@ -39,7 +40,7 @@ describe('Progress and skeleton', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'progress/role', 'progress/name', 'progress/value-text', 'progress/indeterminate', 'progress/spinner-name',
-      'progress/skeleton-busy', 'progress/announce-once', 'progress/keyboard', 'progress/focus', 'progress/target',
+      'progress/skeleton-busy', 'progress/announce-once', 'progress/keyboard', 'progress/focus', 'progress/focus-stays', 'progress/target',
       'progress/size', 'progress/bar', 'progress/label', 'progress/value-sign', 'progress/density', 'progress/done',
       'progress/direction', 'progress/media-timeline', 'progress/spinner-direction', 'progress/shimmer-direction',
       'progress/bar-motion', 'progress/indeterminate-motion', 'progress/spinner-use', 'progress/spinner-delay',
@@ -322,12 +323,12 @@ describe('Progress and skeleton', () => {
   it('progress/direction: the percentage has the digits of the locale; the fill grows from the start side', () => {
     const { container } = render(
       <div dir="rtl">
-        <ProgressBar label="رفع 3 صور" value={64} locale="ar-EG" />
+        <ProgressBar label={'\u0631\u0641\u0639 3 \u0635\u0648\u0631'} value={64} locale="ar-EG" />
       </div>,
     )
     // The Arabic percent sign comes with a letter mark (U+061C) for the direction of the text.
-    expect(container.querySelector('[data-part="value"]')?.textContent).toMatch(/^٦٤٪/)
-    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toMatch(/^٦٤٪/)
+    expect(container.querySelector('[data-part="value"]')?.textContent).toMatch(/^\u0666\u0664\u066a/)
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toMatch(/^\u0666\u0664\u066a/)
     // The origin of the scale is the start side: the right side in right-to-left (measured in Chrome).
     expect(fill(container).className).toContain('rtl:origin-right')
   })
@@ -532,6 +533,7 @@ describe('Progress and skeleton', () => {
   })
 
   it('progress/no-disabled: no part has a disabled state or the disabled opacity', () => {
+    const control = { disabled: true, 'aria-disabled': true }
     // @ts-expect-error progress/no-disabled: the bar has no disabled prop.
     const bar = <ProgressBar label="Uploading 3 photos" value={10} disabled />
     // @ts-expect-error progress/no-disabled: the spinner has no disabled prop.
@@ -541,6 +543,8 @@ describe('Progress and skeleton', () => {
         {bar}
         {spinner}
         <Skeleton label="Loading products" loading shapes={<Card />} />
+        {/* A spread of the props of a control. */}
+        <Skeleton label="Loading orders" loading shapes={<SkeletonShape {...control} />} {...control} />
       </>,
     )
     expect(container.innerHTML).not.toMatch(/disabled/)
@@ -564,5 +568,47 @@ describe('Progress and skeleton', () => {
   it('progress/use and progress/steps: the choice of a bar, a spinner, or a timeline is a rule for the screen (review)', () => {
     expect(level('progress/use')).toBe('SHOULD')
     expect(level('progress/steps')).toBe('SHOULD')
+  })
+
+  it('progress/role: the ref gives the root, and the other attributes arrive at each component', () => {
+    const bar = createRef<HTMLDivElement>()
+    const region = createRef<HTMLDivElement>()
+    const spans = [createRef<HTMLSpanElement>(), createRef<HTMLSpanElement>()] as const
+    const own = (id: string) => ({ id, className: 'own', 'aria-describedby': 'hint', 'data-testid': id })
+    render(
+      <div>
+        <ProgressBar ref={bar} label="Uploading 3 photos" value={64} {...own('bar')} />
+        <Skeleton ref={region} label="Loading products" loading shapes={<SkeletonShape ref={spans[0]} {...own('shape')} />} {...own('region')} />
+        <Spinner ref={spans[1]} label="Saving" {...own('spinner')} />
+      </div>,
+    )
+    const refs = { bar, region, shape: spans[0], spinner: spans[1] }
+    for (const [id, ref] of Object.entries(refs)) {
+      expect(ref.current).toBe(screen.getByTestId(id))
+      expect(ref.current?.classList.contains('own')).toBe(true)
+      // The id and the description of a bar are on the element with the role.
+      const element = id === 'bar' ? screen.getByRole('progressbar') : ref.current
+      expect([element?.id, element?.getAttribute('aria-describedby')]).toEqual([id, 'hint'])
+    }
+  })
+
+  it('progress/focus-stays: a new load removes the content with the focus; the focus goes to the nearest item outside the region', () => {
+    const page = (loading: boolean, after: boolean) => (
+      <div>
+        <button type="button">Filter</button>
+        <Skeleton label="Loading products" loading={loading} shapes={<Card />}>
+          <button type="button">Load again</button>
+        </Skeleton>
+        {after ? <button type="button">Help</button> : null}
+      </div>
+    )
+    const { rerender } = render(page(false, true))
+    act(() => screen.getByRole('button', { name: 'Load again' }).focus())
+    rerender(page(true, true))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help' }))
+    rerender(page(false, false))
+    act(() => screen.getByRole('button', { name: 'Load again' }).focus())
+    rerender(page(true, false))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter' }))
   })
 })

@@ -1,15 +1,18 @@
 // The skeleton of the language (contract: ir/contracts/progress.json, variant skeleton): the region that loads and its
 // shapes. The shapes have the layout of the real content. Assistive technology does not read them: the region tells
 // that it is busy, and the announcer tells the loading text.
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
+import { type CSSProperties, type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Announcer } from './progress.announcer'
 import { ProgressMotion, SHIMMER_COUNT, SHIMMER_LIMIT } from './progress.motion'
+import { type ProgressNativeProps, withoutDisabled } from './progress.native'
 import { shapeBase, shapeRadii, shapeText, skeletonRegion, skeletonStatus } from './progress.variants'
+import { nearestFocusable, useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { cx } from '@monorithm/react/lib/cx'
 
 export type SkeletonRadius = keyof typeof shapeRadii
 
-export interface SkeletonProps {
+/** The other attributes, for example data-testid, go to the region. */
+export interface SkeletonProps extends ProgressNativeProps<HTMLDivElement> {
   /** The name of the region while it loads: the content, for example "Loading products" (progress/name). */
   label: string
   /** True while the app loads the content. The region shows the shapes and is busy (progress/skeleton-busy). */
@@ -26,12 +29,18 @@ export interface SkeletonProps {
   /** The result, for example "24 products". The announcer tells it one time when the content shows (progress/announce-once). */
   resultLabel?: string
   className?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 /** The phase of the load, for the announcer: no load yet, a load, or the end of a load. */
 type Phase = 'idle' | 'loading' | 'done'
 
-export function Skeleton({ label, loading, shapes, children, statusLabel, resultLabel, className }: SkeletonProps) {
+export function Skeleton({ label, loading, shapes, children, statusLabel, resultLabel, className, ref, ...native }: SkeletonProps) {
+  const region = useRef<HTMLDivElement>(null)
+  useImperativeHandle(ref, () => region.current as HTMLDivElement, [])
+  // progress/focus-stays: a new load removes the content. The region is not a stop of the focus (progress/focus), thus the
+  // focus goes to the nearest item outside the region.
+  useKeptFocus(region, () => region.current && nearestFocusable(region.current))
   const [phase, setPhase] = useState<Phase>(loading ? 'loading' : 'idle')
   if (loading && phase !== 'loading') setPhase('loading')
   if (!loading && phase === 'loading') setPhase('done')
@@ -48,6 +57,8 @@ export function Skeleton({ label, loading, shapes, children, statusLabel, result
   return (
     <>
       <div
+        {...withoutDisabled(native)}
+        ref={region}
         data-mono="progress"
         data-variant="skeleton"
         data-part="region"
@@ -81,9 +92,11 @@ export function Skeleton({ label, loading, shapes, children, statusLabel, result
   )
 }
 
-export type SkeletonShapeProps = {
+/** The other attributes, for example data-testid, go to the shape. */
+export type SkeletonShapeProps = ProgressNativeProps<HTMLSpanElement> & {
   className?: string
   style?: CSSProperties
+  ref?: Ref<HTMLSpanElement>
 } & (
   | {
       /** A line of text (the default): one line high, with the small radius (progress/skeleton-shape). Give the width with className. */
@@ -99,9 +112,11 @@ export type SkeletonShapeProps = {
 )
 
 /** A placeholder with the size, the position, and the radius of one item of the content. */
-export function SkeletonShape({ kind = 'text', radius, className, style }: SkeletonShapeProps) {
+export function SkeletonShape({ kind = 'text', radius, className, style, ref, ...native }: SkeletonShapeProps) {
   return (
     <span
+      {...withoutDisabled(native)}
+      ref={ref}
       aria-hidden="true"
       data-part="shape"
       data-kind={kind}
