@@ -7,6 +7,10 @@ import { cardShape, cardShapeRadius } from './card.variants'
 
 /** The other attributes, for example data-testid, go to the root of the part. */
 export interface CardBodyProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  /**
+   * The content. In a content card, the price and the stock are on one line, and the stock is a Badge with text, for example
+   * "In stock" or "Sold out" (card/content-counter). Do not show an item that is not available as available (card/availability).
+   */
   children: ReactNode
   className?: string
   ref?: Ref<HTMLDivElement>

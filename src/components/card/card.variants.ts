@@ -93,12 +93,15 @@ export const cardMedia = [
   'relative -mx-(--card-padding) -mt-(--card-padding) overflow-hidden rounded-t-mono-lg',
   '[&_img]:block [&_img]:w-full [&_img]:object-cover',
 ].join(' ')
+/** card/content-counter: the photo counter, and a badge of the app on the photo, are text at the two top corners. */
+export const cardMediaLabel = 'absolute top-(--mono-card-media-inset) rounded-mono-full px-(--mono-card-media-badge-padding-inline) text-mono-caption'
 /**
- * card/content-counter: the photo counter and the stock badge are text on the surface fill. The counter is at the start
- * corner, thus at the top right in right-to-left (card/direction). The badge is at the end corner.
+ * The counter is at the start corner, thus at the top right in right-to-left (card/direction). It has the colors of a label
+ * on a picture, which are the same in the two themes.
  */
-export const cardMediaLabel =
-  'absolute top-(--mono-card-media-inset) rounded-mono-full bg-mono-surface px-(--mono-card-media-badge-padding-inline) text-mono-caption text-mono-fg-strong'
+export const cardMediaCounter = 'start-(--mono-card-media-inset) bg-mono-media-scrim text-mono-media-fg'
+/** The badge is at the end corner, on the surface fill. */
+export const cardMediaBadge = 'end-(--mono-card-media-inset) bg-mono-surface text-mono-fg-strong'
 
 /**
  * card/loading: a shape of the skeleton. The part keeps its layout but does not show, thus the card keeps its size. The
@@ -108,9 +111,13 @@ export const cardMediaLabel =
 export const cardShape = [
   'invisible relative overflow-hidden',
   "before:visible before:absolute before:inset-0 before:bg-mono-selected before:content-['']",
-  "after:visible after:absolute after:inset-0 after:content-['']",
+  // At rest, the band is out of the shape. Thus no band stays on the shape when the shimmer stops.
+  "after:visible after:absolute after:inset-0 after:-translate-x-full after:content-['']",
   'after:bg-linear-to-r after:from-transparent after:via-mono-skeleton-shimmer after:to-transparent',
-  'after:animate-[mono-card-shimmer_var(--mono-duration-shimmer)_var(--mono-easing-linear)_infinite_var(--card-shimmer-direction,normal)]',
+  // The shimmer stops after the shimmer limit: the card sets --card-shimmer-count, the number of loops in the limit.
+  'after:animate-[mono-card-shimmer_var(--mono-duration-shimmer)_var(--mono-easing-linear)_var(--card-shimmer-count)_var(--card-shimmer-direction,normal)]',
+  // After the limit, the shimmer does not start again, for example when the card was hidden and shows again.
+  'in-data-[expired]:after:hidden',
   // In right-to-left, the shimmer moves from the right to the left.
   'rtl:[--card-shimmer-direction:reverse]',
   // card/motion: reduced motion has no shimmer.
@@ -118,6 +125,18 @@ export const cardShape = [
 ].join(' ')
 /** The radius of a shape: the small radius (the shape radius of progress). */
 export const cardShapeRadius = 'rounded-mono-sm'
+
+/**
+ * card/loading: the status text after the shimmer limit, at the center of the card. It is absolute, thus the card keeps its
+ * size, and a long text wraps between the paddings. It has the surface fill below it: on the shape color, the muted text
+ * has a contrast of less than 4.5 in the light theme. A press goes through it. A group of cards has one status text: as the
+ * shapes of a Skeleton, the cards show none, and assistive technology does not read them.
+ */
+export const cardStatus = [
+  'in-data-[part=shapes]:hidden',
+  'pointer-events-none absolute inset-(--card-padding) m-auto size-fit rounded-mono-sm bg-mono-surface',
+  'px-(--mono-space-2) py-(--mono-space-1) text-center text-mono-small text-mono-fg-muted wrap-anywhere',
+].join(' ')
 
 /** The keyframes of the shimmer. The motion changes only the transform. */
 export const cardShimmerKeyframes = '@keyframes mono-card-shimmer{from{translate:-100% 0}to{translate:100% 0}}'
