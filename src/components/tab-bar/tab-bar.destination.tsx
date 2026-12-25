@@ -5,7 +5,7 @@ import { type AnchorHTMLAttributes, type KeyboardEvent, type MouseEvent, type Re
 import { countText } from '../badge/badge.count'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { FOCUS } from '@monorithm/react/lib/row'
-import { count as countClass, countPlace, destination, dot as dotClass, glyph, glyphSizes, icon as iconClass, label as labelClass, labelLayer, mirrored, primaryMark } from './tab-bar.variants'
+import { count as countClass, countOn, countPlace, destination, dot as dotClass, dotOn, glyph, glyphSizes, icon as iconClass, label as labelClass, labelLayer, mirrored, primaryMark } from './tab-bar.variants'
 
 interface DestinationBase {
   /** The id of the destination, for example "orders". The current destination of the bar has this value. */
@@ -154,14 +154,17 @@ export function TabBarItem({ destination: d, current, primary, countLabel, maxCo
             </span>
           </span>
           {count !== undefined ? (
-            <span aria-hidden="true" className={countPlace}>
-              <span data-part="count" className={countClass}>
-                {/* The number and its plus sign go from left to right in each layout. */}
-                <span dir="ltr">{countText(count, maxCount, locale)}</span>
+            <>
+              {/* The text that shows is then "Orders 12", as the start of the name. A flex column does not show this space. */}{' '}
+              <span aria-hidden="true" className={countPlace}>
+                <span data-part="count" className={cx(countClass, countOn[current ? 'current' : 'default'])}>
+                  {/* The number and its plus sign go from left to right in each layout. */}
+                  <span dir="ltr">{countText(count, maxCount, locale)}</span>
+                </span>
               </span>
-            </span>
+            </>
           ) : d.dot ? (
-            <span aria-hidden="true" data-part="dot" className={dotClass} />
+            <span aria-hidden="true" data-part="dot" className={cx(dotClass, dotOn[current ? 'current' : 'default'])} />
           ) : null}
           {reason ? (
             <span id={reason} hidden>
