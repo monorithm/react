@@ -12,7 +12,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { tokens } from '@monorithm/react/tokens/values'
 import { Button } from '../button/button'
 import { ProgressBar } from './progress'
-import { KEYFRAMES, SHIMMER_COUNT } from './progress.motion'
+import { KEYFRAMES, SHIMMER_COUNT, SPINNER_DELAY } from './progress.motion'
 import { Skeleton, SkeletonShape } from './progress.skeleton'
 import { Spinner } from './progress.spinner'
 
@@ -41,7 +41,7 @@ describe('Progress and skeleton', () => {
     const tested = new Set([
       'progress/role', 'progress/name', 'progress/value-text', 'progress/indeterminate', 'progress/spinner-name',
       'progress/skeleton-busy', 'progress/announce-once', 'progress/keyboard', 'progress/focus', 'progress/focus-stays', 'progress/target',
-      'progress/size', 'progress/bar', 'progress/label', 'progress/value-sign', 'progress/density', 'progress/done',
+      'progress/size', 'progress/bar', 'progress/forced-colors', 'progress/label', 'progress/value-sign', 'progress/density', 'progress/done',
       'progress/direction', 'progress/media-timeline', 'progress/spinner-direction', 'progress/shimmer-direction',
       'progress/bar-motion', 'progress/indeterminate-motion', 'progress/spinner-use', 'progress/spinner-delay',
       'progress/spinner', 'progress/skeleton-use', 'progress/skeleton-shape', 'progress/shimmer', 'progress/shimmer-stop',
@@ -256,6 +256,8 @@ describe('Progress and skeleton', () => {
         <Skeleton label="Loading products" loading shapes={<Card />} />
       </div>,
     )
+    // The spinner shows after its delay. A slow computer needs more time than that for the four presses.
+    await act(() => new Promise((resolve) => setTimeout(resolve, SPINNER_DELAY + 20)))
     const before = container.innerHTML
     const user = userEvent.setup()
     for (const part of ['track', 'fill', 'spinner', 'shape']) await user.click(container.querySelector(`[data-part="${part}"]`) as Element)
@@ -461,6 +463,15 @@ describe('Progress and skeleton', () => {
     expect((container.querySelector('[data-part="shape"]') as HTMLElement).className).toContain('in-data-[expired]:after:hidden')
     // The announcer tells the status text one time.
     expect(announcer().textContent).toBe('This takes longer than usual')
+  })
+
+  it('progress/shimmer-stop: the status text has the surface fill below it: on a shape, its contrast is less than 4.5', () => {
+    vi.useFakeTimers()
+    const { container } = render(<Skeleton label="Loading products" loading shapes={<SkeletonShape />} />)
+    act(() => void vi.advanceTimersByTime(5000))
+    const text = container.querySelector('[data-part="status"] > span')
+    expect(text?.textContent).toBe('Loading products')
+    expect(text?.className).toContain('bg-mono-surface')
   })
 
   it('progress/shimmer-stop: the default status text is the label; a new load starts the limit again', () => {

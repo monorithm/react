@@ -5,7 +5,7 @@ import { type CSSProperties, type ReactNode, type Ref, useEffect, useImperativeH
 import { Announcer } from './progress.announcer'
 import { ProgressMotion, SHIMMER_COUNT, SHIMMER_LIMIT } from './progress.motion'
 import { type ProgressNativeProps, withoutDisabled } from './progress.native'
-import { shapeBase, shapeRadii, shapeText, skeletonRegion, skeletonStatus } from './progress.variants'
+import { shapeBase, shapeRadii, shapeText, skeletonRegion, skeletonStatus, skeletonStatusText } from './progress.variants'
 import { nearestFocusable, useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { cx } from '@monorithm/react/lib/cx'
 
@@ -78,7 +78,7 @@ export function Skeleton({ label, loading, shapes, children, statusLabel, result
             </div>
             {expired ? (
               <span aria-hidden="true" data-part="status" className={skeletonStatus}>
-                {status}
+                <span className={skeletonStatusText}>{status}</span>
               </span>
             ) : null}
           </>

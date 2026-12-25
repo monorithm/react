@@ -1,6 +1,7 @@
 // The look of the bar, the spinner, and the skeleton (contract: ir/contracts/progress.json). Each size comes from the
 // tokens and from --mono-progress-* (components.css). The keyframes are in progress.motion.tsx: they change only the
 // transform and the opacity (progress/animate). The classes below give the durations and the curves from the tokens.
+import { EDGE, PLACEHOLDER_EDGE } from '@monorithm/react/lib/forced-colors'
 
 // Reduced motion is the system option, or data-motion="reduced" on an ancestor (progress/motion). Tailwind finds a class
 // only as a literal. Thus each pulse class is in full text.
@@ -17,11 +18,11 @@ export const barLabel = 'min-w-0 text-mono-fg'
 /** The percentage: at the end side, with tabular figures (progress/label). */
 export const barValue = 'text-mono-fg-muted tabular-nums'
 
-/** The track: 6 px high in the two densities, with the full radius and the selected color (progress/bar). */
-export const barTrack = 'col-span-2 h-(--mono-progress-track-height) overflow-hidden rounded-mono-full bg-mono-selected'
+/** The track: 6 px high in the two densities, with the full radius and the selected color (progress/bar, progress/forced-colors). */
+export const barTrack = `col-span-2 h-(--mono-progress-track-height) overflow-hidden rounded-mono-full bg-mono-selected ${EDGE}`
 
 /** The fill: the full radius and the accent color (progress/bar). */
-const fillBase = 'block size-full rounded-mono-full bg-mono-accent'
+const fillBase = 'block size-full rounded-mono-full bg-mono-accent forced-colors:bg-[Highlight]'
 
 /** The fill of a bar with a value. The component sets --progress-fraction from 0 to 1. */
 export const barFill = [
@@ -65,6 +66,8 @@ export const skeletonRegion = 'relative'
 
 /** The status text after the shimmer limit: on the shapes, thus the region keeps its size (progress/size). */
 export const skeletonStatus = 'absolute inset-0 flex items-center justify-center text-center text-mono-small text-mono-fg-muted'
+/** The surface fill below the text: on a shape, the muted text has a contrast of less than 4.5 in the light theme. */
+export const skeletonStatusText = 'max-w-full rounded-mono-sm bg-mono-surface px-(--mono-space-2) py-(--mono-space-1) wrap-anywhere'
 
 /** The radii of a shape: the small radius for a line of text, the radius of the real image or avatar for media. */
 export const shapeRadii = {
@@ -79,6 +82,8 @@ export const shapeRadii = {
 export const shapeBase = [
   // progress/skeleton-shape: the selected color.
   'relative block shrink-0 overflow-hidden bg-mono-selected',
+  // progress/forced-colors: the browser removes the fill. An outline then shows the shape.
+  PLACEHOLDER_EDGE,
   // progress/shimmer: a band of the shimmer color moves across the shape in a loop of dur-shimmer, with the linear curve.
   "after:absolute after:inset-0 after:content-[''] after:-translate-x-full",
   'after:bg-linear-to-r after:from-transparent after:via-mono-skeleton-shimmer after:to-transparent',
