@@ -2,6 +2,7 @@
 // here. The two buttons are icon buttons: they give the press, the focus ring, and the disabled state. The tokens and the
 // geometry of the contract give the look (stepper.variants.ts, components.css).
 import { type FocusEvent, type ReactNode, type Ref, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconError, IconMinus, IconPlus } from '@monorithm/react/icons'
@@ -22,7 +23,10 @@ export interface StepperProps {
    * and gives no defaultValue, a reset gives the value of the first render (stepper/form).
    */
   defaultValue?: number
-  /** Called at each change of the number. The moment select comes first (stepper/moment). */
+  /**
+   * Called at each change of the number: a press, a reset of the form, and a new limit that moves the number of the stepper
+   * (stepper/limits). At a press, the moment select comes first (stepper/moment).
+   */
   onValueChange?: (value: number) => void
   /** The minimum. The default is 0 (stepper/limits). */
   min?: number
@@ -102,14 +106,23 @@ export function Stepper({
   const decrease = useRef<HTMLButtonElement>(null)
   const increase = useRef<HTMLButtonElement>(null)
   // stepper/form: the first number of a controlled stepper is the value of its first render.
-  const [start] = useState(value)
+  const [start, setStart] = useState(value)
   const first = defaultValue ?? start ?? min
-  // The state is an object. Thus each change renders again, also when the app keeps its value.
-  const [inner, setInner] = useState({ value: first })
-  // stepper/limits: a limit can change after the first render. Then the number of the stepper obeys the new limit. A number
-  // of the app stays as the app gives it.
   const limit = (number: number) => Math.min(Math.max(number, min), max)
-  const current = value ?? limit(inner.value)
+  // The state is an object with the limits of its moment. Thus each change renders again, also when the app keeps its value.
+  const [inner, setInner] = useState({ value: first, min, max })
+  const keep = (number: number) => setInner({ value: number, min, max })
+  // stepper/limits: a number of the app stays as the app gives it, also the first one, because the app calculates with it. The
+  // true limit can come later, for example with the stock. When a limit changes, the number that the stepper keeps obeys it.
+  const isNewLimit = min !== inner.min || max !== inner.max
+  const current = value ?? (isNewLimit ? limit(inner.value) : inner.value)
+  const obey = useEffectEvent(() => {
+    if (value !== undefined || !isNewLimit) return
+    keep(current)
+    // The app calculates with this number, for example a total. It is not a press of the user, thus no moment comes.
+    if (current !== inner.value) onValueChange?.(current)
+  })
+  useEffect(() => obey(), [min, max])
   // Two quick presses can come before the next render: the second one starts from the number of the first one.
   const latest = useRef(current)
   useLayoutEffect(() => {
@@ -132,32 +145,37 @@ export function Stepper({
     latest.current = next
     // stepper/moment: the moment comes at the change, before the callback.
     emit('select')
-    setInner({ value: next })
+    keep(next)
     onValueChange?.(next)
   }
 
-  // stepper/form: a reset is not a press of the user, thus it emits no moment.
+  // stepper/form: a reset is not a press of the user, thus it emits no moment. The first number obeys the limits of now.
+  const goBack = useEffectEvent((before?: number) => {
+    const back = limit(first)
+    if (back === before) return back
+    const changed = back !== latest.current
+    latest.current = back
+    keep(back)
+    if (changed) onValueChange?.(back)
+    return back
+  })
   useFormReset(
     root,
-    () => {
-      const back = value === undefined ? limit(first) : first
-      const changed = back !== latest.current
-      latest.current = back
-      setInner({ value: first })
-      if (changed) onValueChange?.(back)
+    (setByApp) => {
+      // The app gave a number in its own handler of the reset. It stays, and it is the first number from now on.
+      if (setByApp) return setStart(value)
+      const back = goBack()
+      // A field after the stepper can bring the limit back in the same reset, for example a size with more items in stock.
+      if (back !== first) setTimeout(() => root.current && goBack(back))
     },
     form,
+    // Only the app can change a number that it gives.
+    value === undefined ? undefined : () => value,
   )
 
-  // stepper/moment: one moment error, in the frame in which the error shows. A disabled stepper shows its cause and no error
-  // (stepper/disabled).
+  // stepper/moment and stepper/disabled: a disabled stepper shows its cause and no error.
   const hasError = !disabled && Boolean(error)
-  const wasError = useRef(hasError)
-  const onError = useEffectEvent(() => emit('error'))
-  useEffect(() => {
-    if (hasError && !wasError.current) onError()
-    wasError.current = hasError
-  }, [hasError])
+  useErrorMoment(emit, hasError)
 
   // stepper/live: the number is a live region after the first render. Thus only a change is read.
   const [live, setLive] = useState(false)
@@ -197,6 +215,8 @@ export function Stepper({
           data-part="control"
           data-disabled={off}
           data-invalid={hasError ? '' : undefined}
+          // stepper/error: a Form finds the field by this state, and it does not send the data.
+          aria-invalid={hasError || undefined}
           aria-labelledby={labelId}
           aria-describedby={describedBy(describedByProp, Boolean(message) && messageId)}
           onFocus={(event) => {

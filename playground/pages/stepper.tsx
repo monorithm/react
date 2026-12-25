@@ -41,7 +41,7 @@ export default function StepperPage() {
         <Stepper label="Quantity" min={1} max={9} defaultValue={2} disabled disabledReason="Select a size first." />
       </Section>
       <Section title="Long label in a narrow box" column>
-        <div className="w-52">
+        <div className="w-52 max-w-full">
           <Stepper label="Guests who sleep in the house" min={1} max={9} defaultValue={2} help="Children count as guests." />
         </div>
       </Section>
