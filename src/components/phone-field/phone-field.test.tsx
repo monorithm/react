@@ -33,6 +33,21 @@ async function paste(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.paste(text)
 }
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+/** A phone. The result turns it: then the window has the width of a tablet. */
+function phone() {
+  const listeners = new Set<() => void>()
+  let narrow = true
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: narrow && query === '(width < 768px)',
+    addEventListener: (_type: string, run: () => void) => listeners.add(run),
+    removeEventListener: (_type: string, run: () => void) => listeners.delete(run),
+  }))
+  return () =>
+    act(() => {
+      narrow = false
+      for (const run of listeners) run()
+    })
+}
 /** The user types in the HTML of the server before the page runs. The focus is in the field, or the user moved on. */
 const typeEarly = (field: ReactNode, text: string, stays: boolean) => {
   const container = document.body.appendChild(document.createElement('div'))
@@ -485,6 +500,8 @@ describe('PhoneField', () => {
     act(() => country().focus())
     await user.keyboard('g')
     expect((await search()).value).toBe('g')
+    // The first result is active, also for the first key.
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Search for a country or a code' }).getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0]?.id))
     // The next key goes after it.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Search for a country or a code' })))
     await user.keyboard('h')
@@ -759,6 +776,48 @@ describe('PhoneField', () => {
     expect([input().value, incomplete.mock.calls]).toEqual(['', [[true], [false], [true], [false]]])
   })
 
+  it('phone-field/incomplete: a disabled field also has the number that is not complete, and the app gets no message', () => {
+    const incomplete = vi.fn()
+    const { rerender } = render(<Phone defaultValue="+4930" onIncompleteChange={incomplete} />)
+    expect(incomplete.mock.calls).toEqual([[true]])
+    rerender(<Phone defaultValue="+4930" onIncompleteChange={incomplete} disabled />)
+    expect(incomplete).toHaveBeenCalledTimes(1)
+  })
+
+  it('phone-field/incomplete: the message comes before the value', async () => {
+    const user = userEvent.setup()
+    const calls: unknown[] = []
+    render(<Phone defaultValue="+12015550123" onIncompleteChange={(incomplete) => calls.push(incomplete)} onValueChange={(value) => calls.push(value)} />)
+    await user.type(input(), '{Backspace}')
+    expect(calls).toEqual([true, null])
+    await user.type(input(), '4')
+    expect(calls).toEqual([true, null, false, '+12015550124'])
+  })
+
+  it('phone-field/reset: a press on the reset button after a number that is not complete emits no moment', async () => {
+    const user = userEvent.setup()
+    const moments: string[] = []
+    render(
+      <MomentProvider onMoment={({ moment }) => moments.push(moment)}>
+        <Form>
+          <Phone />
+        </Form>
+      </MomentProvider>,
+    )
+    await user.type(input(), '30')
+    // As in a browser, the page shows each task before the next one: the end of the press, and then the reset of the field.
+    const button = screen.getByRole('button', { name: 'Reset' })
+    const tasks: (() => void)[] = []
+    const later = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void) => tasks.push(run)) as unknown as typeof setTimeout)
+    fireEvent.mouseDown(button)
+    act(() => input().blur())
+    fireEvent.mouseUp(button)
+    fireEvent.click(button)
+    for (let task = tasks.shift(); task; task = tasks.shift()) act(task)
+    later.mockRestore()
+    expect([input().value, moments]).toEqual(['', []])
+  })
+
   it('phone-field/field-focus: the button, the input, and the list are one field, and the error shows only at the end', async () => {
     const user = userEvent.setup()
     const calls: string[] = []
@@ -893,6 +952,22 @@ describe('PhoneField', () => {
     expect(document.querySelector(':required')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Send' }))
     expect(onSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('phone-field/country-button: a phone that turns keeps the open country list, its text, and the focus', async () => {
+    const turn = phone()
+    const user = userEvent.setup()
+    render(<Phone container={undefined} />)
+    await user.click(country())
+    await screen.findByRole('dialog')
+    await user.type(await search(), 'gha')
+    turn()
+    await wait(50)
+    const field = await search()
+    expect([document.activeElement, field.value]).toEqual([field, 'gha'])
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(country().textContent).toContain('+233'))
+    await waitFor(() => expect(document.activeElement).toBe(input()))
   })
 
   it('phone-field/layer: in a dialog, the country list has the layer of the dialog', async () => {

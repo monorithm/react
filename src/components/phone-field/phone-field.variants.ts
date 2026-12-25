@@ -23,7 +23,7 @@ export const phoneFieldCountry = [
   'whitespace-nowrap text-mono-body text-mono-fg tabular-nums not-disabled:cursor-pointer not-disabled:hover:bg-mono-hover data-[popup-open]:bg-mono-hover',
   'transition-[background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   'outline-none focus-visible:outline-solid focus-visible:outline-(length:--mono-focus-ring-width) focus-visible:outline-mono-ring focus-visible:-outline-offset-(--mono-focus-ring-width)',
-  '[&>svg]:size-(--mono-phone-field-country-chevron) [&>svg]:shrink-0 [&>svg]:text-mono-fg-muted',
+  '[&>svg]:size-(--mono-phone-field-country-chevron) [&>svg]:shrink-0 [&>svg]:text-mono-fg-muted forced-colors:[&>svg]:text-inherit',
 ].join(' ')
 
 /** The input. The number keeps its left-to-right sequence, at the right edge of a right-to-left layout (phone-field/direction). */
