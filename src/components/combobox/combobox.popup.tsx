@@ -7,6 +7,7 @@ import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { IconBack, IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { type OverlayLayer, overlayLayer } from '@monorithm/react/lib/overlay-layer'
+import { Tooltip } from '../tooltip/tooltip'
 import { type ComboboxKeyEvent, type FieldFocus, FieldList } from './combobox.control'
 import {
   comboboxBackdrop,
@@ -28,15 +29,20 @@ export type ComboboxContainer = 'popover' | 'screen'
 
 /**
  * The container for the width of the window (combobox/screen). The server and the hydration give the popover. An open list
- * keeps its container: when a phone turns, the user keeps the text of the search and the days of a range.
+ * keeps its container: when a phone turns, the user keeps the text of the search and the days of a range. After the close, the
+ * container changes one task later: the focus is then in its final place, for example in the next field.
  */
 export function useComboboxContainer(container: ComboboxContainer | undefined, open: boolean): ComboboxContainer {
   const narrow = useMediaQuery(media.belowTablet)
+  const next = container ?? (narrow ? 'screen' : 'popover')
   const [kept, setKept] = useState<ComboboxContainer | null>(null)
-  const now = (open && kept) || (container ?? (narrow ? 'screen' : 'popover'))
-  const next = open ? now : null
-  if (kept !== next) setKept(next)
-  return now
+  if (open && kept === null) setKept(next)
+  useEffect(() => {
+    if (open || kept === null) return
+    const timer = setTimeout(() => setKept(null))
+    return () => clearTimeout(timer)
+  }, [open, kept])
+  return kept ?? next
 }
 
 /** The axes of the field, for the portal: the portal is not inside the elements of the field. */
@@ -226,9 +232,11 @@ export function ComboboxSearchBar({ inputRef, labelledBy, label, placeholder, on
   return (
     <div className={cx(comboboxVars, comboboxScreenHeader)}>
       {close ? (
-        <button type="button" data-part="close" aria-label={close} onClick={onClose} className={comboboxButton}>
-          <IconBack />
-        </button>
+        <Tooltip label={close}>
+          <button type="button" data-part="close" aria-label={close} onClick={onClose} className={comboboxButton}>
+            <IconBack />
+          </button>
+        </Tooltip>
       ) : null}
       <div data-part="search" className={cx(comboboxBox, 'flex-1')}>
         <span aria-hidden="true" className={comboboxSearchIcon}>

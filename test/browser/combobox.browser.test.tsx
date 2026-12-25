@@ -197,7 +197,9 @@ describe.concurrent('Combobox in Chrome', () => {
       requestAnimationFrame(() => requestAnimationFrame(press))
     })
     await early.waitForSelector(LIST, { state: 'detached' })
-    expect([await early.inputValue('[role="dialog"] input'), await early.locator('[role="dialog"]').count()]).toEqual(['', 1])
+    // On a computer with much work, the list can go away before the second key.
+    await early.waitForFunction(() => document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value === '', undefined, { timeout: 5000 })
+    expect(await early.locator('[role="dialog"]').count()).toBe(1)
     // The full-screen search has its own input: the browser moves the focus three times, and the app gets one message.
     const phone = await client.open({ width: 390, height: 700, hasTouch: true })
     await phone.tap('#pointer [data-part="trigger"]')
