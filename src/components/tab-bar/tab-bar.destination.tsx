@@ -111,7 +111,6 @@ export function TabBarItem({ destination: d, current, primary, countLabel, maxCo
       // tab-bar/current: the current destination tells assistive technology that it is the current page.
       'aria-current': current ? 'page' : undefined,
       'aria-disabled': disabled || undefined,
-      'aria-label': badge ? `${d.label}, ${badge}` : undefined,
       'aria-describedby': describedBy(reason),
       // tab-bar/focus: the focus ring of the language, for keyboard focus only.
       className: cx(destination, FOCUS),
@@ -147,25 +146,25 @@ export function TabBarItem({ destination: d, current, primary, countLabel, maxCo
           </span>
           {/* tab-bar/label: the label always shows. tab-bar/motion: the strong layer keeps the width, thus the change of
               the weight does not move the label. */}
-          <span data-part="label" className={labelClass}>
+          <span data-part="label" aria-hidden={badge ? true : undefined} className={labelClass}>
             <span className={cx(labelLayer, current && 'font-mono-strong')}>{d.label}</span>
             <span aria-hidden="true" className={cx(labelLayer, 'invisible font-mono-strong')}>
               {d.label}
             </span>
           </span>
           {count !== undefined ? (
-            <>
-              {/* The text that shows is then "Orders 12", as the start of the name. A flex column does not show this space. */}{' '}
-              <span aria-hidden="true" className={countPlace}>
-                <span data-part="count" className={cx(countClass, countOn[current ? 'current' : 'default'])}>
-                  {/* The number and its plus sign go from left to right in each layout. */}
-                  <span dir="ltr">{countText(count, maxCount, locale)}</span>
-                </span>
+            <span aria-hidden="true" className={countPlace}>
+              <span data-part="count" className={cx(countClass, countOn[current ? 'current' : 'default'])}>
+                {/* The number and its plus sign go from left to right in each layout. */}
+                <span dir="ltr">{countText(count, maxCount, locale)}</span>
               </span>
-            </>
+            </span>
           ) : d.dot ? (
             <span aria-hidden="true" data-part="dot" className={cx(dotClass, dotOn[current ? 'current' : 'default'])} />
           ) : null}
+          {/* tab-bar/count-name: an aria-label must have the same text as the content that shows, and "99+" is not "1200 new".
+              Thus the name is a hidden text, as in the Sidebar. */}
+          {badge ? <span className="sr-only">{`${d.label}, ${badge}`}</span> : null}
           {reason ? (
             <span id={reason} hidden>
               {d.disabledReason}

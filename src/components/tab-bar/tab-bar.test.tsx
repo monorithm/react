@@ -10,6 +10,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { TabBar, type TabBarProps } from './tab-bar'
 import type { TabBarDestination, TabBarDestinations } from './tab-bar.destination'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 
 const contract = loadContract('tab-bar')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[] }) | undefined
@@ -261,6 +262,8 @@ describe('Tab bar', () => {
   it('tab-bar/count-name: a destination with a count has the label and the count in its name', () => {
     render(<Bar />)
     expect(screen.getByRole('link', { name: 'Orders, 12 new' })).toBeTruthy()
+    // The name comes from the content. An aria-label must have the same text as the count that shows, for example 99+.
+    expect(screen.getAllByRole('link').filter((link) => link.hasAttribute('aria-label'))).toEqual([])
   })
 
   it('tab-bar/count-name: countLabel gives the text of the count in the language of the app', () => {
@@ -429,12 +432,11 @@ describe('Tab bar', () => {
     expect(onSelect).not.toHaveBeenCalled()
   })
 
-  it('tab-bar/no-direct-feedback: a change of the destination calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('tab-bar/no-direct-feedback: a change of the destination starts no vibration and no sound', async () => {
+    const feedback = watchFeedback()
     render(<App />)
     await userEvent.setup().click(screen.getByRole('link', { name: 'Create' }))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('tab-bar/disabled: a disabled destination opens no screen, stays in the focus order, and tells its cause', async () => {
