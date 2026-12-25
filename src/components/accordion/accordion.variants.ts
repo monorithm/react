@@ -23,6 +23,8 @@ export const accordionHeader = [
   // accordion/hover: Tailwind puts hover: in @media (hover: hover). Thus a phone shows only the pressed fill.
   'bg-[color:var(--acc-down,var(--acc-over,transparent))]',
   'hover:[--acc-over:var(--mono-color-role-hover)] active:[--acc-down:var(--mono-color-role-pressed)]',
+  // The muted color has only 4.04 to 1 on the pressed fill of the light theme.
+  'active:[--acc-summary:var(--mono-color-role-fg-2)]',
   // accordion/hover and accordion/motion-reduced: the fill changes in 150 ms. Reduced motion keeps the change of color.
   'transition-[background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   // accordion/focus: the ring is on the inner side of the edge, and above the ring of the container.
@@ -37,7 +39,7 @@ export const accordionHeaderLast = 'not-data-[panel-open]:rounded-b-mono-lg'
 /** The title and the summary. A long text goes to more lines (accordion/header, accordion/wrap). */
 export const accordionText = 'flex min-w-0 flex-1 flex-col gap-(--mono-accordion-text-gap) wrap-anywhere'
 export const accordionTitle = 'text-mono-accordion-title font-mono-strong text-mono-fg-strong'
-export const accordionSummary = 'text-mono-small text-mono-fg-muted'
+export const accordionSummary = 'text-mono-small text-[color:var(--acc-summary,var(--mono-color-role-fg-muted))]'
 
 /** The chevron points down. It turns to point up when the section opens (accordion/header, accordion/motion). */
 export const accordionChevron = [
