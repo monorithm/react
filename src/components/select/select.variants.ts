@@ -4,6 +4,7 @@
 // The states of the trigger set local custom properties, and one class reads them with a fallback for each. Thus two
 // classes never set the same property.
 import { cx } from '@monorithm/react/lib/cx'
+import { ACTIVE_ROW, EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 export type SelectSize = 'sm' | 'md' | 'lg'
@@ -19,16 +20,16 @@ export const selectOptional = 'text-mono-fg-muted'
 
 /** The height of the trigger for each size, from the density (select/size). */
 export const selectHeights: Record<SelectSize, string> = {
-  sm: 'h-(--mono-size-control-sm)',
-  md: 'h-(--mono-size-control-md)',
-  lg: 'h-(--mono-size-control-lg)',
+  sm: 'min-h-(--mono-size-control-sm)',
+  md: 'min-h-(--mono-size-control-md)',
+  lg: 'min-h-(--mono-size-control-lg)',
 }
 
 /** The trigger: the look of the input of a text field (select/trigger). */
 const triggerBase = [
   'relative flex w-full min-w-0 items-center gap-(--mono-select-chevron-gap) outline-none select-none',
   // select/direction: the padding is on the logical sides. The value is at the start side, the chevron at the end side.
-  'ps-(--mono-select-trigger-padding) text-start text-mono-body',
+  'ps-(--mono-select-trigger-padding) py-px text-start text-mono-body',
   'rounded-mono-md border-(length:--mono-select-trigger-border)',
   // select/trigger, select/hover, select/focus, and select/error: the border color. The error comes first, then the
   // focus, then the hover, then the field line.
@@ -37,6 +38,8 @@ const triggerBase = [
   '[box-shadow:0_0_0_var(--mono-focus-field-ring-width)_var(--sel-ring,transparent)]',
   '[&:is(:focus,[data-popup-open])]:[--sel-focus:var(--mono-color-role-ring)]',
   '[&:is(:focus,[data-popup-open])]:[--sel-ring:var(--sel-tint)]',
+  // select/forced-colors: the browser removes the ring. An outline then shows the focus.
+  'forced-colors:[&:is(:focus,[data-popup-open])]:outline-solid forced-colors:[&:is(:focus,[data-popup-open])]:outline-2 forced-colors:[&:is(:focus,[data-popup-open])]:outline-[Highlight]',
   // select/hover and select/motion-reduced: the border and the ring change color in 150 ms. Reduced motion keeps it.
   'transition-[border-color,box-shadow] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   // select/target: the full trigger, with its border, is the target. A small trigger in the touch density extends it
@@ -65,7 +68,7 @@ export const selectNativeEnd =
   'appearance-none pe-[calc(var(--mono-select-chevron-inset)+var(--mono-size-icon)+var(--mono-select-chevron-gap))]'
 
 /** The value: the name of the selected option, or the placeholder in the muted text color (select/trigger). */
-export const selectValue = 'min-w-0 flex-1 truncate text-mono-fg data-[placeholder]:text-mono-fg-muted'
+export const selectValue = 'min-w-0 flex-1 wrap-break-word text-mono-fg data-[placeholder]:text-mono-fg-muted'
 
 /** The chevron: the icon size of the density and the muted text color (select/density, select/trigger). */
 export const selectChevron =
@@ -96,6 +99,7 @@ export const selectBackdrop = 'fixed inset-0 data-[closed]:pointer-events-none'
 /** The list: the raised surface (select/list). It is as wide as the trigger or wider. */
 export const selectPopup = [
   'min-w-(--anchor-width) overflow-hidden rounded-mono-lg bg-mono-raised text-mono-body shadow-mono-overlay outline-none',
+  EDGE,
   // select/motion: the list opens from the edge of the trigger.
   'origin-(--transform-origin) [transition-property:opacity,scale,translate]',
   // select/motion: it moves into place and fades in for 150 ms with ease-out. It fades out for 100 ms with ease-in.
@@ -127,6 +131,7 @@ export const selectOption = [
   'data-[highlighted]:bg-mono-selected',
   // select/active-option: with the keyboard, the active option also shows the focus ring of the language.
   FOCUS,
+  ACTIVE_ROW,
   'data-[disabled]:cursor-not-allowed',
 ].join(' ')
 /** The text of an option: the name, and the description below it. */
