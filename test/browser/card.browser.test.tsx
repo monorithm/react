@@ -651,6 +651,12 @@ describe('Card in Chrome', () => {
     expect(await page.locator(badge).textContent()).toBe('New')
     expect([m.x + m.width - (b.x + b.width), b.y - m.y]).toEqual([8, 8])
     expect([await style(page, badge, 'background-color'), await style(page, badge, 'color')]).toEqual(['rgb(20, 20, 20)', 'rgb(245, 245, 245)'])
+    // In a narrow card, the badge goes below the counter, and no label covers the other one.
+    const width = (value: string) => page.locator('#dir-ltr .content').evaluate((el, w) => ((el as HTMLElement).style.width = w), value)
+    await width('136px')
+    const [photo, counter, mark] = [await box(page, '#dir-ltr .content [data-part="media"]'), await box(page, '#dir-ltr .content [data-part="counter"]'), await box(page, badge)]
+    await width('')
+    expect([Math.round(photo.width), counter.x - photo.x, mark.y - counter.y - counter.height, photo.x + photo.width - mark.x - mark.width]).toEqual([136, 8, 4, 8])
   })
 })
 

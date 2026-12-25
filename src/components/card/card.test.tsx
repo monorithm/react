@@ -21,6 +21,7 @@ import { CardFooter } from './card.footer'
 import { CardHeader } from './card.header'
 import { CardMedia } from './card.media'
 import { CardStat } from './card.stat'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 
 const contract = loadContract('card')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[] }) | undefined
@@ -541,8 +542,8 @@ describe('Card', () => {
         <CardHeader level={3} title="Kente scarf" action={more()} />
       </Card>,
     )
-    expect(container.querySelector('[data-part="counter"]')?.className).toContain('start-(--mono-card-media-inset)')
-    expect(container.querySelector('[data-part="badge"]')?.className).toContain('end-(--mono-card-media-inset)')
+    expect(container.querySelector('[data-part="labels"]')?.className).toContain('inset-x-(--mono-card-media-inset)')
+    expect(container.querySelector('[data-part="badge"]')?.className).toContain('ms-auto')
     expect(container.querySelector('[data-part="actions"]')?.parentElement?.className).toContain('ms-auto')
     // The classes of the card (not of the icon button in it) have no physical side.
     const own = [card(container), ...card(container).querySelectorAll('*')].filter((e) => e.closest('[data-mono]') === card(container))
@@ -630,12 +631,11 @@ describe('Card', () => {
     expect(onMoment.mock.calls.map(([e]) => e.source)).toEqual(['icon-button', 'button'])
   })
 
-  it('card/no-direct-feedback: a press calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('card/no-direct-feedback: a press starts no vibration and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Order onClick={() => {}} />)
     await userEvent.setup().click(screen.getByRole('button'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('card/stat: the label is the title, above the value, in the small size and the secondary text color', () => {
@@ -723,10 +723,10 @@ describe('Card', () => {
     )
     const { container, rerender } = render(item('Photo 1 of 4'))
     const media = container.querySelector('[data-part="media"]') as HTMLElement
-    expect([...media.children].map((e) => e.getAttribute('data-part'))).toEqual([null, 'counter'])
+    expect([...media.children].map((e) => e.getAttribute('data-part'))).toEqual([null, 'labels'])
     const counter = screen.getByText('Photo 1 of 4')
     expect(counter.className).toContain('bg-mono-media-scrim text-mono-media-fg')
-    expect(counter.className).toContain('start-(--mono-card-media-inset)')
+    expect(counter.parentElement?.children).toHaveLength(1)
     expect(screen.getByText('Sold out').closest('[data-part="body"]')?.textContent).toBe('120.00 Sold out')
     for (const none of [undefined, null, false, '']) {
       rerender(item(none))
@@ -743,7 +743,7 @@ describe('Card', () => {
     const { container, rerender } = render(item('New'))
     const badge = container.querySelector('[data-part="badge"]') as HTMLElement
     expect(badge.textContent).toBe('New')
-    expect(badge.className).toContain('end-(--mono-card-media-inset) bg-mono-surface text-mono-fg-strong')
+    expect(badge.className).toContain('ms-auto bg-mono-surface text-mono-fg-strong')
     for (const none of [undefined, null, false, '']) {
       rerender(item(none))
       expect(container.querySelector('[data-part="badge"]')).toBeNull()
