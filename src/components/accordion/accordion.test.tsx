@@ -3,6 +3,7 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
@@ -183,6 +184,23 @@ describe('Accordion', () => {
     expect(onValueChange).toHaveBeenCalledWith(['returns'])
   })
 
+  it('accordion/find and accordion/moment: a text in an accordion of a section opens its section, and the section around it stays open', () => {
+    const calls: unknown[] = []
+    const inner = <Accordion items={[{ value: 'size', title: 'Size', panel: 'Text' }]} onValueChange={(value) => calls.push(value)} />
+    const own = items.map((item) => (item.value === 'care' ? { ...item, panel: inner } : item))
+    const { container } = render(
+      <MomentProvider onMoment={(e) => calls.push(e.moment)}>
+        <Sample items={own} defaultValue={['care']} onValueChange={(value) => calls.push(value)} />
+      </MomentProvider>,
+    )
+    const [outer, panel] = panels(container) as [HTMLElement, HTMLElement]
+    act(() => void panel.dispatchEvent(new Event('beforematch', { bubbles: true })))
+    expect([header(/^Size/).getAttribute('aria-expanded'), states()]).toEqual(['true', [true, false, false]])
+    // Each content that the browser can show sends this event, also one that is not an accordion.
+    act(() => void outer.firstElementChild?.dispatchEvent(new Event('beforematch', { bubbles: true })))
+    expect([states(), calls]).toEqual([[true, false, false], ['open', ['size']]])
+  })
+
   it('accordion/header: one chevron for each header, and assistive technology does not read it', () => {
     render(<Sample />)
     for (const h of [care(), delivery(), returns()]) {
@@ -263,6 +281,81 @@ describe('Accordion', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(states()).toEqual([false, false, true])
     expect(document.activeElement).toBe(care())
+  })
+
+  /** The popup of a control in the first section: it is at the end of the page, and it goes away some time after a choice. */
+  function Choice({ values, field = false }: { values: readonly string[]; field?: boolean }) {
+    const [open, setOpen] = useState<readonly string[]>(['care'])
+    const [popup, setPopup] = useState(false)
+    const choose = () => {
+      setOpen(values)
+      setTimeout(() => setPopup(false), 60)
+    }
+    const panel = (
+      <>
+        <button type="button" onClick={() => setPopup(true)}>
+          Method
+        </button>
+        {popup
+          ? createPortal(
+              <button type="button" autoFocus onClick={choose}>
+                Post
+              </button>,
+              document.body,
+            )
+          : null}
+      </>
+    )
+    return (
+      <>
+        <Sample value={open} onValueChange={setOpen} items={items.flatMap((item) => (item.value !== 'care' ? item : open.includes('gone') ? [] : { ...item, panel }))} />
+        {field ? <input aria-label="Search" /> : null}
+        <button type="button" onClick={() => setTimeout(() => setOpen(['returns']), 60)}>
+          Save
+        </button>
+      </>
+    )
+  }
+  /** The popup goes away at the end of the first part, and the browser draws some frames in the second part. */
+  const settle = async () => {
+    for (const ms of [120, 60]) await act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+  }
+
+  it('accordion/focus-stays: a choice in a popup of the content closes the section, and its header gets the focus', async () => {
+    const user = userEvent.setup()
+    render(<Choice values={['returns']} />)
+    await user.click(screen.getByRole('button', { name: 'Method' }))
+    await user.keyboard('{Enter}')
+    expect([states(), document.activeElement?.textContent]).toEqual([[false, false, true], 'Post'])
+    await settle()
+    expect(document.activeElement).toBe(care())
+  })
+
+  it('accordion/focus-stays: a choice in a popup of the content removes the section, and the header in its place gets the focus', async () => {
+    const user = userEvent.setup()
+    render(<Choice values={['gone']} />)
+    await user.click(screen.getByRole('button', { name: 'Method' }))
+    await user.keyboard('{Enter}')
+    await settle()
+    expect([screen.queryByRole('button', { name: /^Materials/ }), document.activeElement]).toEqual([null, delivery()])
+  })
+
+  it('accordion/focus-stays: the focus stays where the user or the app moved it after the choice', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<Choice values={['returns']} field />)
+    await user.click(screen.getByRole('button', { name: 'Method' }))
+    await user.keyboard('{Enter}')
+    screen.getByRole('textbox', { name: 'Search' }).focus()
+    await settle()
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search' }))
+    unmount()
+    // A press on the page takes the focus out of the section. The app closes the section some time later.
+    render(<Choice values={['returns']} />)
+    screen.getByRole('button', { name: 'Method' }).focus()
+    act(() => screen.getByRole('button', { name: 'Method' }).blur())
+    act(() => screen.getByRole('button', { name: 'Save' }).click())
+    await settle()
+    expect([states(), document.activeElement]).toEqual([[false, false, true], document.body])
   })
 
   it('accordion/focus-stays: the header of the section that closes gets the focus, also when its place changes', () => {
