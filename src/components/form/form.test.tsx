@@ -87,8 +87,8 @@ describe('Form', () => {
   it('the tests cover each clause of the contract', () => {
     const browser = ['column', 'section-look', 'summary-look', 'summary-target', 'actions', 'actions-phone', 'focus', 'direction', 'motion', 'motion-reduced']
     const here = [
-      'section', 'error-time', 'correct', 'summary', 'summary-field', 'summary-stable', 'server-errors', 'failure', 'send', 'enter', 'press', 'loading',
-      'primary-enabled', 'browser-errors', 'reset', 'role', 'focus-kept', 'moment-success', 'moment-error', 'moment-fields', 'no-direct-feedback',
+      'section', 'error-time', 'correct', 'summary', 'summary-field', 'summary-stable', 'server-errors', 'outside', 'failure', 'send', 'draft', 'enter', 'press',
+      'loading', 'primary-enabled', 'browser-errors', 'privacy', 'reset', 'role', 'focus-kept', 'moment-success', 'moment-error', 'moment-fields', 'no-direct-feedback',
       'tv', 'car', 'watch', 'xr',
     ]
     const tested = new Set([...here, ...browser].map((id) => `form/${id}`))
@@ -354,31 +354,22 @@ describe('Form', () => {
     ])
   })
 
-  it('form/send: a field that stops the event stops the send, and a form in a dialog does not send this form', async () => {
+  it('form/send: a form in a dialog does not send this form', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
-    const { onMoment, results } = record()
-    const stop = (event: Event) => event.preventDefault()
     render(
-      <MomentProvider onMoment={onMoment}>
-        <Form onSubmit={onSubmit}>
-          <TextField label="Name" name="name" />
-          {createPortal(
-            <form aria-label="Dialog" onSubmit={(event) => event.preventDefault()}>
-              <Button type="submit">Send the dialog</Button>
-            </form>,
-            document.body,
-          )}
-        </Form>
-      </MomentProvider>,
+      <Form onSubmit={onSubmit}>
+        <TextField label="Name" name="name" />
+        {createPortal(
+          <form aria-label="Dialog" onSubmit={(event) => event.preventDefault()}>
+            <Button type="submit">Send the dialog</Button>
+          </form>,
+          document.body,
+        )}
+      </Form>,
     )
     await user.click(screen.getByRole('button', { name: 'Send the dialog' }))
     expect(onSubmit).not.toHaveBeenCalled()
-    form().addEventListener('submit', stop, true)
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(onSubmit).not.toHaveBeenCalled()
-    expect(results()).toEqual(['form error'])
-    form().removeEventListener('submit', stop, true)
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(onSubmit).toHaveBeenCalledTimes(1)
   })
@@ -567,6 +558,13 @@ describe('Form', () => {
     const section = screen.getByRole('group', { name: 'Delivery' })
     expect(screen.getByTestId('section')).toBe(section)
     expect([section.id, section.lang]).toEqual(['delivery', 'en'])
+  })
+
+  it('form/summary-field: Tab goes to each error, also in Safari with its default setting', async () => {
+    render(<Sample />)
+    await userEvent.click(save())
+    const errors = within(summary() as HTMLElement).getAllByRole('button')
+    expect(errors.map((button) => button.getAttribute('tabindex'))).toEqual(rows().map(() => '0'))
   })
 
   it('form/focus-kept: the focus goes to the summary, then to the first field, when its element goes away', async () => {

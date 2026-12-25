@@ -15,6 +15,8 @@ export const formSectionText = 'm-0 text-mono-small text-mono-fg-muted'
 
 /** form/actions: the line above the actions. The bar at the bottom edge has its own line (action-bar/bottom). */
 export const formActions = 'border-t-(length:--mono-form-actions-line-width) border-mono-line-subtle pt-(--mono-form-actions-padding)'
+/** form/actions-phone: when the form is higher than its fields, the free space is above the actions. */
+export const formActionsPhone = 'mt-auto'
 
 /** form/summary-look: the area of the summary. */
 export const formSummary = [
@@ -31,7 +33,11 @@ export const formSummary = [
 /** The icon, on the center of the first line of the title. */
 export const formSummaryIcon = 'flex h-lh shrink-0 items-center text-mono-body text-mono-danger-text [&>svg]:size-(--mono-size-icon)'
 export const formSummaryBody = 'min-w-0 flex-1 wrap-anywhere'
-export const formSummaryTitle = 'text-mono-body font-mono-strong text-mono-fg-strong'
+export const formSummaryTitle = [
+  'text-mono-body font-mono-strong text-mono-fg-strong',
+  // The page can go to the title only: the full edge of the summary is in view.
+  'scroll-mt-[calc(var(--mono-form-summary-scroll-margin)+var(--mono-form-summary-padding-block))]',
+].join(' ')
 export const formSummaryList = 'm-0 list-none p-0 text-mono-small text-mono-fg-2'
 
 /**

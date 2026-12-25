@@ -3,7 +3,8 @@
 import { type RefObject, useId } from 'react'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { IconError } from '@monorithm/react/icons'
-import { focusField, type FormProblem } from './form.problems'
+import { focusField } from './form.fields'
+import type { FormProblem } from './form.problems'
 import {
   formError,
   formErrorLabel,
@@ -39,7 +40,8 @@ export function FormSummary({ title, problems, ref }: SummaryProps) {
           {problems.map(({ key, field, label, text }) => (
             <li key={key}>
               {field ? (
-                <button type="button" data-part="error-button" className={formError} onClick={() => focusField(field)}>
+                // form/focus: with its default setting, Safari goes past a native button with no tabindex.
+                <button type="button" tabIndex={0} data-part="error-button" className={formError} onClick={() => focusField(field)}>
                   <span data-part="error-label" className={formErrorLabel}>
                     {label}
                   </span>{' '}

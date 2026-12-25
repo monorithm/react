@@ -2,7 +2,6 @@
 // that moves the focus to a field, and one primary action. The fields keep their own look, state, and errors: the form
 // reads the errors from the page (form.problems.ts). The action bar gives the place of the actions.
 import {
-  type FocusEvent,
   type FormEvent,
   type FormHTMLAttributes,
   type KeyboardEvent,
@@ -28,21 +27,31 @@ import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { ActionBar } from '../action-bar/action-bar'
 import { Button } from '../button/button'
 import { useAfterRender } from './form.after'
-import { fieldByName, fieldOf, firstControl, isOpen, type FormErrors, type FormProblem, keepProblems, problemsOf, valueOf } from './form.problems'
+import { useEnter } from './form.enter'
+import { areasOf, fieldByName, fieldOf, firstField, formOf, goTo, isOpen } from './form.fields'
+import { type FormErrors, type FormProblem, keepProblems, problemsOf } from './form.problems'
+import { createRefused } from './form.refused'
 import { FormSummary } from './form.summary'
-import { formActions, formFields, formRoot } from './form.variants'
+import { formActions, formActionsPhone, formFields, formRoot } from './form.variants'
 
 export type { FormErrors } from './form.problems'
 
+/** The errors that the app gives. A name with no text, for example with null, has no error. */
+type GivenErrors = Readonly<Record<string, string | null | undefined>>
+
 /** The answer of the app to a send. Nothing: the send is complete. Errors by name: the send is not complete. */
-export type FormAnswer = FormErrors | null | undefined | void
+export type FormAnswer<Errors = GivenErrors> = Errors | null | undefined | void
 
 /** The form uses these handlers itself, and the app sends the data. */
-type Own = 'onSubmitCapture' | 'onBlur' | 'onKeyDownCapture' | 'onPointerDownCapture' | 'onMouseDown' | 'onClickCapture' | 'noValidate'
+type Own = 'onKeyDownCapture' | 'onMouseDown' | 'onClickCapture' | 'noValidate'
 type Send = 'action' | 'method' | 'encType' | 'target'
 
-/** The other attributes, for example autoComplete and data-testid, go to the form element. */
-export interface FormProps extends Omit<FormHTMLAttributes<HTMLFormElement>, 'children' | 'onSubmit' | 'onReset' | 'aria-label' | Own | Send> {
+/**
+ * The other attributes, for example autoComplete and data-testid, go to the form element. Errors is the type of the answer of
+ * the server, for example an interface.
+ */
+export interface FormProps<Errors extends { readonly [Name in keyof Errors]?: string | null } = GivenErrors>
+  extends Omit<FormHTMLAttributes<HTMLFormElement>, 'children' | 'onSubmit' | 'onReset' | Own | Send> {
   /**
    * The fields and the sections (FormSection). A function gets the errors by name, for the property error of each field:
    * `{(errors) => <Select name="region" error={errors.region} ... />}`.
@@ -51,14 +60,15 @@ export interface FormProps extends Omit<FormHTMLAttributes<HTMLFormElement>, 'ch
   /**
    * Called one time when the user sends a form with no error, with the name and the value of each field (form/send). While
    * a promise runs, the primary action is in its loading state (form/loading). Give the errors of the server as the answer
-   * (form/server-errors). An error with a name that no field has is a text in the summary.
+   * (form/server-errors). An error with a name that no field has is a text in the summary. The data also has the name and the
+   * value of the button that sends the form. A button with formNoValidate sends with no check (form/draft).
    */
-  onSubmit: (data: FormData) => FormAnswer | Promise<FormAnswer>
+  onSubmit: (data: FormData) => FormAnswer<Errors> | Promise<FormAnswer<Errors>>
   /**
    * The check of the data: it gives the errors by name. The form calls it when the focus goes out of a field, for the error
    * of that field, and when the user sends the form, for all the errors. The checks of the fields operate too.
    */
-  validate?: (data: FormData) => FormErrors | null | undefined
+  validate?: (data: FormData) => GivenErrors | null | undefined
   /** Called at a reset, before the fields change. preventDefault stops the reset (form/reset). */
   onReset?: (event: FormEvent<HTMLFormElement>) => void
   /** The label of the primary action, as a verb: "Save account". The default is "Save". */
@@ -71,10 +81,15 @@ export interface FormProps extends Omit<FormHTMLAttributes<HTMLFormElement>, 'ch
   start?: ReactNode
   /** The title of the summary for the number of the fields to correct. The number is 0 when only the send failed. */
   summaryLabel?: (count: number) => string
-  /** The text in the summary when the send fails with no answer: the promise of onSubmit rejects (form/failure). */
+  /** The text in the summary when the send fails with no answer: onSubmit or validate throws, or the promise rejects (form/failure). */
   failedLabel?: string
   /** The name of the form for assistive technology. With a name, the form is a landmark (form/role). */
   label?: string
+  /**
+   * The classes of the form element. On a phone, a form with few fields can fill the screen, for example with flex-1 in a
+   * column. Then its actions are at the bottom edge (form/actions-phone).
+   */
+  className?: string
   /** The form element, for example for ref.current.reset(). */
   ref?: Ref<HTMLFormElement>
 }
@@ -88,11 +103,15 @@ const summaryText = (count: number) =>
   count === 0 ? 'The form was not sent' : count === 1 ? 'Correct 1 field to continue' : `Correct ${count} fields to continue`
 
 /** The errors that have a text. */
-const withText = (errors: FormAnswer): FormErrors => Object.fromEntries(Object.entries(errors ?? {}).filter(([, text]) => text))
-const isPromise = (answer: FormAnswer | Promise<FormAnswer>): answer is Promise<FormAnswer> =>
-  typeof (answer as Promise<FormAnswer> | undefined)?.then === 'function'
+const withText = (errors: object | null | undefined | void): FormErrors => Object.fromEntries(Object.entries(errors ?? {}).filter(([, text]) => text))
+const isPromise = <Answer,>(answer: Answer | Promise<Answer>): answer is Promise<Answer> =>
+  typeof (answer as Promise<Answer> | undefined)?.then === 'function'
+/** The monitor of the app gets an error of the app (form/failure). */
+const report = (error: unknown) => {
+  if (typeof reportError === 'function') reportError(error)
+}
 
-export function Form({
+export function Form<Errors extends { readonly [Name in keyof Errors]?: string | null } = GivenErrors>({
   children,
   onSubmit,
   validate,
@@ -107,10 +126,11 @@ export function Form({
   className,
   ref,
   ...native
-}: FormProps) {
+}: FormProps<Errors>) {
   const emit = useMoment('form')
   const app = useContext(MomentContext)
   const root = useRef<HTMLFormElement>(null)
+  const primary = useRef<HTMLButtonElement>(null)
   const summary = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLFormElement, [])
   const afterRender = useAfterRender()
@@ -122,13 +142,25 @@ export function Form({
   const [sending, setSending] = useState(false)
   // form/loading: a send is in progress, also before the next render.
   const busy = useRef(false)
-  // form/server-errors: the values that the server refused, by name.
-  const refused = useRef(new Map<string, string>())
+  // form/server-errors: the values that the server refused.
+  const [refused] = useState(createRefused)
   // form/press: the action during a press of a pointer.
   const pressed = useRef<HTMLElement | null>(null)
+  // form/error-time: the field with an open list or an open calendar.
+  const opened = useRef<Element | null>(null)
+  // form/reset: the number of the resets.
+  const resets = useRef(0)
 
   // form/moment-fields: while the form is sent, the fields and the alerts in it emit no result.
   const quiet = useRef(false)
+  /** The fields are quiet for a key or a press that can send the form. If nothing sends it, they are quiet for this task only. */
+  const hush = useCallback(() => {
+    if (busy.current) return
+    quiet.current = true
+    setTimeout(() => {
+      if (!busy.current) quiet.current = false
+    })
+  }, [])
   const onMoment = useCallback(
     (event: MomentEvent) => {
       if (!quiet.current || !RESULTS.has(event.moment)) app?.(event)
@@ -136,18 +168,35 @@ export function Form({
     [app],
   )
 
-  /** Reads the errors of the form. true: the send stops, and the summary shows the errors (form/summary). */
-  function refuse(given: FormErrors, stopped = false): boolean {
-    const found = root.current ? problemsOf(root.current, given) : []
-    if (found.length === 0 && !stopped) return false
+  /** The errors of the check of the app. A check that throws gives null: the data stays on the page (form/failure). */
+  function check(values: FormData): FormErrors | null {
+    try {
+      return withText(validate?.(values))
+    } catch (error) {
+      report(error)
+      return null
+    }
+  }
+
+  /** The send ends with no success: the user can send the form again. */
+  function stop() {
     busy.current = false
     setSending(false)
+  }
+
+  /** Reads the errors of the form. true: the send stops, and the summary shows the errors (form/summary). */
+  function refuse(given: FormErrors): boolean {
+    const found = root.current ? problemsOf(root.current, given) : []
+    if (found.length === 0) return false
+    stop()
     setProblems(found)
     // form/moment-error: one moment, at the first frame of the summary.
     emit('error')
     afterRender(() => {
       summary.current?.focus({ preventScroll: true })
-      summary.current?.scrollIntoView?.({ block: 'nearest' })
+      goTo(summary.current, 'nearest')
+      // A summary that is higher than the window shows from its title.
+      goTo(summary.current?.querySelector('[data-part="summary-title"]'), 'nearest')
       quiet.current = false
     })
     return true
@@ -155,12 +204,12 @@ export function Form({
 
   /** Gives the data to the app, and waits for the answer (form/send). */
   function send(values: FormData) {
-    const end = (answer: FormAnswer) => {
+    const end = (answer: object | null | undefined | void) => {
       const given = withText(answer)
       const names = Object.keys(given)
       if (names.length > 0) {
         quiet.current = true
-        refused.current = new Map(names.map((name) => [name, valueOf(values, name)]))
+        refused.start(names)
         setErrors(given)
         // The fields show the errors of the server in this render.
         afterRender(() => refuse(given))
@@ -173,12 +222,11 @@ export function Form({
       emit('success')
     }
     const fail = (error: unknown) => {
-      // form/failure: the monitor of the app also gets the error.
-      if (typeof reportError === 'function') reportError(error)
+      report(error)
       end({ '': failedLabel })
     }
     setProblems(NO_PROBLEMS)
-    let answer: FormAnswer | Promise<FormAnswer>
+    let answer: FormAnswer<Errors> | Promise<FormAnswer<Errors>>
     try {
       answer = onSubmit(values)
     } catch (error) {
@@ -193,8 +241,9 @@ export function Form({
   function submit(event: FormEvent<HTMLFormElement>) {
     // React also sends the event of a form in a dialog inside this form.
     if (event.target !== event.currentTarget) return
-    // An address field stops the event when it has errors.
+    // A field with an error stops the event, for example an address. The app can also stop it.
     const stopped = event.nativeEvent.defaultPrevented
+    const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
     event.preventDefault()
     if (busy.current) return
     busy.current = true
@@ -202,43 +251,83 @@ export function Form({
       if (!root.current) return
       // The fields have their last value, and they show the errors of their own checks.
       const values = new FormData(root.current)
-      const found = withText(validate?.(values))
-      refused.current.clear()
+      if (button?.name) values.append(button.name, button.value)
+      const give = () => {
+        // The app works after the render, as in the handler of an event: there it can use flushSync.
+        if (!stopped) return queueMicrotask(() => send(values))
+        stop()
+        quiet.current = false
+      }
+      // form/draft
+      if (button?.formNoValidate) return give()
+      const found = check(values) ?? { '': failedLabel }
+      refused.forget()
       setErrors(found)
       afterRender(() => {
-        if (!refuse(found, stopped)) send(values)
+        if (!refuse(found)) give()
       })
     })
+  }
+
+  /** The root of a field that this form sends, also when the field is in a different place of the page. */
+  function ownField(element: Element): Element | null {
+    const field = root.current && fieldOf(element, root.current)
+    return field && formOf(field) === root.current ? field : null
   }
 
   /** form/error-time: the error of one field shows, and no other error. */
   const examine = useEffectEvent((field: Element) => {
     const form = root.current
-    if (!validate || !form || busy.current || isOpen(field)) return
-    const found = withText(validate(new FormData(form)))
+    const { activeElement } = field.ownerDocument
+    opened.current = isOpen(field) ? field : null
+    // A press on the label of a field moves the focus back to the field.
+    if (!validate || !form || busy.current || opened.current || field.contains(activeElement)) return
+    const found = check(new FormData(form))
+    if (!found) return
     const names = new Set([...Object.keys(errors), ...Object.keys(found)])
-    const own = [...names].filter((name) => fieldByName(form, name) === field && (found[name] || !refused.current.has(name)))
+    const own = [...names].filter((name) => fieldByName(form, name) === field && (found[name] || !refused.has(name)))
     if (own.length === 0) return
-    for (const name of own) refused.current.delete(name)
+    for (const name of own) refused.forget(name)
     setErrors((before) => withText({ ...before, ...Object.fromEntries(own.map((name) => [name, found[name]])) }))
   })
 
   /** The focus went out of an element. A send examines all the fields: then this step does nothing. */
-  function leave(event: FocusEvent<HTMLFormElement>) {
-    const form = event.currentTarget
-    const field = form.contains(event.target) ? fieldOf(event.target, form) : null
-    if (quiet.current || !field || field.contains(event.relatedTarget)) return
+  const leave = useEffectEvent((event: FocusEvent) => {
+    // The calendar of a date is not in the form: the focus goes from its day to the next field.
+    const field = ownField(event.target as Element) ?? opened.current
+    if (quiet.current || !field || field.contains(event.relatedTarget as Element | null)) return
+    const reset = resets.current
+    const look = () => {
+      // form/reset: the press was on an action that resets the form.
+      if (reset === resets.current) examine(field)
+    }
     // form/press: the error waits for the end of the press.
-    afterPress(() => afterRender(() => examine(field)))
-  }
+    afterPress(() => afterRender(look))
+  })
+  useEffect(() => {
+    const page = root.current?.ownerDocument
+    const blur = (event: FocusEvent) => leave(event)
+    // form/moment-fields: an address examines its parts at the document, before the event comes to the form.
+    const submits = (event: Event) => {
+      if (event.target === root.current) hush()
+    }
+    page?.addEventListener('focusout', blur, true)
+    window.addEventListener('submit', submits, true)
+    return () => {
+      page?.removeEventListener('focusout', blur, true)
+      window.removeEventListener('submit', submits, true)
+    }
+  }, [hush])
+  useEnter(root, primary)
 
   /** form/correct: a correct value removes its error. No new error shows (form/summary-stable). */
   const review = useEffectEvent(() => {
     const form = root.current
     if (!form || busy.current) return
     const values = new FormData(form)
-    const found = withText(validate?.(values))
-    const stays = (name: string) => (refused.current.has(name) ? refused.current.get(name) === valueOf(values, name) : Boolean(found[name]))
+    const found = check(values)
+    if (!found) return
+    const stays = (name: string) => (refused.has(name) ? refused.stays(form, values, name) : Boolean(found[name]))
     const next = Object.fromEntries(Object.entries(errors).filter(([name]) => stays(name)))
     if (Object.keys(next).length < Object.keys(errors).length) setErrors(next)
     const now = problemsOf(form, next)
@@ -251,30 +340,45 @@ export function Form({
     const look = () => review()
     // A field shows its state in these attributes, also after a selection in a list outside the form.
     const observer = new MutationObserver(look)
-    observer.observe(form, { subtree: true, childList: true, attributeFilter: ['aria-invalid', 'aria-checked', 'value'] })
-    form.addEventListener('input', look)
+    const attributeFilter = ['aria-invalid', 'aria-checked', 'disabled', 'value']
+    for (const area of areasOf(form)) observer.observe(area, { subtree: true, childList: true, characterData: true, attributeFilter })
+    const act = () => refused.act(look)
+    const change = () => {
+      refused.act()
+      review()
+    }
+    const page = form.ownerDocument
+    const actions = ['pointerdown', 'keydown', 'click'] as const
+    for (const type of actions) page.addEventListener(type, act, true)
+    page.addEventListener('input', change, true)
     return () => {
       observer.disconnect()
-      form.removeEventListener('input', look)
+      for (const type of actions) page.removeEventListener(type, act, true)
+      page.removeEventListener('input', change, true)
     }
-  }, [watching])
+  }, [watching, refused])
 
   // form/reset: the fields bring their values back. The form removes the errors.
   useFormReset(root, () => {
-    refused.current.clear()
+    refused.forget()
     setErrors(NO_ERRORS)
     setProblems(NO_PROBLEMS)
   })
 
   // form/focus-kept: the summary goes away while it, or an error in it, has the focus.
-  useKeptFocus(root, (lost) => (lost.closest('[data-part="summary"]') ? firstControl(root.current) : null))
+  useKeptFocus(root, (lost) => (lost.closest('[data-part="summary"]') && root.current ? firstField(root.current) : null))
 
   /** form/press: during the press of an action, the focus stays in the field. Thus no error shows that moves the action. */
   function press(event: MouseEvent<HTMLFormElement>) {
     const action = (event.target as Element).closest<HTMLElement>('[data-mono="action-bar"] :is(button, a)')
-    const form = event.currentTarget
-    pressed.current = event.button === 0 && form.contains(action) && form.contains(document.activeElement) ? action : null
+    pressed.current = event.button === 0 && event.currentTarget.contains(action) && hasFocus() ? action : null
     if (pressed.current) event.preventDefault()
+  }
+
+  /** True when the focus is in the form, or in a field of the form in a different place of the page. */
+  function hasFocus(): boolean {
+    const { activeElement } = document
+    return activeElement !== null && (root.current?.contains(activeElement) === true || ownField(activeElement) !== null)
   }
 
   /** The click: the focus goes to the action, and the error of the field can show. */
@@ -282,15 +386,16 @@ export function Form({
     const action = pressed.current
     pressed.current = null
     // A menu of the action can have the focus.
-    if (!action?.contains(event.target as Element) || !event.currentTarget.contains(document.activeElement)) return
-    if (!busy.current) quiet.current = action.matches('[type="submit"]')
+    if (!action?.contains(event.target as Element) || !hasFocus()) return
+    if (action.matches('[type="submit"]')) hush()
     action.focus({ preventScroll: true })
   }
 
   /** form/enter: a field examines its value at Enter, before the browser sends the form. */
   function key(event: KeyboardEvent<HTMLFormElement>) {
     pressed.current = null
-    if (!busy.current) quiet.current = event.key === 'Enter' && (event.target as Element).matches('input') && event.currentTarget.contains(event.target as Element)
+    const target = event.target as Element
+    if (event.key === 'Enter' && target.matches('input') && event.currentTarget.contains(target)) hush()
   }
 
   return (
@@ -298,21 +403,18 @@ export function Form({
       {...native}
       ref={root}
       data-mono="form"
-      aria-label={label}
+      aria-label={label ?? native['aria-label']}
       // form/browser-errors: the browser does not examine the fields.
       noValidate
-      onSubmitCapture={(event) => {
-        if (event.target === event.currentTarget && !busy.current) quiet.current = true
-      }}
+      // form/privacy: before the script of the page operates, the browser sends the form itself.
+      method="post"
       onSubmit={submit}
       onReset={(event) => {
-        if (event.target === event.currentTarget) onReset?.(event)
+        if (event.target !== event.currentTarget) return
+        onReset?.(event)
+        if (!event.defaultPrevented) resets.current += 1
       }}
-      onBlur={leave}
       onKeyDownCapture={key}
-      onPointerDownCapture={() => {
-        if (!busy.current) quiet.current = false
-      }}
       onMouseDown={press}
       onClickCapture={release}
       className={cx(formRoot, className)}
@@ -329,12 +431,12 @@ export function Form({
         // form/actions and form/actions-phone
         placement={phone ? 'bottom' : 'inline'}
         flush
-        className={phone ? undefined : formActions}
+        className={phone ? formActionsPhone : formActions}
         start={start}
         secondary={secondary}
         // form/primary-enabled: the action is never disabled. A press shows the errors.
         primary={
-          <Button type="submit" variant="primary" loading={sending} loadingLabel={loadingLabel}>
+          <Button ref={primary} type="submit" variant="primary" loading={sending} loadingLabel={loadingLabel}>
             {submitLabel}
           </Button>
         }
