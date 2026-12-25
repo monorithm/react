@@ -1,9 +1,9 @@
 // A file name that the layout cuts in the middle (contract: ir/contracts/document-row.json, document-row/name-cut). The
 // document viewer and the file upload use it too.
-import type { ClipboardEvent } from 'react'
+import type { ClipboardEvent, ReactNode } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { splitFileName } from './document-row.format'
-import { nameExtension, nameKept, nameLine, nameStart, nameWhole } from './document-row.variants'
+import { nameExtension, nameKept, nameLine, nameStart, nameWhole, scaleBox, scaleContent, scaleQuery } from './document-row.variants'
 
 /**
  * document-row/name-cut: a copy of the name gives the full name. The parts of the name are boxes, and the browser puts a line
@@ -27,6 +27,18 @@ function onCopy(event: ClipboardEvent<HTMLElement>, name: string) {
   event.preventDefault()
 }
 
+/** document-row/size: in this box, the variant @min-[9999px]: is for a text of the user that is larger than 130 %. */
+export function TextScale({ children, className, contentClass, ...rest }: { children: ReactNode; className?: string; contentClass?: string; role?: 'status'; 'aria-atomic'?: true; 'data-part'?: string }) {
+  return (
+    <span {...rest} className={cx(scaleBox, className)}>
+      <span className={scaleQuery}>
+        <span className={cx(scaleContent, contentClass)}>{children}</span>
+      </span>
+    </span>
+  )
+}
+
+/** The name. Its parent is a TextScale: with a larger text, the name wraps. */
 export function FileName({ name, className }: { name: string; className?: string }) {
   const { start, kept, extension, canCut } = splitFileName(name)
   return (

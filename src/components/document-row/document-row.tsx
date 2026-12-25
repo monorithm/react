@@ -5,12 +5,13 @@ import { Children, type CSSProperties, Fragment, isValidElement, type ReactNode,
 import { nearestFocusable, useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { IconClose, IconDownload, IconRetry, IconView } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
 import { Spinner } from '../progress/progress.spinner'
 import { fileType, formatAmount, formatFileSize, formatPercent, isViewable, uploadFraction } from './document-row.format'
 import { type DocumentRowMessages, ENGLISH } from './document-row.messages'
-import { FileName } from './document-row.name'
+import { FileName, TextScale } from './document-row.name'
 import * as look from './document-row.variants'
 
 /** The state of a file. The app changes it. */
@@ -85,7 +86,7 @@ export function DocumentRow({
   ref,
   ...data
 }: DocumentRowProps) {
-  const messages = { ...ENGLISH, ...own }
+  const messages = withMessages(ENGLISH, own)
   const root = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
   // The actions change with the state. When the action with the focus goes away, the focus goes to the first action of the
@@ -115,7 +116,7 @@ export function DocumentRow({
       <span aria-hidden="true" data-part="page" className={cx(look.page, problem && look.pageRefused)}>
         {type.slice(0, 4)}
       </span>
-      <span data-part="text" role={live ? 'status' : undefined} aria-atomic={live || undefined} className={look.text}>
+      <TextScale data-part="text" role={live ? 'status' : undefined} aria-atomic={live || undefined} className={look.text} contentClass={look.textLines}>
         <FileName name={name} className={look.name} />
         {state === 'uploading' ? (
           // document-row/announce: the changes of the amount are not in the live region.
@@ -155,7 +156,7 @@ export function DocumentRow({
             ))}
           </span>
         )}
-      </span>
+      </TextScale>
       <span data-part="actions" className={cx(look.actions, state === 'ready' && look.actionsReady)}>
         {state === 'ready' && onView && isViewable(type.toUpperCase()) ? <IconButton label={messages.viewName(name)} icon={<IconView />} onClick={onView} /> : null}
         {state === 'ready' && onDownload ? <IconButton label={messages.downloadName(name)} icon={<IconDownload />} onClick={onDownload} /> : null}

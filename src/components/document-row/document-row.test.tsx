@@ -20,7 +20,7 @@ describe('DocumentRow', () => {
     const tested = new Set(
       [
         'role', 'details', 'name-cut', 'direction', 'view', 'action-name', 'uploading', 'not-done', 'examining', 'refused', 'failed',
-        'announce', 'focus', 'size', 'density', 'no-direct-feedback',
+        'announce', 'focus', 'size', 'density', 'no-direct-feedback', 'forced-colors',
       ].map((c) => `document-row/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -61,6 +61,11 @@ describe('DocumentRow', () => {
     render(<DocumentRow name="rapport.pdf" state="failed" onRemove={() => {}} messages={{ failed: 'Envoi incomplet.', remove: 'Retirer', removeName: (name) => `Retirer ${name}` }} />)
     expect(part('message')?.textContent).toBe('Envoi incomplet.')
     expect(screen.getByRole('button', { name: 'Retirer rapport.pdf' }).textContent).toBe('Retirer')
+  })
+
+  it('document-row/action-name: a translation that is missing keeps the English text', () => {
+    render(<DocumentRow name="report.pdf" state="failed" onRemove={() => {}} messages={{ remove: undefined, removeName: undefined }} />)
+    expect(screen.getByRole('button', { name: 'Remove report.pdf' }).textContent).toBe('Remove')
   })
 
   it('document-row/details: the size has the unit and the digits of the language of the user', () => {
@@ -258,6 +263,11 @@ describe('DocumentRow', () => {
     expect(part('page')?.className).toContain('h-(--mono-document-row-page-height)')
     expect(contract.geometry['page.height']).toEqual({ value: 44, unit: 'px' })
     expect(screen.getByRole('button').className).toContain('h-(--mono-size-control-md)')
+  })
+
+  it('the texts start at the start side, also in a parent that centers its text', () => {
+    const { container } = render(<DocumentRow name="report.pdf" />)
+    expect(container.querySelector('[data-mono="document-row"]')?.className).toContain('text-start')
   })
 
   it('document-row/no-direct-feedback: only the buttons emit a moment, and nothing starts a haptic or a sound', async () => {
