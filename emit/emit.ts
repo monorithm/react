@@ -5,6 +5,8 @@
 //   src/tokens/values.ts    the plain values as TypeScript, for code that needs a number (a spring, a duration)
 //   src/icons/index.ts      one component for each icon, on createIcon
 //   src/icons/grid.ts       the grid and the stroke of the icons
+//   src/lib/feedback/table.ts    the haptic and the sound of each moment, with their rules
+//   src/lib/feedback/sounds.ts   the parameters of the sounds. Only the sound engine loads them
 //
 //   node emit/emit.ts           write the files
 //   node emit/emit.ts --check   fail if the IR does not match the checksums of its manifest, or if a committed file
@@ -41,6 +43,21 @@ interface IconEntry {
   rtlPath?: string
   cut?: string
   fill?: boolean
+}
+
+interface FeedbackEntry {
+  moments: Record<string, { haptic: Json; sound: string | null }>
+  ring: Json
+  haptics: { minGapMs: number; patterns: Record<string, { priority: number; gapMs: number; web: { cycle: number[]; cycles: number } | null }> }
+  sounds: {
+    fadeMs: number
+    voice: Json
+    rooms: Record<string, Json>
+    sounds: Record<
+      string,
+      { meaning: string; level: string; priority: number; gapMs: number; once?: boolean; cycleMs?: number; room: string; notes: { t: number; d: number; line?: string }[]; [k: string]: unknown }
+    >
+  }
 }
 
 const ir = (file: string): Json => JSON.parse(fs.readFileSync(path.join(IR_DIR, file), 'utf8'))
@@ -216,7 +233,43 @@ export function emit(): Map<string, string> {
     source.icons.map((i) => `\n/** ${i.meaning} */\nexport const ${iconName(i.name)} = /* @__PURE__ */ createIcon(${drawing(i)})\n`).join('')
   const grid = `${head('The drawing of the icons.')}/** The width and the height of the grid, and the width of the line on it. */\nexport const iconGrid = ${JSON.stringify({ size: source.grid, stroke: source.stroke })} as const\n`
 
+  // The feedback. The table is small, and the provider loads it. The parameters of the sounds are in a different file, thus
+  // an app with no sound does not load them.
+  const feedback = ir('feedback.json') as unknown as FeedbackEntry
+  const table = {
+    moments: Object.fromEntries(Object.entries(feedback.moments).map(([id, { haptic, sound }]) => [id, { haptic, sound }])),
+    ring: feedback.ring,
+    haptics: {
+      minGapMs: feedback.haptics.minGapMs,
+      patterns: Object.fromEntries(
+        Object.entries(feedback.haptics.patterns).map(([id, { priority, gapMs, web }]) => [id, { priority, gapMs, web: web && Array.from({ length: web.cycles }, () => web.cycle).flat() }]),
+      ),
+    },
+    sounds: {
+      fadeMs: feedback.sounds.fadeMs,
+      sounds: Object.fromEntries(
+        Object.entries(feedback.sounds.sounds).map(([id, { level, priority, gapMs, once, cycleMs, notes }]) => [
+          id,
+          { level, priority, gapMs, once: once === true, loop: cycleMs !== undefined, dryMs: Math.max(...notes.map((n) => n.t + n.d)) },
+        ]),
+      ),
+    },
+  }
+  const soundSpecs = {
+    voice: feedback.sounds.voice,
+    sounds: Object.fromEntries(
+      Object.entries(feedback.sounds.sounds).map(([id, { meaning: _meaning, level: _level, priority: _priority, gapMs: _gap, once: _once, room, notes, ...rest }]) => [
+        id,
+        { ...rest, room: feedback.sounds.rooms[room] ?? null, notes: notes.map(({ line: _line, ...note }) => note) },
+      ]),
+    ),
+  }
+  const tableTs = `${head('The feedback of the moments.')}import type { FeedbackTable } from './types'\n\nexport const feedback: FeedbackTable = ${JSON.stringify(table, null, 2)}\n`
+  const soundsTs = `${head('The parameters of the sounds.')}import type { SoundSpecs } from './types'\n\nexport const soundSpecs: SoundSpecs = ${JSON.stringify(soundSpecs)}\n`
+
   return new Map([
+    ['src/lib/feedback/table.ts', tableTs],
+    ['src/lib/feedback/sounds.ts', soundsTs],
     ['src/icons/index.ts', icons],
     ['src/icons/grid.ts', grid],
     ['src/tokens/components.css', components],

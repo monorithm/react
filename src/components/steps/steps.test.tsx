@@ -1,0 +1,56 @@
+// The tests of the Steps. Each name starts with the id of a clause of ir/contracts/steps.json.
+import fs from 'node:fs'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { violations } from '@monorithm/react/test/axe'
+import { contract as loadContract } from '@monorithm/react/test/contract'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { Steps } from '.'
+
+const contract = loadContract('steps')
+const sources = ['src/components/steps/steps.test.tsx', 'test/browser/steps.browser.test.tsx'].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+const steps = [{ label: 'Delivery' }, { label: 'Payment' }, { label: 'Confirm' }]
+const items = () => screen.getAllByRole('listitem')
+
+describe('Steps', () => {
+  it('the tests cover each MUST and NEVER clause of the contract', () => {
+    const missing = contract.clauses.filter((c) => c.level !== 'SHOULD' && !sources.includes(`it('${c.id}:`)).map((c) => c.id)
+    expect(missing).toEqual([])
+  })
+
+  it('steps/role: a list with its name and an item for each step, and axe finds no violation', async () => {
+    const { container } = render(<Steps label="Checkout steps" steps={steps} current={1} />)
+    expect(within(screen.getByRole('list', { name: 'Checkout steps' })).getAllByRole('listitem')).toHaveLength(3)
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('steps/state-text: assistive technology reads the number, the label, and the state', () => {
+    render(<Steps label="Checkout steps" steps={steps} current={1} />)
+    expect(items().map((el) => el.textContent)).toEqual(['1 Delivery, Completed', '2 Payment, Current step', '3 Confirm, Not completed'])
+    expect(items().map((el) => el.getAttribute('aria-current'))).toEqual([null, 'step', null])
+  })
+
+  it('steps/one-current: the steps before the current step are completed; at the end, all have the check', () => {
+    const { container, rerender } = render(<Steps label="Checkout steps" steps={steps} current={0} />)
+    const states = () => items().map((el) => el.dataset.state)
+    expect(states()).toEqual(['current', 'upcoming', 'upcoming'])
+    rerender(<Steps label="Checkout steps" steps={steps} current={3} />)
+    expect(states()).toEqual(['done', 'done', 'done'])
+    expect(container.querySelectorAll('[data-icon="check"]')).toHaveLength(3)
+  })
+
+  it('steps/control: the steps get no focus and emit no moment', async () => {
+    const events: MomentEvent[] = []
+    render(
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Steps label="Checkout steps" steps={steps} current={1} />
+      </MomentProvider>,
+    )
+    await userEvent.tab()
+    expect(document.activeElement).toBe(document.body)
+    await userEvent.click(screen.getByText('Delivery'))
+    expect(events).toEqual([])
+  })
+})

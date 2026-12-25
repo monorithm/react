@@ -39,14 +39,14 @@ export function KeyValueList({ items, emptyText = 'Not set', id, className, ref 
         return (
           <div key={item.id ?? index} data-part="row" className={row}>
             <dt data-part="key" className={cx(keyClass, keyShrink[numeric ? 'number' : 'text'])}>
-              {item.label}
+              <bdi>{item.label}</bdi>
             </dt>
             <dd
               data-part="value"
               data-empty={empty || undefined}
               className={cx(valueClass, valueTones[empty ? 'empty' : item.strong ? 'strong' : 'default'], numeric ? valueNumber : valueText)}
             >
-              {empty ? emptyText : item.value}
+              <bdi>{empty ? emptyText : item.value}</bdi>
             </dd>
           </div>
         )

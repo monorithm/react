@@ -41,28 +41,81 @@ export interface StoredAmount {
   currency: string
 }
 
+/** The count of decimal digits of a currency: 2 for EUR, 0 for JPY, and 3 for KWD (text-field/money-currency). */
+const fractionDigits = (currency: string): number => new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
+
+/** The signs that only divide groups or decimals, in each locale: the Arabic signs and the apostrophes. */
+const DECIMAL_ONLY = '\u066b'
+const GROUP_ONLY = "'\u2019\u066c"
+/** The marks of the direction of a text. Intl puts them around an amount. */
+const DIRECTION_MARKS = /[\u200e\u200f\u061c\u2066-\u2069]/gu
+
+/** The text with Latin digits, and with "." and "," as its only signs besides "g" (group) and "d" (decimal). Null: a different character. */
+function plainText(text: string, currency: string, locale?: string): string | null {
+  const { symbol } = currencyAffix(currency, locale)
+  let plain = ''
+  for (const ch of text.replace(DIRECTION_MARKS, '').replace(symbol, '').replace(currency, '')) {
+    const d = digitValue(ch)
+    if (d !== undefined) plain += String(d)
+    else if (/\s/u.test(ch)) continue
+    else if (ch === '.' || ch === ',') plain += ch
+    else if (DECIMAL_ONLY.includes(ch)) plain += 'd'
+    else if (GROUP_ONLY.includes(ch)) plain += 'g'
+    else return null
+  }
+  return plain
+}
+
+/**
+ * Converts the text of an amount to the integer of the minor unit (text-field/money-input). It returns null for a text
+ * that is not an amount, and for an amount with too many decimal digits: it never rounds (text-field/money-no-round).
+ *
+ * A group sign of the locale that occurs one time can also be the decimal sign of a different keyboard. With three digits
+ * after it, it is a group sign: 1,234. With a different count of digits, it is a decimal sign: 25,50.
+ */
+export function parseMinor(text: string, currency: string, locale?: string): number | null {
+  const plain = plainText(text, currency, locale)
+  if (plain === null || !/\d/.test(plain)) return null
+  const digits = fractionDigits(currency)
+  const signs = plain.replace(/\d/g, '')
+  const last = signs.at(-1)
+  let decimalAt = -1
+  if (last !== undefined && last !== 'g' && signs.indexOf(last) === signs.length - 1) {
+    const at = plain.lastIndexOf(last)
+    const after = plain.length - at - 1
+    const localeGroup = new Intl.NumberFormat(locale).formatToParts(1_234_567).find((p) => p.type === 'group')?.value
+    if (last !== localeGroup || signs.length > 1 || after !== 3) decimalAt = at
+  }
+  const whole = decimalAt < 0 ? plain : plain.slice(0, decimalAt)
+  const fraction = decimalAt < 0 ? '' : plain.slice(decimalAt + 1)
+  // The group signs of one amount are the same sign, with three digits after the last one. India has groups of two.
+  if (!/^\d*$/.test(whole) && !/^\d{1,3}([.,g])(?:\d{2,3}\1)*\d{3}$/.test(whole)) return null
+  if (fraction.length > digits) return null
+  const minor = Number(`${whole.replace(/\D/g, '')}${fraction.padEnd(digits, '0')}`)
+  return Number.isSafeInteger(minor) ? minor : null
+}
+
+/**
+ * Writes an integer of the minor unit in the format of the locale, with no symbol: "1,234.50", "1.234,50"
+ * (text-field/money-format). It gives the digits to Intl as a text, thus a large amount stays exact.
+ */
+export function formatMinor(minor: number, currency: string, locale?: string): string {
+  const digits = fractionDigits(currency)
+  const all = String(Math.abs(minor)).padStart(digits + 1, '0')
+  const exact = `${minor < 0 ? '-' : ''}${all.slice(0, all.length - digits)}${digits ? `.${all.slice(-digits)}` : ''}` as `${number}`
+  return new Intl.NumberFormat(locale, { style: 'currency', currency })
+    .formatToParts(exact)
+    .filter((p) => p.type === 'minusSign' || p.type === 'integer' || p.type === 'group' || p.type === 'decimal' || p.type === 'fraction')
+    .map((p) => p.value)
+    .join('')
+}
+
 /**
  * Converts the text of an amount field to the stored value: the integer of the minor unit and the currency code
  * (text-field/amount-store). It accepts the Latin digits and the digits of the locale (text-field/digits), the group
  * sign, and the decimal sign of the locale. It returns null for a text that is not an amount.
  */
 export function parseAmount(text: string, currency: string, locale?: string): StoredAmount | null {
-  const format = new Intl.NumberFormat(locale, { style: 'currency', currency })
-  const parts = format.formatToParts(1234.5)
-  const decimal = parts.find((p) => p.type === 'decimal')?.value ?? '.'
-  const group = parts.find((p) => p.type === 'group')?.value
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2
-  let plain = ''
-  for (const ch of text.trim()) {
-    const d = digitValue(ch)
-    if (d !== undefined) plain += String(d)
-    else if (ch === decimal) plain += '.'
-    else if (ch === group || /\s/u.test(ch)) continue
-    else return null
-  }
-  const match = /^(\d+)(?:\.(\d*))?$/.exec(plain)
-  if (!match) return null
-  const fraction = match[2] ?? ''
-  if (fraction.length > digits) return null
-  return { minor: Number(match[1]) * 10 ** digits + Number(fraction.padEnd(digits, '0') || '0'), currency }
+  const minor = parseMinor(text, currency, locale)
+  return minor === null ? null : { minor, currency }
 }

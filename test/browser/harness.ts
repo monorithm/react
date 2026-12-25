@@ -40,3 +40,20 @@ export const style = (page: Page, selector: string, prop: string, pseudo?: strin
     .locator(selector)
     .first()
     .evaluate((el, [p, ps]) => getComputedStyle(el, ps ?? null).getPropertyValue(p as string).trim(), [prop, pseudo] as const)
+
+/**
+ * The first values of the transitions of an element that an action shows. The page looks at each frame, and it starts
+ * before the action. Thus a slow computer does not miss a short transition.
+ */
+export async function entrance(page: Page, selector: string, action: () => Promise<unknown>): Promise<Record<string, unknown>> {
+  await page.evaluate((s) => {
+    const look = (resolve: (values: Record<string, unknown>) => void) => {
+      const moves = document.querySelector(s)?.getAnimations() ?? []
+      if (moves.length) resolve(Object.assign({}, ...moves.map((move) => (move.effect as KeyframeEffect).getKeyframes()[0])))
+      else requestAnimationFrame(() => look(resolve))
+    }
+    Object.assign(window, { entrance: new Promise(look) })
+  }, selector)
+  await action()
+  return page.evaluate(() => (window as unknown as { entrance: Promise<Record<string, unknown>> }).entrance)
+}

@@ -9,6 +9,7 @@ import { type Clause, contract as loadContract } from '@monorithm/react/test/con
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { Alert } from './alert'
+import { AlertStack, type AlertStackProps, type StackBanner } from './alert.stack'
 
 const contract = loadContract('alert')
 const clause = (id: string) => contract.clauses.find((c) => c.id === id) as (Clause & { classes?: string[] }) | undefined
@@ -36,6 +37,8 @@ describe('Alert', () => {
       'alert/time', 'alert/hover', 'alert/press', 'alert/disabled', 'alert/in-flow', 'alert/no-cover',
       'alert/banner-position', 'alert/banner-max', 'alert/show-again', 'alert/use', 'alert/motion', 'alert/reduced-motion',
       'alert/moment', 'alert/button-moment', 'alert/no-direct-feedback', 'alert/phone', 'alert/car', 'alert/watch', 'alert/xr',
+      'alert/stack-max', 'alert/stack-order', 'alert/stack-arrival', 'alert/stack-role', 'alert/stack-close', 'alert/stack-focus',
+      'alert/stack-again', 'alert/stack-gap', 'alert/stack-moment',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -529,5 +532,105 @@ describe('Alert', () => {
     expect(clause('alert/car')?.classes).toEqual(['car'])
     expect(clause('alert/watch')?.classes).toEqual(['watch'])
     expect(clause('alert/xr')?.classes).toEqual(['xr'])
+  })
+
+  describe('the stack of banners', () => {
+    const danger: StackBanner = { id: 'danger', tone: 'danger', title: 'Payment failed', text: 'Try again', action: { label: 'Try again' } }
+    const warning: StackBanner = { id: 'warning', tone: 'warning', title: 'Limited account', text: 'Add an ID', action: { label: 'Add an ID' } }
+    const info: StackBanner = { id: 'info', title: 'New version', text: 'It installs later', closable: true }
+    const neutral: StackBanner = { id: 'neutral', tone: 'neutral', icon: <Offline />, title: 'You are offline', text: 'Changes stay here' }
+    const success: StackBanner = { id: 'success', tone: 'success', title: 'Account verified', text: 'You can start', closable: true }
+    const titles = () => [...document.querySelectorAll('[data-part="stack-item"] [data-part="title"]')].map((e) => e.textContent)
+    const close = () => screen.getAllByRole('button', { name: 'Close' })[0] as HTMLElement
+    /** The app gives its banners. It does not remove a closed banner. */
+    const Stack = (props: Partial<AlertStackProps>) => <AlertStack banners={[success, neutral, info, warning, danger]} {...props} />
+
+    it('alert/stack-max and alert/stack-order: two banners at most: danger, warning, info, neutral, success', () => {
+      const all = [success, neutral, info, warning, danger]
+      const { rerender } = render(<Stack />)
+      expect(titles()).toEqual(['Payment failed', 'Limited account'])
+      const expected = ['Payment failed', 'Limited account', 'New version', 'You are offline', 'Account verified']
+      for (let n = 4; n >= 1; n -= 1) {
+        rerender(<Stack banners={all.slice(0, n)} />)
+        expect(titles()).toEqual(expected.slice(5 - n).slice(0, 2))
+      }
+    })
+
+    it('alert/stack-order: banners with the same tone keep the sequence of the app', () => {
+      render(<Stack banners={[{ ...info, id: 'b', title: 'B' }, { ...info, id: 'a', title: 'A' }]} />)
+      expect(titles()).toEqual(['B', 'A'])
+    })
+
+    it('alert/stack-arrival: a danger banner goes to the top, and the last banner waits', () => {
+      const { rerender } = render(<Stack banners={[warning, info]} />)
+      rerender(<Stack banners={[warning, info, danger]} />)
+      expect(titles()).toEqual(['Payment failed', 'Limited account'])
+      rerender(<Stack banners={[warning, info]} />)
+      expect(titles()).toEqual(['Limited account', 'New version'])
+    })
+
+    it('alert/stack-role: a region with a name, and no region with no banner; axe finds no violation', async () => {
+      const { container, rerender } = render(<Stack />)
+      expect(screen.getByRole('region', { name: 'Messages' })).toBeTruthy()
+      expect(await violations(container)).toEqual([])
+      rerender(<Stack banners={[]} />)
+      expect(container.innerHTML).toBe('')
+    })
+
+    it('alert/stack-close: the stack removes the banner, tells the app, and shows the next banner', async () => {
+      const onClose = vi.fn()
+      const { rerender } = render(<Stack banners={[info, success, neutral]} onClose={onClose} />)
+      expect(titles()).toEqual(['New version', 'You are offline'])
+      await userEvent.click(close())
+      expect(onClose).toHaveBeenCalledExactlyOnceWith('info')
+      expect(titles()).toEqual(['You are offline', 'Account verified'])
+      // The same message stays closed. After the app removes the message, a new message with this id shows again.
+      rerender(<Stack banners={[info, neutral]} onClose={onClose} />)
+      expect(titles()).toEqual(['You are offline'])
+      rerender(<Stack banners={[neutral]} onClose={onClose} />)
+      rerender(<Stack banners={[info, neutral]} onClose={onClose} />)
+      expect(titles()).toEqual(['New version', 'You are offline'])
+    })
+
+    it('alert/stack-focus: the focus goes to the button of the next banner, or to the stack', async () => {
+      const user = userEvent.setup()
+      const { unmount } = render(<Stack banners={[info, success]} />)
+      await user.tab()
+      expect(document.activeElement).toBe(close())
+      await user.keyboard('{Enter}')
+      await vi.waitFor(() => expect(titles()).toEqual(['Account verified']))
+      expect(document.activeElement).toBe(close())
+      unmount()
+      render(<Stack banners={[info, neutral]} />)
+      await user.click(close())
+      await vi.waitFor(() => expect(titles()).toEqual(['You are offline']))
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Messages' }))
+    })
+
+    it('alert/stack-again: the closed message shows after the last closable banner, and its action shows the banners again', async () => {
+      const user = userEvent.setup()
+      const onShowAgain = vi.fn()
+      render(<Stack banners={[danger, info]} closedText="You closed all the messages." onShowAgain={onShowAgain} />)
+      expect(screen.queryByText('You closed all the messages.')).toBeNull()
+      await user.click(close())
+      await vi.waitFor(() => expect(screen.getByText('You closed all the messages.')).toBeTruthy())
+      expect(titles()).toEqual(['Payment failed'])
+      await user.click(screen.getByRole('button', { name: 'Show all messages again' }))
+      expect(onShowAgain).toHaveBeenCalledTimes(1)
+      expect(titles()).toEqual(['Payment failed', 'New version'])
+    })
+
+    it('alert/stack-moment: a banner that waits emits no moment; it emits its moment when it shows', async () => {
+      const events: MomentEvent[] = []
+      const stack = (banners: StackBanner[]) => (
+        <MomentProvider onMoment={(e) => events.push(e)}>
+          <Stack banners={banners} />
+        </MomentProvider>
+      )
+      const { rerender } = render(stack([danger, warning, success]))
+      expect(events.map((e) => e.moment)).toEqual(['error', 'warning'])
+      rerender(stack([danger, success]))
+      expect(events.map((e) => e.moment)).toEqual(['error', 'warning', 'success'])
+    })
   })
 })

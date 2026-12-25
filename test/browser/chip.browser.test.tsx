@@ -39,6 +39,16 @@ const set = (
     <Chip className="b">B</Chip>
   </ChipGroup>
 )
+const input = (
+  <>
+    <Chip className="short" variant="input" onRemove={() => undefined}>
+      Blue
+    </Chip>
+    <Chip className="long" variant="input" onRemove={() => undefined}>
+      A color with a long name that goes to a second line in a narrow field
+    </Chip>
+  </>
+)
 
 beforeAll(async () => {
   const body = [
@@ -53,6 +63,8 @@ beforeAll(async () => {
     ),
     cell('disabled', 'data-density="pointer"', html(<Chip disabled>Discount</Chip>)),
     cell('reduced', 'data-density="pointer" data-motion="reduced"', html(states)),
+    ...(['pointer', 'touch'] as const).map((d) => cell(`input-${d}`, `data-density="${d}" data-theme="${d === 'pointer' ? 'dark' : 'light'}"`, html(input))),
+    cell('input-rtl', 'data-density="pointer" dir="rtl"', html(input)),
   ].join('')
   ;({ browser, page } = await openPage(body))
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -327,5 +339,34 @@ describe('Chip in Chrome', () => {
   it('chip/menu: the geometry gives the menu offset of 4 px from the chip', async () => {
     // The Menu comes later in the build order. It reads this offset.
     expect(await style(page, '#theme-dark .menu-on', '--mono-chip-menu-offset')).toBe('4px')
+  })
+
+  it('chip/input-look and chip/input-remove: 24 px and a button of 20 px for pointer, 30 px and 25 px for touch', async () => {
+    for (const [id, height, button, fill, label] of [
+      ['input-pointer', 24, 20, 'rgb(37, 37, 37)', 'rgb(245, 245, 245)'],
+      ['input-touch', 30, 25, 'rgb(235, 235, 235)', 'rgb(10, 10, 10)'],
+    ] as const) {
+      const chip = `#${id} .short`
+      expect((await box(page, chip)).height).toBe(height)
+      const remove = await box(page, part(chip, 'remove'))
+      expect([remove.width, remove.height]).toEqual([button, button])
+      expect([await style(page, chip, 'background-color'), await style(page, chip, 'color'), await style(page, chip, 'border-radius')]).toEqual([fill, label, '6px'])
+      const long = await box(page, `#${id} .long`)
+      expect(long.height).toBeGreaterThan(height)
+      expect(long.width).toBeLessThanOrEqual(304)
+    }
+  })
+
+  it('chip/input-target: the target of the button is 24 px for pointer and 44 px for touch', async () => {
+    expect(await style(page, part('#input-pointer .short', 'remove'), 'height', '::after')).toBe('24px')
+    expect(await style(page, part('#input-touch .short', 'remove'), 'width', '::after')).toBe('44px')
+  })
+
+  it('chip/input-remove: the button is at the end side, at the left in a right-to-left layout', async () => {
+    const chip = await box(page, '#input-pointer .short')
+    const remove = await box(page, part('#input-pointer .short', 'remove'))
+    expect(chip.x + chip.width - (remove.x + remove.width)).toBeCloseTo(2, 0)
+    const rtl = await box(page, '#input-rtl .short')
+    expect((await box(page, part('#input-rtl .short', 'remove'))).x - rtl.x).toBeCloseTo(2, 0)
   })
 })

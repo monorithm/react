@@ -1,2 +1,3 @@
 // @monorithm/react/media
+export * from './components/document-row'
 export * from './components/image-frame'

@@ -1,0 +1,302 @@
+// The Multi-combobox of the language (contract: ir/contracts/multi-combobox.json): a combobox for more than one value. Each
+// selected value is a chip in the field, and the list stays open after a selection. The list, the match, the search on a
+// server, and the full-screen search are parts of the combobox (../combobox).
+import { Combobox as Base } from '@base-ui/react/combobox'
+import { type KeyboardEvent, useId, useMemo, useRef, useState } from 'react'
+import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { IconCheck, IconChevron, IconClose } from '@monorithm/react/icons'
+import { Button } from '../button'
+import { type ComboboxSourceProps, optionLabel, optionValue, sameOption } from '../combobox/combobox'
+import { ComboboxFrame, type ComboboxFieldProps } from '../combobox/combobox.field'
+import { ComboboxOptions } from '../combobox/combobox.options'
+import { axesOf, ComboboxPopup, ComboboxSearchBar, NO_AXES, useComboboxContainer } from '../combobox/combobox.popup'
+import { useComboboxContent } from '../combobox/combobox.search'
+import { type ComboboxMessages, comboboxMessages, type ComboboxOption } from '../combobox/combobox.types'
+import { comboboxButton, comboboxChevron, comboboxHidden } from '../combobox/combobox.variants'
+import {
+  multiBox,
+  multiCheckbox,
+  multiChip,
+  multiChipName,
+  multiChipPlain,
+  multiChips,
+  multiEnd,
+  multiInput,
+  multiRemove,
+  multiTrigger,
+  multiVars,
+} from './multi-combobox.variants'
+
+/** The texts of the Multi-combobox. The defaults are English. */
+export interface MultiComboboxMessages extends ComboboxMessages {
+  /** The number of the selected values, above the options. The total is not known in a search on a server. */
+  selected: (count: number, total: number | null) => string
+  /** The number of the values with no chip: "+ 2 more" (multi-combobox/more). */
+  more: (count: number) => string
+  /** The names of all the values, for assistive technology (multi-combobox/more). */
+  summary: (names: readonly string[]) => string
+  /** The name of the remove button of a chip (multi-combobox/remove). */
+  remove: (name: string) => string
+  /** The news for assistive technology when a value is added or removed (multi-combobox/count). */
+  added: (name: string) => string
+  removed: (name: string) => string
+  /** The button that closes the full-screen search (multi-combobox/screen). */
+  done: string
+}
+
+const defaults: MultiComboboxMessages = {
+  ...comboboxMessages,
+  selected: (count, total) => (total === null ? `${count} selected` : `${count} of ${total} selected`),
+  more: (count) => `+ ${count} more`,
+  summary: (names) => (names.length === 0 ? 'Nothing selected' : `${names.length} selected: ${names.join(', ')}`),
+  remove: (name) => `Remove ${name}`,
+  added: (name) => `${name} added`,
+  removed: (name) => `${name} removed`,
+  done: 'Done',
+}
+
+export interface MultiComboboxProps extends ComboboxFieldProps, Omit<ComboboxSourceProps, 'messages'> {
+  /** The values of the selected options, in the sequence of the selection. */
+  value?: readonly string[]
+  defaultValue?: readonly string[]
+  /** Called when a value is added or removed. The moment select comes first (multi-combobox/moment). */
+  onValueChange?: (value: string[], options: ComboboxOption[]) => void
+  /** The number of chips in the box. The other values show as a number. The default is 3 (multi-combobox/more). */
+  maxChips?: number
+  /** The texts. The defaults are English. */
+  messages?: Partial<MultiComboboxMessages>
+}
+
+const NONE: readonly string[] = []
+type BaseKeyEvent<T> = KeyboardEvent<T> & { preventBaseUIHandler: () => void }
+
+export function MultiCombobox(props: MultiComboboxProps) {
+  const { options, suggestions, value: valueProp, defaultValue = NONE, onValueChange, disabled, placeholder, maxChips = 3 } = props
+  const messages = { ...defaults, ...props.messages }
+  const emit = useMoment('multi-combobox')
+  const labelId = useId()
+  const summaryId = useId()
+  const container = useComboboxContainer(props.container)
+  const screen = container === 'screen'
+  const box = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const [axes, setAxes] = useState(NO_AXES)
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [query, setQuery] = useState('')
+  const [news, setNews] = useState('')
+  // Escape closed the list: the text stays, and a second Escape removes it (multi-combobox/keyboard).
+  const escaped = useRef(false)
+  const content = useComboboxContent({ ...props, query, open })
+
+  const [inner, setInner] = useState<readonly string[]>(defaultValue)
+  const values = valueProp ?? inner
+  // The options that the user selected: the results of a search can be without them.
+  const [picked, setPicked] = useState<ReadonlyMap<string, ComboboxOption>>(new Map())
+  const selected = useMemo(() => {
+    const known = new Map([...(suggestions ?? []).flatMap((group) => group.options), ...(options ?? [])].map((option) => [option.value, option]))
+    return values.map((value) => picked.get(value) ?? known.get(value) ?? { value, label: value })
+  }, [values, picked, options, suggestions])
+
+  const change = (next: ComboboxOption[]) => {
+    const added = next.find((option) => !values.includes(option.value))
+    const removed = selected.find((option) => !next.some((other) => other.value === option.value))
+    if (!added && !removed) return
+    setPicked(new Map(next.map((option) => [option.value, option])))
+    setInner(next.map(optionValue))
+    setNews(added ? messages.added(added.label) : removed ? messages.removed(removed.label) : '')
+    emit('select')
+    onValueChange?.(next.map(optionValue), next)
+  }
+  const toggle = (next: boolean) => {
+    if (next === open) return
+    if (next) setAxes(axesOf(box.current))
+    setOpen(next)
+    emit(next ? 'open' : 'close')
+    props.onOpenChange?.(next)
+  }
+
+  const onKeyDown = (event: BaseKeyEvent<HTMLInputElement>) => {
+    const stop = () => {
+      event.preventBaseUIHandler()
+      event.preventDefault()
+    }
+    if (event.key === 'Enter' && open && content.failed) {
+      stop()
+      content.retry()
+    } else if (event.key === 'Backspace' && text === '' && selected.length > 0) {
+      // multi-combobox/backspace: the last value, also when it has no chip. Base UI removes the last chip.
+      stop()
+      change(selected.slice(0, -1))
+    } else if (event.key === 'Escape' && !open) {
+      // multi-combobox/keyboard: the second Escape removes the text. Base UI also removes the values.
+      event.preventBaseUIHandler()
+      if (text === '') return
+      event.preventDefault()
+      event.stopPropagation()
+      setText('')
+      setQuery('')
+    }
+  }
+  /** multi-combobox/screen: a key that types opens the full-screen search with that character. */
+  const onTriggerKeyDown = (event: BaseKeyEvent<HTMLButtonElement>) => {
+    if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey) return
+    event.preventBaseUIHandler()
+    event.preventDefault()
+    setText(event.key)
+    setQuery(event.key)
+    toggle(true)
+  }
+
+  const chips = selected.slice(0, maxChips)
+  const rest = selected.length - chips.length
+  const total = props.search ? null : (options?.length ?? 0)
+  const empty = selected.length === 0
+
+  return (
+    <ComboboxFrame {...props} mono="multi-combobox" vars={multiVars} labelId={labelId}>
+      <Base.Root<ComboboxOption, true, ComboboxOption>
+        key={container}
+        multiple
+        id={props.id}
+        items={content.options}
+        filter={null}
+        value={selected}
+        isItemEqualToValue={sameOption}
+        itemToStringLabel={optionLabel}
+        itemToStringValue={optionValue}
+        name={props.name}
+        form={props.form}
+        required={props.required}
+        disabled={disabled}
+        modal={screen}
+        autoHighlight
+        loopFocus={false}
+        open={open}
+        onOpenChange={(next, details) => {
+          // multi-combobox/stay-open: the list stays open after a selection, and the next key replaces the query.
+          if (!next && details.reason === 'item-press') {
+            details.cancel()
+            inputRef.current?.select()
+            return
+          }
+          escaped.current = details.reason === 'escape-key'
+          toggle(next)
+        }}
+        onOpenChangeComplete={(next) => {
+          if (!next) setQuery('')
+        }}
+        inputValue={text}
+        onInputValueChange={(next, details) => {
+          if (details.reason === 'input-clear' && (details.isItemPress || escaped.current)) {
+            details.cancel()
+            if (details.isItemPress) inputRef.current?.select()
+            return
+          }
+          setText(next)
+          if (details.reason !== 'input-change') return
+          setQuery(next)
+          setNews('')
+        }}
+        onValueChange={(next, details) => {
+          change(next)
+          // The remove button goes away with its chip: the focus goes to the field (multi-combobox/remove).
+          if (screen && details.reason === 'chip-remove-press') triggerRef.current?.focus()
+        }}
+      >
+        <Base.InputGroup ref={box} data-part="box" aria-labelledby={labelId} className={multiBox}>
+          <Base.Chips data-part="chips" aria-labelledby={empty ? undefined : labelId} className={multiChips}>
+            {chips.map((option) =>
+              disabled ? (
+                <span key={option.value} data-part="chip" className={multiChipPlain}>
+                  <span className={multiChipName}>{option.label}</span>
+                </span>
+              ) : (
+                <Base.Chip key={option.value} data-part="chip" aria-label={option.label} role="group" className={multiChip}>
+                  <span className={multiChipName}>{option.label}</span>
+                  <Base.ChipRemove data-part="remove" aria-label={messages.remove(option.label)} className={multiRemove}>
+                    <IconClose />
+                  </Base.ChipRemove>
+                </Base.Chip>
+              ),
+            )}
+            {rest > 0 ? (
+              <span data-part="more" className={multiChipPlain}>
+                <bdi>{messages.more(rest)}</bdi>
+              </span>
+            ) : null}
+            {screen ? (
+              <Base.Trigger ref={triggerRef} data-part="trigger" aria-describedby={summaryId} onKeyDown={onTriggerKeyDown} className={multiTrigger}>
+                {empty && placeholder ? placeholder : '\u00a0'}
+              </Base.Trigger>
+            ) : (
+              <Base.Input
+                ref={inputRef}
+                data-part="input"
+                aria-describedby={summaryId}
+                placeholder={empty ? placeholder : undefined}
+                onKeyDown={onKeyDown}
+                onBlur={() => {
+                  escaped.current = false
+                  if (!open) setText('')
+                }}
+                className={multiInput}
+              />
+            )}
+          </Base.Chips>
+          <span className={multiEnd}>
+            {screen ? (
+              <span aria-hidden="true" data-part="open" className={comboboxChevron}>
+                <IconChevron />
+              </span>
+            ) : (
+              <span data-mono="combobox" className="contents">
+                <Base.Trigger data-part="open" aria-label={messages.open} aria-labelledby={undefined} className={comboboxButton}>
+                  <IconChevron />
+                </Base.Trigger>
+              </span>
+            )}
+          </span>
+          <span id={summaryId} data-part="summary" className={comboboxHidden}>
+            {messages.summary(selected.map(optionLabel))}
+          </span>
+          <span role="status" aria-live="polite" data-part="news" className={comboboxHidden}>
+            {screen && open ? '' : news}
+          </span>
+        </Base.InputGroup>
+        <ComboboxPopup axes={axes} container={container} labelledBy={screen ? labelId : undefined} inputRef={screen ? inputRef : undefined}>
+          {screen ? (
+            <ComboboxSearchBar
+              inputRef={inputRef}
+              labelledBy={labelId}
+              placeholder={placeholder}
+              onKeyDown={(event) => onKeyDown(event as BaseKeyEvent<HTMLInputElement>)}
+              end={
+                <Button variant="ghost" onClick={() => toggle(false)}>
+                  {messages.done}
+                </Button>
+              }
+            />
+          ) : null}
+          <ComboboxOptions
+            content={content}
+            query={query}
+            messages={messages}
+            labelledBy={labelId}
+            screen={screen}
+            inputRef={inputRef}
+            count={content.failed || content.suggested ? undefined : messages.selected(selected.length, total)}
+            news={screen ? news : undefined}
+            noCheck
+            mark={
+              <span aria-hidden="true" data-mono="multi-combobox" data-part="checkbox" className={multiCheckbox}>
+                <IconCheck />
+              </span>
+            }
+          />
+        </ComboboxPopup>
+      </Base.Root>
+    </ComboboxFrame>
+  )
+}

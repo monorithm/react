@@ -8,6 +8,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Alert } from '@monorithm/react/components/alert/alert'
+import { AlertStack } from '@monorithm/react/components/alert/alert.stack'
 import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -67,6 +68,19 @@ beforeAll(async () => {
       'phone',
       'data-density="touch"',
       html(<Alert variant="banner" tone="danger" actionBelow title="Payment failed" text="Try a different card" action={{ label: 'Try again' }} {...closable} />),
+    ),
+    cell(
+      'stack',
+      'data-density="pointer"',
+      html(
+        <AlertStack
+          banners={[
+            { id: 'a', tone: 'success', title: 'Account verified', text: 'You can start', closable: true },
+            { id: 'b', tone: 'warning', title: 'Limited account', text: 'Add an ID' },
+            { id: 'c', tone: 'danger', title: 'Payment failed', text: 'Try again' },
+          ]}
+        />,
+      ),
     ),
     cell('motion', 'data-density="pointer"', '<div class="slot"></div><div class="below" style="height:20px"></div>'),
     cell('reduced', 'data-density="pointer" data-motion="reduced"', '<div class="slot"></div>'),
@@ -443,5 +457,14 @@ describe('Alert in Chrome', () => {
     expect(await enter('reduced', html(<Alert tone="danger" title="Payment failed" text="Text" />))).toEqual([
       { property: 'opacity', duration: 150, easing: STANDARD },
     ])
+  })
+
+  it('alert/stack-gap and alert/stack-order: two banners at the full width with a gap of 10 px, danger first', async () => {
+    const items = page.locator('#stack [data-part="stack-item"]')
+    expect(await items.count()).toBe(2)
+    const [first, second] = [await items.nth(0).boundingBox(), await items.nth(1).boundingBox()]
+    expect(await items.nth(0).locator('[data-part="title"]').textContent()).toBe('Payment failed')
+    expect((second?.y ?? 0) - ((first?.y ?? 0) + (first?.height ?? 0))).toBeCloseTo(10, 0)
+    expect(first?.width).toBe(304)
   })
 })

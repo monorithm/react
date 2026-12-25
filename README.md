@@ -7,9 +7,9 @@ The package has the 20 components of version 1 of the language. The components a
 | Group | Components |
 | --- | --- |
 | Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl`, `ActionBar` |
-| Forms | `TextField`, `Select`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `CodeEntry` |
-| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `KeyValueList`, `Timeline`, `DeadlineNotice` |
-| Navigation | `Tabs`, `TabBar` |
+| Forms | `TextField`, `MoneyField`, `Select`, `Combobox`, `MultiCombobox`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `CodeEntry` |
+| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `KeyValueList`, `Timeline`, `DeadlineNotice` |
+| Navigation | `Tabs`, `TabBar`, `Breadcrumb`, `Steps`, `Pagination` |
 | Overlays | `Menu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `ToastProvider` and `useToast` |
 | Moments | `MomentProvider`, `useMoment` |
 
@@ -18,7 +18,7 @@ Some parts have their own entry point, thus an app loads only the parts that it 
 | Entry point | Contents |
 | --- | --- |
 | `@monorithm/react/icons` | The 142 icons of the language, for example `IconClose`. An icon has the size of the text and its color. The prop `title` gives an accessible name |
-| `@monorithm/react/media` | `ImageFrame` |
+| `@monorithm/react/media` | `ImageFrame`, `DocumentRow`, `DocumentList` |
 
 ## Use the package
 

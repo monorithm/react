@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { IconSearch } from '@monorithm/react/icons'
 import { currencyAffix } from './text-field.amount'
 import { FieldError, FieldHelp, FieldWarning } from './text-field.message'
 import { type AutoCapitalize, type AutoComplete, type EnterKeyHint, type FieldType, fieldTypes, type InputMode } from './text-field.types'
@@ -164,18 +165,6 @@ function graphemes(text: string, locale?: string): number {
   return Array.from(segmenter.segment(text)).length
 }
 
-/** The search icon of a search field. Assistive technology does not read it. */
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <path
-        fillRule="evenodd"
-        d="M7 2a5 5 0 1 0 2.9 9.07l3.52 3.52 1.06-1.06-3.52-3.52A5 5 0 0 0 7 2Zm0 1.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z"
-      />
-    </svg>
-  )
-}
-
 export function TextField(props: TextFieldProps) {
   const {
     label,
@@ -312,7 +301,7 @@ export function TextField(props: TextFieldProps) {
   const affix = useMemo(() => (currency ? currencyAffix(currency, locale) : null), [currency, locale])
   const prefix = multi ? undefined : affix?.side === 'start' ? affix.symbol : props.prefix
   const suffix = affix?.side === 'end' ? affix.symbol : undefined
-  const icon = multi ? undefined : (props.startIcon ?? (props.type === 'search' ? <SearchIcon /> : undefined))
+  const icon = multi ? undefined : (props.startIcon ?? (props.type === 'search' ? <IconSearch /> : undefined))
   const hint = multi ? undefined : props.hint
 
   const limit = multi ? props.limit : undefined

@@ -1,0 +1,82 @@
+// @vitest-environment node
+// The browser test of the Pagination in a real Chrome: the two layouts, the sizes, the current page, the focus ring, the
+// direction, and the themes. Each test name starts with the id of a clause of ir/contracts/pagination.json.
+import type { Browser, Page } from 'playwright-core'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { Pagination } from '@monorithm/react/components/pagination'
+import { box, openPage, style } from './harness'
+
+let browser: Browser
+let page: Page
+const html = renderToStaticMarkup(<Pagination page={2} pageCount={120} shown={20} total={2400} />)
+const at = (id: string, attrs: string) => `<div id="${id}" ${attrs}>${html}</div>`
+
+beforeAll(async () => {
+  ;({ browser, page } = await openPage(
+    [
+      at('pointer', 'data-density="pointer"'),
+      at('touch', 'data-density="touch"'),
+      at('rtl', 'data-density="pointer" dir="rtl"'),
+      at('light', 'data-theme="light"'),
+      at('dark', 'data-theme="dark"'),
+    ].join(''),
+  ))
+  await page.setViewportSize({ width: 1024, height: 800 })
+}, 60_000)
+afterAll(async () => {
+  await browser?.close()
+})
+
+const page_ = (id: string, n: number) => `#${id} [aria-label="Page ${n}"]`
+const part = (id: string, name: string) => `#${id} [data-part="${name}"]`
+
+describe('Pagination in Chrome', () => {
+  // The first test: the first control of the page gets the focus.
+  it('pagination/focus: Tab goes to each control in sequence and shows the ring of the language', async () => {
+    const names: (string | null | undefined)[] = []
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Tab')
+      names.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')))
+    }
+    expect(names).toEqual(['Previous page', 'Page 1', 'Page 2'])
+    expect(await style(page, page_('pointer', 2), 'outline-width')).toBe('2px')
+    expect(await style(page, page_('pointer', 2), 'outline-color')).toBe('rgb(92, 163, 255)')
+  })
+
+  it('pagination/target: 32 px for pointer, 44 px for touch, wider for a long number, with a gap of 4 px', async () => {
+    const one = await box(page, page_('pointer', 1))
+    const two = await box(page, page_('pointer', 2))
+    expect([one.width, one.height, two.x - (one.x + one.width)]).toEqual([32, 32, 4])
+    expect((await box(page, page_('pointer', 120))).width).toBeGreaterThan(32)
+    const touch = await box(page, page_('touch', 1))
+    expect([touch.width, touch.height]).toEqual([44, 44])
+  })
+
+  it('pagination/current: the selected fill, a border of 1 px, and the strong weight', async () => {
+    expect(await style(page, page_('dark', 2), 'background-color')).toBe('rgb(37, 37, 37)')
+    expect(await style(page, page_('dark', 2), 'box-shadow')).toContain('rgb(46, 46, 46) 0px 0px 0px 1px inset')
+    expect(await style(page, page_('light', 2), 'color')).toBe('rgb(10, 10, 10)')
+    expect(await style(page, page_('light', 2), 'font-weight')).toBe('500')
+    expect(await style(page, page_('light', 1), 'font-weight')).toBe('400')
+  })
+
+  it('pagination/direction: in right-to-left, the first page is at the right and the arrows mirror', async () => {
+    expect((await box(page, page_('rtl', 1))).x).toBeGreaterThan((await box(page, page_('rtl', 3))).x)
+    expect((await box(page, part('rtl', 'previous'))).x).toBeGreaterThan((await box(page, page_('rtl', 1))).x)
+    expect(await style(page, `${part('rtl', 'next')} svg`, 'scale')).toBe('-1 1')
+    expect(await style(page, `${part('pointer', 'next')} svg`, 'scale')).toBe('none')
+    expect(await style(page, `${part('pointer', 'previous')} span`, 'rotate')).toBe('180deg')
+  })
+
+  it('pagination/layouts: the pages from 768 px, the count and Load more below 768 px', async () => {
+    const shows = async () => [await page.locator(part('pointer', 'pages')).isVisible(), await page.locator(part('pointer', 'more')).isVisible()]
+    await page.setViewportSize({ width: 768, height: 800 })
+    expect(await shows()).toEqual([true, false])
+    await page.setViewportSize({ width: 767, height: 800 })
+    expect(await shows()).toEqual([false, true])
+    await page.setViewportSize({ width: 320, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    expect(await page.locator(`${part('pointer', 'more')} button`).innerText()).toContain('Load more')
+  })
+})

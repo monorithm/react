@@ -15,7 +15,7 @@ const items = [
   { label: 'Note' },
   { label: 'Total', value: '120.00', numeric: true, strong: true },
 ]
-const valueOf = (key: string) => screen.getByText(key).nextElementSibling as HTMLElement
+const valueOf = (key: string) => screen.getByText(key).closest('dt')?.nextElementSibling as HTMLElement
 
 describe('Key-value list', () => {
   it('the tests cover each MUST and NEVER clause of the contract', () => {

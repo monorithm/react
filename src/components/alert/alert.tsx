@@ -4,7 +4,8 @@
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
-import { AlertCloseIcon, toneIcons } from './alert.icons'
+import { IconClose } from '@monorithm/react/icons'
+import { toneIcons } from './alert.icons'
 import {
   type AlertMotion,
   type AlertTone,
@@ -180,7 +181,7 @@ export function Alert(props: AlertProps) {
   // alert/close: a small ghost icon button at the end side. alert/press: it scales to 0.96 at pointer down.
   const close = onDismiss ? (
     <span data-part="close" className={alertClose}>
-      <IconButton size="sm" variant="ghost" label={props.dismissLabel ?? ''} icon={<AlertCloseIcon />} onClick={() => setPhase('ending')} />
+      <IconButton size="sm" variant="ghost" label={props.dismissLabel ?? ''} icon={<IconClose />} onClick={() => setPhase('ending')} />
     </span>
   ) : null
   const container = cx(alertContainer, alertShapes[variant], alertFills[tone], actionBelow ? 'items-start' : 'items-center')

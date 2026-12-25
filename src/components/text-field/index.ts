@@ -7,4 +7,5 @@ export {
   type Validation,
 } from './text-field'
 export { type FieldType, type FieldTypeSpec, fieldTypes } from './text-field.types'
-export { type CurrencyAffix, currencyAffix, parseAmount, type StoredAmount } from './text-field.amount'
+export { MoneyField, type MoneyFieldProps } from './text-field.money'
+export { type CurrencyAffix, currencyAffix, formatMinor, parseAmount, parseMinor, type StoredAmount } from './text-field.amount'
