@@ -63,10 +63,15 @@ describe('DocumentViewer', () => {
     const tested = new Set(
       [
         'role', 'pages', 'counter', 'zoom', 'zoom-actions', 'keys', 'save', 'form', 'close', 'loading', 'failed', 'target', 'direction', 'motion', 'moment',
-        'no-direct-feedback',
+        'no-direct-feedback', 'forced-colors',
       ].map((c) => `document-viewer/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
+  })
+
+  it('document-viewer/role: a translation that is missing keeps the English text', async () => {
+    await open({ onDownload: () => {}, messages: { counter: undefined, download: undefined, close: 'Fermer' } })
+    expect([part('counter').textContent, button('Download') !== null, button('Fermer') !== null]).toEqual(['1 / 3', true, true])
   })
 
   it('document-viewer/role: a modal dialog with the complete file name as its title', async () => {
