@@ -9,7 +9,7 @@ import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron } from '@monorithm/react/icons'
 import { withMessages } from '@monorithm/react/lib/with-messages'
-import { type ComboboxKeyEvent, dataOf, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from '../combobox/combobox.control'
+import { type ComboboxKeyEvent, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from '../combobox/combobox.control'
 import { useTextError } from '../combobox/combobox.error'
 import { ComboboxFrame, type ComboboxFieldProps } from '../combobox/combobox.field'
 import { ComboboxOptions } from '../combobox/combobox.options'
@@ -115,8 +115,6 @@ export function PhoneField(props: PhoneFieldProps) {
   const messages = withMessages(phoneFieldMessages, props.messages)
   const emit = useMoment('phone-field')
   const labelId = useId()
-  const container = useComboboxContainer(props.container)
-  const screen = container === 'screen'
   const box = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLElement>(null)
   const setInput = useControlRef(inputRef, props.ref)
@@ -184,6 +182,8 @@ export function PhoneField(props: PhoneFieldProps) {
     setContent(next)
     if (next.country !== country) onCountryChange?.(next.country)
     const number = valueOf(next)
+    // phone-field/incomplete: this comes before the value, thus the app knows why the value is null.
+    tellIncomplete(number === null && next.text.trim() !== '')
     if (number !== current) onValueChange?.(number)
     // phone-field/error-timing: the error goes away when the number is complete. No new error shows here.
     if (number !== null || next.text.trim() === '') textError.clear()
@@ -218,7 +218,8 @@ export function PhoneField(props: PhoneFieldProps) {
   }
 
   // phone-field/error-timing: the field examines the number when the focus leaves the box, and when the form sends.
-  const wrong = !disabled && text.trim() !== '' && current === null
+  const partial = text.trim() !== '' && current === null
+  const wrong = !disabled && partial
   const textError = useTextError({ root: focus.root, input: inputRef, wrong, form })
   const example = exampleNumber(country)
   const code = `+${callingCode(country)}`
@@ -237,14 +238,15 @@ export function PhoneField(props: PhoneFieldProps) {
     if (!disabled) update(current === null ? split(text) : contentOf(current, country))
     if (disabled || current === null) textError.examine()
   }
-  // phone-field/incomplete
+  // phone-field/incomplete: a disabled field with such a number also has it.
   const told = useRef(false)
-  const onIncomplete = useEffectEvent(() => props.onIncompleteChange?.(wrong))
-  useEffect(() => {
-    if (told.current === wrong) return
-    told.current = wrong
-    onIncomplete()
-  }, [wrong])
+  function tellIncomplete(next: boolean) {
+    if (told.current === next) return
+    told.current = next
+    props.onIncompleteChange?.(next)
+  }
+  const onPartial = useEffectEvent(() => tellIncomplete(partial))
+  useEffect(() => onPartial(), [partial])
 
   // phone-field/reset: the first country and the first number come back. A number that the app gives in its own handler of
   // the reset stays.
@@ -279,6 +281,8 @@ export function PhoneField(props: PhoneFieldProps) {
     },
     backTo,
   })
+  const container = useComboboxContainer(props.container, open)
+  const screen = container === 'screen'
   /** phone-field/country-button: a key that types opens the list with that character in the search. It selects no country. */
   const onCountryKeyDown = (event: ComboboxKeyEvent<HTMLButtonElement>) => {
     const character = typedCharacter(event)
@@ -307,7 +311,7 @@ export function PhoneField(props: PhoneFieldProps) {
       disabled={focus.off}
       readOnly={focus.held}
       modal={screen}
-      autoHighlight
+      autoHighlight={firstResult(query)}
       loopFocus={false}
       open={open}
       onOpenChange={(next) => {
