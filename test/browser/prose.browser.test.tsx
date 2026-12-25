@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { box, style } from './harness'
+import { forceColors } from './navigation'
 
 let client: Client
 
@@ -159,6 +160,24 @@ describe.concurrent('Prose in Chrome', () => {
       return wide.evaluate((el) => el.scrollLeft)
     }
     await expect.poll(right, SLOW).toBeGreaterThan(0)
+  })
+
+  it('prose/code: on paper, the lines of a wide block wrap', async () => {
+    const page = await client.open()
+    await page.emulateMedia({ media: 'print' })
+    expect(await page.locator('#long pre').evaluate((el) => [el.scrollWidth > el.clientWidth, el.getBoundingClientRect().height > 40])).toEqual([false, true])
+  })
+
+  it('prose/forced-colors: a system color shows the edge of a code block, and the focus ring takes its place', async () => {
+    const page = await client.open()
+    const system = await forceColors(page)
+    await page.waitForSelector('#long pre[tabindex="0"]')
+    const outline = async (selector: string) => [await style(page, selector, 'outline-width'), await style(page, selector, 'outline-style'), await style(page, selector, 'outline-color')]
+    for (const block of ['#pointer pre', '#long pre']) expect(await outline(block), block).toEqual(['1px', 'solid', system.CanvasText])
+    // A key comes before the focus. Thus the browser shows the ring.
+    await page.keyboard.press('Shift')
+    await page.focus('#long pre')
+    expect((await outline('#long pre')).slice(0, 2)).toEqual(['2px', 'solid'])
   })
 
   it('prose/inline-code: 0.9 of the text size on the selected fill', async () => {
