@@ -1,0 +1,510 @@
+// The tests of the Feed video. Each name starts with the id of a clause of ir/contracts/feed-video.json. jsdom has no
+// media and no layout: the tests give a simple element that plays, and they tell the component what is in view. The
+// browser test plays real videos in a real feed.
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { renderToString } from 'react-dom/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { violations } from '@monorithm/react/test/axe'
+import { contract as loadContract } from '@monorithm/react/test/contract'
+import { tokens } from '@monorithm/react/tokens/values'
+import { FeedAction, FeedVideo, type FeedVideoProps, VideoFeed } from '.'
+import { setSound } from './feed-video.sound'
+import { actionCount, actions, information, picture, pictureAlone, pictureInFeed, progress, top } from './feed-video.variants'
+import { MIN_PART } from './feed-video.view'
+
+const contract = loadContract('feed-video')
+
+let playing: WeakSet<HTMLMediaElement>
+/** The videos that the browser permits only without sound. */
+let strict: boolean
+let play: ReturnType<typeof vi.spyOn>
+let moments: MomentEvent[]
+let reduced: boolean
+
+/** The observer of the page. A test tells it which part of an element is in view. */
+class Observer {
+  static last: Observer | undefined
+  elements = new Set<Element>()
+  constructor(readonly notify: IntersectionObserverCallback) {
+    Observer.last = this
+  }
+  observe = (el: Element) => void this.elements.add(el)
+  unobserve = (el: Element) => void this.elements.delete(el)
+  disconnect = () => this.elements.clear()
+}
+
+beforeEach(() => {
+  playing = new WeakSet()
+  strict = false
+  moments = []
+  reduced = false
+  Observer.last = undefined
+  setSound(false)
+  vi.stubGlobal('IntersectionObserver', Observer)
+  vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: reduced && media.includes('reduced-motion'), addEventListener: () => {}, removeEventListener: () => {} }))
+  vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) {
+    return !playing.has(this)
+  })
+  play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+    if (strict && !this.muted) return Promise.reject(new DOMException('No press', 'NotAllowedError'))
+    playing.add(this)
+    fireEvent.play(this)
+    fireEvent.playing(this)
+    return Promise.resolve()
+  })
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+    if (!playing.has(this)) return
+    playing.delete(this)
+    fireEvent.pause(this)
+  })
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(document, 'visibilityState')
+  Reflect.deleteProperty(navigator, 'connection')
+})
+
+const Post = (props: Partial<FeedVideoProps>) => <FeedVideo src="film.webm" title="New bags, by Alex Kim" duration={45} locale="en" {...props} />
+const show = (ui: ReactElement) => render(<MomentProvider onMoment={(m) => moments.push(m)}>{ui}</MomentProvider>)
+const post = (name = 'New bags, by Alex Kim') => screen.getByRole('article', { name })
+const videoOf = (name?: string) => post(name).querySelector('video') as HTMLVideoElement
+const surface = (name?: string) => post(name).querySelector('[data-part="surface"]') as HTMLButtonElement
+const part = (name: string, of?: string) => post(of).querySelector(`[data-part="${name}"]`) as HTMLElement
+const state = (name?: string) => post(name).getAttribute('data-state')
+/** Tells the page which part of each picture is in view, from 0 to 1. */
+const view = async (parts: Record<string, number>) =>
+  act(async () => {
+    const entries = Object.entries(parts).map(([name, ratio]) => ({ target: part('picture', name), intersectionRatio: ratio, intersectionRect: { height: 0 }, rootBounds: { height: 800 } }))
+    Observer.last?.notify(entries as unknown as IntersectionObserverEntry[], Observer.last as unknown as IntersectionObserver)
+  })
+const NAME = 'New bags, by Alex Kim'
+const press = (el: Element) => act(async () => void fireEvent.click(el))
+
+describe('FeedVideo', () => {
+  it('the tests cover each clause of the contract', () => {
+    const tested = new Set(
+      ['role', 'start', 'stop', 'no-sound', 'quiet', 'press', 'sound', 'progress', 'scrim', 'layout', 'waiting', 'failed', 'feed', 'target', 'motion', 'moment'].map((c) => `feed-video/${c}`),
+    )
+    expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
+  })
+
+  it('feed-video/role: the feed, its posts with their position, and a name for each control', async () => {
+    show(
+      <VideoFeed label="For you">
+        <Post title="One" actions={<FeedAction label="Save, 1,204 saves" icon={<svg />} count="1.2K" pressed />} />
+        <Post title="Two" />
+      </VideoFeed>,
+    )
+    const feed = screen.getByRole('feed', { name: 'For you' })
+    expect(within(feed).getAllByRole('article').map((el) => [el.getAttribute('aria-label'), el.getAttribute('aria-posinset'), el.getAttribute('aria-setsize')])).toEqual([
+      ['One', '1', '2'],
+      ['Two', '2', '2'],
+    ])
+    expect(within(post('One')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Play video', 'Turn on sound', 'Save, 1,204 saves'])
+    expect(within(screen.getByRole('group', { name: 'Actions' })).getByRole('button').getAttribute('aria-pressed')).toBe('true')
+    // The short number is for the eyes only: the name has the complete number.
+    expect(screen.getByText('1.2K').getAttribute('aria-hidden')).toBe('true')
+    await view({ One: 1 })
+    expect(surface('One').getAttribute('aria-label')).toBe('Pause video')
+  })
+
+  it('feed-video/role: axe finds no violation in a feed, with a post that failed', async () => {
+    const { container } = show(
+      <VideoFeed label="For you">
+        <Post title="One" heading="For you" actions={<FeedAction label="Share" icon={<svg />} />} dataSaver>
+          <p>New bags are available.</p>
+        </Post>
+        <Post title="Two" />
+      </VideoFeed>,
+    )
+    fireEvent.error(videoOf('Two'))
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('feed-video/start: 60% in view starts the video, without sound', async () => {
+    const started = vi.fn()
+    show(<Post onPlay={started} />)
+    await view({ [NAME]: 0.5 })
+    expect([MIN_PART, state(), play.mock.calls.length]).toEqual([0.6, 'idle', 0])
+    await view({ [NAME]: 0.6 })
+    expect([state(), videoOf().muted, videoOf().loop, videoOf().hasAttribute('playsinline'), started.mock.calls.length]).toEqual(['playing', true, true, true, 1])
+  })
+
+  it('feed-video/start: one video at a time, the one with the largest part in view', async () => {
+    show(
+      <>
+        <Post title="One" />
+        <Post title="Two" />
+      </>,
+    )
+    await view({ One: 0.7, Two: 0.9 })
+    expect([state('One'), state('Two')]).toEqual(['idle', 'playing'])
+    // With two equal parts, the video that plays stays.
+    await view({ One: 0.9 })
+    expect([state('One'), state('Two')]).toEqual(['idle', 'playing'])
+    await view({ One: 1 })
+    expect([state('One'), state('Two')]).toEqual(['playing', 'idle'])
+    // A press selects a video that is in view.
+    await press(surface('Two'))
+    expect([state('One'), state('Two')]).toEqual(['idle', 'playing'])
+    await view({ Two: 0.4 })
+    expect([state('One'), state('Two')]).toEqual(['playing', 'idle'])
+  })
+
+  it('feed-video/stop: out of view or with a page that is not visible, and it continues from the same time', async () => {
+    const stopped = vi.fn()
+    show(<Post onPause={stopped} />)
+    await view({ [NAME]: 1 })
+    videoOf().currentTime = 7
+    await view({ [NAME]: 0.3 })
+    expect([state(), videoOf().paused, stopped.mock.calls.length]).toEqual(['idle', true, 1])
+    // The browser sends the event pause later. A post that is out of view has no play icon.
+    fireEvent.pause(videoOf())
+    expect([state(), part('play-icon')]).toEqual(['idle', null])
+    await view({ [NAME]: 1 })
+    expect([state(), videoOf().currentTime]).toEqual(['playing', 7])
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    expect(videoOf().paused).toBe(true)
+    Reflect.deleteProperty(document, 'visibilityState')
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    expect(videoOf().paused).toBe(false)
+
+    // The user paused the video, then it goes out of view and comes back.
+    await press(surface())
+    expect(state()).toBe('paused')
+    await view({ [NAME]: 0 })
+    await view({ [NAME]: 1 })
+    expect(state()).toBe('playing')
+  })
+
+  it('feed-video/no-sound: the element has no sound before the first press on the control of the sound', async () => {
+    show(<Post />)
+    expect(videoOf().muted).toBe(true)
+    await view({ [NAME]: 1 })
+    await press(surface())
+    await press(surface())
+    expect(videoOf().muted).toBe(true)
+  })
+
+  it('feed-video/quiet: with the data saver, the poster, the play icon, the length, and the label', async () => {
+    show(<Post dataSaver poster="poster.jpg" />)
+    await view({ [NAME]: 1 })
+    expect([state(), play.mock.calls.length, videoOf().getAttribute('preload'), videoOf().getAttribute('poster')]).toEqual(['poster', 0, 'none', 'poster.jpg'])
+    expect([part('length').textContent, part('saver').textContent, part('play-icon') !== null, part('sound')]).toEqual(['0:45', 'Data saver', true, null])
+    // Assistive technology hears the length after the name of the control.
+    expect(document.getElementById(surface().getAttribute('aria-describedby') ?? '')?.textContent).toBe('0:45')
+    await press(surface())
+    expect([state(), part('length'), part('saver'), part('sound') !== null]).toEqual(['playing', null, null, true])
+  })
+
+  it('feed-video/quiet: with reduced motion, no start and no label of the data saver', async () => {
+    reduced = true
+    show(
+      <>
+        <Post title="One" />
+        <Post title="Two" />
+      </>,
+    )
+    await view({ One: 1 })
+    expect([state('One'), play.mock.calls.length, part('saver', 'One')]).toEqual(['poster', 0, null])
+    // The press plays this video only.
+    await press(surface('One'))
+    await view({ One: 0, Two: 1 })
+    expect([videoOf('One').paused, state('Two')]).toEqual([true, 'poster'])
+  })
+
+  it('feed-video/quiet: the option of the browser, and the option of the app comes first', async () => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: Object.assign(new EventTarget(), { saveData: true }) })
+    show(
+      <>
+        <Post title="One" />
+        <Post title="Two" dataSaver={false} />
+      </>,
+    )
+    expect([state('One'), state('Two')]).toEqual(['poster', 'idle'])
+  })
+
+  it('feed-video/press: the picture pauses and plays, with a finger and with the keyboard', async () => {
+    show(<Post />)
+    await view({ [NAME]: 1 })
+    expect(part('play-icon')).toBeNull()
+    surface().focus()
+    await userEvent.keyboard(' ')
+    expect([state(), part('play-icon') !== null, surface().getAttribute('aria-label')]).toEqual(['paused', true, 'Play video'])
+    await userEvent.keyboard('{Enter}')
+    expect([state(), part('play-icon')]).toEqual(['playing', null])
+    // The page or a different item can also stop the video.
+    act(() => videoOf().pause())
+    expect([state(), part('play-icon') !== null]).toEqual(['paused', true])
+  })
+
+  it('feed-video/sound: the next video has the same option', async () => {
+    show(
+      <>
+        <Post title="One" />
+        <Post title="Two" />
+      </>,
+    )
+    await view({ One: 1 })
+    await press(within(post('One')).getByRole('button', { name: 'Turn on sound' }))
+    expect(videoOf('One').muted).toBe(false)
+    // The control of a post that is not in view shows the option.
+    expect(within(post('Two')).getByRole('button', { name: 'Turn off sound' })).toBeTruthy()
+    await view({ One: 0, Two: 1 })
+    expect([videoOf('Two').muted, state('Two')]).toEqual([false, 'playing'])
+    await press(within(post('Two')).getByRole('button', { name: 'Turn off sound' }))
+    await view({ One: 1, Two: 0 })
+    expect(videoOf('One').muted).toBe(true)
+  })
+
+  it('feed-video/sound: when the browser does not permit the sound, the video plays without it', async () => {
+    strict = true
+    setSound(true)
+    show(<Post />)
+    await view({ [NAME]: 1 })
+    expect([state(), videoOf().muted]).toEqual(['playing', true])
+    expect(screen.getByRole('button', { name: 'Turn on sound' })).toBeTruthy()
+  })
+
+  it('feed-video/press: when the browser permits no start, the play icon shows', async () => {
+    play.mockImplementation(() => Promise.reject(new DOMException('No press', 'NotAllowedError')))
+    show(<Post />)
+    await view({ [NAME]: 1 })
+    expect([state(), part('play-icon') !== null]).toEqual(['paused', true])
+  })
+
+  it('feed-video/progress: the video starts again at its end, and the line is not a control', async () => {
+    show(<Post />)
+    await view({ [NAME]: 1 })
+    expect([videoOf().loop, part('progress').getAttribute('aria-hidden'), within(post()).queryByRole('slider')]).toEqual([true, 'true', null])
+    expect([progress.includes('pointer-events-none'), contract.geometry['progress.height']?.value]).toEqual([true, 2])
+    Object.defineProperty(videoOf(), 'duration', { configurable: true, value: 40 })
+    videoOf().currentTime = 10
+    await act(async () => void (await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))))
+    expect((part('progress').firstElementChild as HTMLElement).style.getPropertyValue('--post-progress')).toBe('0.25')
+  })
+
+  it('feed-video/scrim: a shade behind the top, behind the information, and behind the actions', () => {
+    expect(top).toContain('var(--mono-color-media-scrim)_calc(100%-var(--mono-feed-video-top-fade))')
+    expect(information).toContain('var(--mono-color-media-shade)_calc(100%-var(--mono-feed-video-information-fade))')
+    expect(actions).toContain('max-mono-tablet:before:bg-mono-media-scrim')
+    expect([contract.tokens['top.shade'], contract.tokens['information.shade'], contract.tokens['actions.shade']]).toEqual(['color.media.scrim', 'color.media.shade', 'color.media.scrim'])
+  })
+
+  it('feed-video/layout: the ratio 9:16, the radius in a wide window only, and the place of the actions', () => {
+    expect(contract.tokens['picture.ratio']).toBe('ratio.story')
+    expect([pictureAlone.includes('aspect-(--mono-ratio-story)'), pictureInFeed.includes('mono-tablet:aspect-(--mono-ratio-story)')]).toEqual([true, true])
+    expect([picture.includes('rounded-none'), picture.includes('mono-tablet:rounded-mono-lg')]).toEqual([true, true])
+    expect([actions.includes('max-mono-tablet:absolute'), actions.includes('mono-tablet:relative')]).toEqual([true, true])
+  })
+
+  it('feed-video/waiting: the spinner shows after its delay, and a press stops the wait', async () => {
+    vi.useFakeTimers()
+    show(<Post />)
+    await view({ [NAME]: 1 })
+    fireEvent.waiting(videoOf())
+    expect([state(), part('center').querySelector('[data-shown]')]).toEqual(['waiting', null])
+    act(() => void vi.advanceTimersByTime(tokens['duration.spinner-delay'].value.value))
+    expect(part('center').querySelector('[data-shown]')).not.toBeNull()
+    fireEvent.click(surface())
+    expect(state()).toBe('paused')
+    vi.useRealTimers()
+  })
+
+  it('feed-video/failed: the problem and Try again in the post, and the focus stays in it', async () => {
+    const failed = vi.fn()
+    show(
+      <>
+        <Post title="One" onError={failed} />
+        <Post title="Two" />
+      </>,
+    )
+    await view({ One: 1 })
+    surface('One').focus()
+    act(() => {
+      playing.delete(videoOf('One'))
+      fireEvent.error(videoOf('One'))
+    })
+    expect([state('One'), part('failure', 'One').textContent, surface('One'), failed.mock.calls.length]).toEqual(['failed', 'Cannot play this videoTry again', null, 1])
+    const again = screen.getByRole('button', { name: 'Try again' })
+    expect(document.activeElement).toBe(again)
+    await press(again)
+    expect([state('One'), document.activeElement]).toEqual(['playing', surface('One')])
+    act(() => {
+      playing.delete(videoOf('One'))
+      fireEvent.error(videoOf('One'))
+    })
+    await view({ One: 0, Two: 1 })
+    expect(state('Two')).toBe('playing')
+  })
+
+  it('feed-video/feed: the arrow keys go to the previous and to the next post, with the focus', () => {
+    show(
+      <VideoFeed label="For you">
+        <Post title="One">
+          <input aria-label="Comment" />
+        </Post>
+        <Post title="Two" />
+        <Post title="Three" />
+      </VideoFeed>,
+    )
+    const feed = screen.getByRole('feed')
+    const scrolls: ScrollToOptions[] = []
+    let at = 0
+    // The feed is 800 px high, and each post fills it.
+    vi.spyOn(feed, 'getBoundingClientRect').mockReturnValue({ top: 0, height: 800 } as DOMRect)
+    ;['One', 'Two', 'Three'].forEach((name, i) => vi.spyOn(post(name), 'getBoundingClientRect').mockImplementation(() => ({ top: i * 800 - at, height: 800 }) as DOMRect))
+    feed.scrollTo = ((options: ScrollToOptions) => {
+      scrolls.push(options)
+    }) as typeof feed.scrollTo
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+
+    surface('One').focus()
+    expect(fireEvent.keyDown(surface('One'), { key: 'ArrowDown' })).toBe(false)
+    expect([scrolls.at(-1), document.activeElement]).toEqual([{ top: 800, behavior: 'smooth' }, surface('Two')])
+    // A second key during the scroll counts from the goal of the first key.
+    fireEvent.keyDown(surface('Two'), { key: 'ArrowDown' })
+    expect(scrolls.at(-1)?.top).toBe(1600)
+    // The last post: the feed does not move.
+    fireEvent.keyDown(surface('Three'), { key: 'ArrowDown' })
+    expect(scrolls).toHaveLength(2)
+
+    clock.mockReturnValue(5000)
+    at = 1600
+    // The feed itself has the focus: the focus stays on it.
+    feed.focus()
+    fireEvent.keyDown(feed, { key: 'ArrowUp' })
+    expect([scrolls.length, document.activeElement]).toEqual([3, feed])
+    // A text field, a key that repeats, and a key of the browser.
+    expect(fireEvent.keyDown(screen.getByLabelText('Comment'), { key: 'ArrowDown' })).toBe(true)
+    fireEvent.keyDown(feed, { key: 'ArrowUp', repeat: true })
+    expect(fireEvent.keyDown(feed, { key: 'ArrowUp', metaKey: true })).toBe(true)
+    expect(scrolls).toHaveLength(3)
+  })
+
+  it('feed-video/feed: only the post in view and the post on each side of it load', async () => {
+    show(
+      <VideoFeed label="For you">
+        {['One', 'Two', 'Three', 'Four'].map((name) => (
+          <Post key={name} title={name} poster="poster.jpg" />
+        ))}
+      </VideoFeed>,
+    )
+    const loads = () => ['One', 'Two', 'Three', 'Four'].map((name) => [videoOf(name).getAttribute('preload'), videoOf(name).hasAttribute('poster')].join(' '))
+    expect(loads()).toEqual(['metadata true', 'metadata true', 'none false', 'none false'])
+    await view({ One: 0, Two: 1 })
+    expect(loads()).toEqual(['metadata true', 'metadata true', 'metadata true', 'none false'])
+    await view({ Two: 0, Four: 1 })
+    expect(loads()).toEqual(['none false', 'none false', 'metadata true', 'metadata true'])
+  })
+
+  it('feed-video/feed: a control in a post that uses an arrow key keeps it', () => {
+    show(
+      <VideoFeed label="For you">
+        <Post title="One" heading={<button type="button" onKeyDown={(event) => event.preventDefault()}>Following</button>} />
+        <Post title="Two" />
+      </VideoFeed>,
+    )
+    const scroll = vi.fn()
+    screen.getByRole('feed').scrollTo = scroll as unknown as HTMLElement['scrollTo']
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Following' }), { key: 'ArrowDown' })
+    expect(scroll).not.toHaveBeenCalled()
+  })
+
+  it('feed-video/layout: a long text takes the focus and its arrow keys, and a press on it is a press on the picture', async () => {
+    // jsdom has no layout: the test gives the two heights and the call of the observer.
+    let measure = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(notify: () => void) {
+          measure = notify
+        }
+        observe = () => {}
+        disconnect = () => {}
+      },
+    )
+    show(
+      <VideoFeed label="For you">
+        <Post title="One">
+          <p>A long text.</p>
+          <a href="#bags">Bags</a>
+        </Post>
+        <Post title="Two" />
+      </VideoFeed>,
+    )
+    const scroll = vi.fn()
+    screen.getByRole('feed').scrollTo = scroll as unknown as HTMLElement['scrollTo']
+    expect(screen.queryByRole('group', { name: 'Information' })).toBeNull()
+    const text = part('information', 'One').firstElementChild as HTMLElement
+    Object.defineProperty(text, 'scrollHeight', { value: 900 })
+    Object.defineProperty(text, 'clientHeight', { value: 300 })
+    act(() => measure())
+    expect([screen.getByRole('group', { name: 'Information' }), text.tabIndex]).toEqual([text, 0])
+    // The browser scrolls the text.
+    expect([fireEvent.keyDown(text, { key: 'ArrowDown' }), scroll.mock.calls.length]).toEqual([true, 0])
+    await view({ One: 1 })
+    await press(screen.getByText('A long text.'))
+    expect(state('One')).toBe('paused')
+    // A press on a link is not a press on the picture.
+    await press(screen.getByRole('link', { name: 'Bags' }))
+    expect(state('One')).toBe('paused')
+  })
+
+  it('feed-video/target: 44 px for each control in the two densities, and a press on a number goes to its action', () => {
+    expect(actionCount).toContain('pointer-events-none')
+    expect(contract.geometry['control.size']).toEqual({ value: 44, unit: 'px' })
+    for (const look of [top, actions]) expect(look).toContain('[--media-button-size:var(--mono-feed-video-control-size)]')
+  })
+
+  it('feed-video/motion: with reduced motion, an arrow key shows the post immediately', () => {
+    reduced = true
+    show(
+      <VideoFeed label="For you">
+        <Post title="One" />
+        <Post title="Two" />
+      </VideoFeed>,
+    )
+    const feed = screen.getByRole('feed')
+    const scroll = vi.fn()
+    feed.scrollTo = scroll as unknown as typeof feed.scrollTo
+    fireEvent.keyDown(feed, { key: 'ArrowDown' })
+    expect(scroll.mock.calls[0]?.[0]).toMatchObject({ behavior: 'instant' })
+  })
+
+  it('feed-video/moment: a press and the sound emit a moment, and a scroll emits nothing', async () => {
+    show(<Post />)
+    await view({ [NAME]: 1 })
+    await view({ [NAME]: 0 })
+    await view({ [NAME]: 1 })
+    expect(moments).toEqual([])
+    await press(surface())
+    await press(surface())
+    await press(part('sound'))
+    await press(part('sound'))
+    expect(moments.map(({ source, moment, variant }) => [source, moment, variant])).toEqual([
+      ['feed-video', 'press', undefined],
+      ['feed-video', 'press', undefined],
+      ['feed-video', 'toggle', 'on'],
+      ['feed-video', 'toggle', 'off'],
+    ])
+  })
+
+  it('the last post that goes away stops the observer, and the server gives the post with no error', async () => {
+    const { unmount } = show(<Post />)
+    const observer = Observer.last
+    await view({ [NAME]: 1 })
+    const video = videoOf()
+    unmount()
+    expect([observer?.elements.size, video.paused]).toEqual([0, true])
+    expect(renderToString(<Post dataSaver />)).toContain('Play video')
+  })
+})
