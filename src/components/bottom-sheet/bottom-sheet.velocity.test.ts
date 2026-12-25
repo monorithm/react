@@ -16,7 +16,7 @@ describe('Bottom sheet velocity tracker', () => {
   })
 
   it('bottom-sheet/velocity: the curve is quadratic, thus a constant deceleration gives the slope at the newest sample', () => {
-    // x = 2 t - 0.004 t²: the velocity at t = 150 ms is 2 - 0.008 × 150 = 0.8 px/ms.
+    // x = 2 t - 0.004 t^2: the velocity at t = 150 ms is 2 - 0.008 * 150 = 0.8 px/ms.
     const samples = trace((t) => 2 * t - 0.004 * t * t, 120, 150)
     expect(velocityOf(samples)).toBeCloseTo(0.8, 6)
   })

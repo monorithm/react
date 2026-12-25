@@ -85,7 +85,7 @@ export const sheetScrim = [
 /** The row of the handle: the bar is 8 px from the top edge (bottom-sheet/handle). It is part of the drag area. */
 export const sheetHandleRow = 'flex shrink-0 justify-center pt-(--mono-bottom-sheet-handle-top) touch-none select-none'
 
-/** The handle: a bar of 36 × 4 px in line-strong with round ends, at the center (bottom-sheet/handle). */
+/** The handle: a bar of 36 x 4 px in line-strong with round ends, at the center (bottom-sheet/handle). */
 export const sheetHandle = [
   'relative block cursor-grab rounded-mono-full bg-mono-line-strong',
   'w-(--mono-size-sheet-handle-width) h-(--mono-size-sheet-handle-height)',
@@ -107,7 +107,7 @@ export const sheetTitle = 'min-w-0 truncate text-mono-title-3 font-mono-strong t
 export const sheetCount = 'shrink-0 text-mono-body text-mono-fg-muted'
 
 /** The content: a list or a form. */
-const CONTENT = 'min-h-0 flex-1 overflow-x-hidden overscroll-contain px-(--mono-space-4) text-mono-body text-mono-fg'
+const CONTENT = 'relative min-h-0 flex-1 overflow-x-hidden overscroll-contain px-(--mono-space-4) text-mono-body text-mono-fg'
 export const sheetContent = {
   // bottom-sheet/scroll-at-full: the content scrolls only at Full. bottom-sheet/handoff: the engine moves the content for
   // a vertical drag; a horizontal pan stays with the browser (bottom-sheet/carousel).

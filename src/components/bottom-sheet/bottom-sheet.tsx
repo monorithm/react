@@ -10,6 +10,9 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type Ref,
+  type RefCallback,
+  type RefObject,
   type WheelEvent,
   useCallback,
   useEffect,
@@ -19,6 +22,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useReturnFocus } from '../dialog/dialog.focus'
 import { IconButton } from '../icon-button/icon-button'
 import { SheetDrag, type SheetHost } from './bottom-sheet.drag'
 import { useBackEntry } from './bottom-sheet.history'
@@ -26,6 +30,8 @@ import { type BottomSheetSnap, type SheetMeasure, snapPoints, stepFrom } from '.
 import { SheetSurface } from './bottom-sheet.surface'
 import { sheetBottom, sheetLow, sheetScrim, sheetSide, sheetTitle } from './bottom-sheet.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { giveRef } from '@monorithm/react/lib/give-ref'
+import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconClose } from '@monorithm/react/icons'
@@ -34,7 +40,7 @@ export type { BottomSheetSnap } from './bottom-sheet.snap'
 
 /**
  * The container. auto: a window less than 768 px wide shows a bottom sheet; from 768 px, a side sheet (bottom-sheet/web).
- * The value 768 is the geometry --mono-bottom-sheet-web-side-sheet-from.
+ * The value 768 is the breakpoint of a tablet.
  */
 export type BottomSheetLayout = 'auto' | 'bottom' | 'side'
 
@@ -53,9 +59,14 @@ interface CommonProps {
   onSnapChange?: (snap: BottomSheetSnap) => void
   layout?: BottomSheetLayout
   /** The name of the handle. The default is "Resize the sheet" (bottom-sheet/handle-role). */
-  handleLabel?: string
+  resizeLabel?: string
+  /** The id of the sheet. The data attributes and aria-describedby also go to the sheet. */
   id?: string
+  /** The classes of the sheet. */
   className?: string
+  'aria-describedby'?: string
+  /** The sheet: the dialog, or the region of a persistent sheet. */
+  ref?: Ref<HTMLElement>
 }
 
 export interface BottomSheetModalProps extends CommonProps {
@@ -75,7 +86,7 @@ export interface BottomSheetModalProps extends CommonProps {
   /** false: the sheet adds no history entry, thus the Back button does not close it (bottom-sheet/web-back). */
   history?: boolean
   /** The element of the portal. The default is the body. */
-  container?: HTMLElement | null
+  portalContainer?: HTMLElement | null
 }
 
 export interface BottomSheetPersistentProps extends CommonProps {
@@ -87,36 +98,14 @@ export interface BottomSheetPersistentProps extends CommonProps {
   trigger?: never
   closeLabel?: never
   history?: never
-  container?: never
+  portalContainer?: never
 }
 
 export type BottomSheetProps = BottomSheetModalProps | BottomSheetPersistentProps
 
-/** The value of a geometry property of the contract, from a probe element with the attribute of the component. */
-function geometry(name: string): number {
-  if (typeof document === 'undefined') return Number.NaN
-  const probe = document.createElement('div')
-  probe.setAttribute('data-mono', 'bottom-sheet')
-  probe.hidden = true
-  document.body.append(probe)
-  const value = Number.parseFloat(getComputedStyle(probe).getPropertyValue(name))
-  probe.remove()
-  return value
-}
-
-/** bottom-sheet/web: the side layout from the width of the geometry. */
+/** bottom-sheet/web: the side layout from the breakpoint of a tablet. */
 function useSide(layout: BottomSheetLayout): boolean {
-  const [wide, setWide] = useState(false)
-  useLayoutEffect(() => {
-    if (layout !== 'auto' || typeof window.matchMedia !== 'function') return
-    const from = geometry('--mono-bottom-sheet-web-side-sheet-from')
-    if (!Number.isFinite(from)) return
-    const query = window.matchMedia(`(min-width: ${from}px)`)
-    const update = () => setWide(query.matches)
-    update()
-    query.addEventListener?.('change', update)
-    return () => query.removeEventListener?.('change', update)
-  }, [layout])
+  const wide = useMediaQuery(media.fromTablet)
   return layout === 'side' || (layout === 'auto' && wide)
 }
 
@@ -158,6 +147,12 @@ const opensKeyboard = (el: EventTarget | null): boolean =>
   (el instanceof HTMLInputElement && !NO_KEYBOARD.has(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable)
 
+/**
+ * bottom-sheet/overlay: React also sends the events of a list or a menu that opened from the sheet. These overlays are not
+ * in the element of the sheet, and their events do not move it.
+ */
+const isIn = (event: { currentTarget: Element; target: EventTarget }): boolean => event.currentTarget.contains(event.target as Node)
+
 interface SheetOptions {
   variant: 'modal' | 'persistent'
   open: boolean
@@ -168,6 +163,9 @@ interface SheetOptions {
   close: () => void
   /** A release closes the sheet: the moment close at the release. */
   dragClose: () => void
+  /** The ref of the app. */
+  ref?: Ref<HTMLElement>
+  title: RefObject<HTMLHeadingElement | null>
 }
 
 /** The state, the measure, and the drag of one sheet. */
@@ -175,10 +173,29 @@ function useSheet(o: SheetOptions) {
   const emit = useMoment('bottom-sheet')
   const sheetRef = useRef<HTMLElement | null>(null)
   const [sheetEl, setSheetEl] = useState<HTMLElement | null>(null)
-  const setSheet = useCallback((el: HTMLElement | null) => {
-    sheetRef.current = el
-    setSheetEl(el)
-  }, [])
+  const appRef = o.ref
+  const setSheet = useCallback<RefCallback<HTMLElement>>(
+    (el) => {
+      if (!el) return
+      const takeBack = giveRef(appRef, el)
+      sheetRef.current = el
+      setSheetEl(el)
+      return () => {
+        takeBack()
+        sheetRef.current = null
+        setSheetEl(null)
+      }
+    },
+    [appRef],
+  )
+  // bottom-sheet/layout-focus: a side sheet has no handle. When the handle goes away with the focus, the title gets it.
+  const title = o.title
+  const handleRef = useCallback(
+    (handle: HTMLButtonElement) => () => {
+      if (handle.ownerDocument.activeElement === handle) queueMicrotask(() => title.current?.focus({ preventScroll: true }))
+    },
+    [title],
+  )
   const contentRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
@@ -302,6 +319,7 @@ function useSheet(o: SheetOptions) {
   } as CSSProperties
 
   return {
+    element: sheetRef,
     setSheet,
     scrimRef,
     current,
@@ -309,16 +327,17 @@ function useSheet(o: SheetOptions) {
     style,
     /** bottom-sheet/wheel: at Half, a scroll with a mouse wheel or a trackpad moves the sheet to Full. */
     onWheel: (event: WheelEvent<HTMLElement>) => {
-      if (!bottom || event.deltaY <= 0 || current === 'full' || engine.busy || !point) return
+      if (!isIn(event) || !bottom || event.deltaY <= 0 || current === 'full' || engine.busy || !point) return
       const next = stepFrom(points, point.x, 1)
       if (next) engine.goTo(next.name)
     },
     /** bottom-sheet/input-focus: when an input gets the focus, the sheet goes to Full. */
     onFocus: (event: FocusEvent<HTMLElement>) => {
-      if (!bottom || current === 'full' || !opensKeyboard(event.target)) return
+      if (!isIn(event) || !bottom || current === 'full' || !opensKeyboard(event.target)) return
       if (points.some((p) => p.name === 'full')) engine.goTo('full')
     },
     surface: {
+      handleRef,
       contentRef,
       innerRef,
       onPointerDown: engine.pointerDown,
@@ -346,25 +365,46 @@ interface Axes {
   'data-theme'?: string
   'data-density'?: string
   'data-motion'?: string
+  lang?: string
   dir?: string
 }
 
 /** The axes of the place of the sheet, for the portal: the portal is not inside the elements of that place. */
 function axesOf(el: Element | null): Axes {
   const axis = (name: string) => el?.closest(`[${name}]`)?.getAttribute(name) ?? undefined
-  return { 'data-theme': axis('data-theme'), 'data-density': axis('data-density'), 'data-motion': axis('data-motion'), dir: axis('dir') }
+  return { 'data-theme': axis('data-theme'), 'data-density': axis('data-density'), 'data-motion': axis('data-motion'), lang: axis('lang'), dir: axis('dir') }
 }
 
 /** The number of modal sheets on the page, for the token of the history entry. */
 let entries = 0
 
-function ModalSheet(props: BottomSheetModalProps) {
-  const { title, count, children, footer, trigger, closeLabel = 'Close', handleLabel = 'Resize the sheet', container } = props
+function ModalSheet({
+  variant: _variant,
+  title,
+  count,
+  children,
+  footer,
+  snap,
+  onSnapChange,
+  layout: ownLayout = 'auto',
+  resizeLabel = 'Resize the sheet',
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
+  trigger,
+  closeLabel = 'Close',
+  history = true,
+  portalContainer,
+  id,
+  className,
+  ref,
+  // The id, aria-describedby, and the data attributes go to the sheet.
+  ...native
+}: BottomSheetModalProps) {
   const emit = useMoment('bottom-sheet')
-  const [openState, setOpenState] = useState(props.defaultOpen ?? false)
-  const controlled = props.open !== undefined
-  const open = props.open ?? openState
-  const onOpenChange = props.onOpenChange
+  const [openState, setOpenState] = useState(defaultOpen)
+  const controlled = openProp !== undefined
+  const open = openProp ?? openState
   const setOpen = useCallback(
     (next: boolean) => {
       if (!controlled) setOpenState(next)
@@ -390,35 +430,41 @@ function ModalSheet(props: BottomSheetModalProps) {
     if (open) setAxes(axesOf(anchor.current))
   }, [open])
 
-  const side = useSide(props.layout ?? 'auto')
+  const side = useSide(ownLayout)
   const layout = side ? 'side' : 'bottom'
   // The token of the history entry: unique on the page, also with more than one React root.
   const [token] = useState(() => `sheet-${(entries += 1)}`)
-  useBackEntry(open && props.history !== false, token, () => setOpen(false))
+  useBackEntry(open && history, token, () => setOpen(false))
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const sheet = useSheet({
     variant: 'modal',
     open,
     layout,
-    snap: props.snap,
-    onSnapChange: props.onSnapChange,
+    snap,
+    onSnapChange,
+    ref,
+    title: titleRef,
     close: () => setOpen(false),
     dragClose: () => {
       dragClosed.current = true
       emit('close')
     },
   })
-  const titleRef = useRef<HTMLHeadingElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const { finalFocus } = useReturnFocus(open, sheet.element, triggerRef)
 
   return (
     // bottom-sheet/side-sheet: a side sheet has no scrim, and the page behind it continues to operate.
     <Dialog.Root open={open} onOpenChange={(next) => setOpen(next)} modal={!side} disablePointerDismissal={side}>
-      {trigger ? <Dialog.Trigger render={trigger} /> : null}
+      {trigger ? <Dialog.Trigger ref={triggerRef} render={trigger} /> : null}
       <span ref={anchor} hidden />
-      <Dialog.Portal container={container ?? undefined} {...axes}>
+      <Dialog.Portal container={portalContainer ?? undefined} {...axes}>
         {side ? null : <Dialog.Backdrop ref={sheet.scrimRef} data-part="scrim" className={sheetScrim} />}
         <Dialog.Popup
+          {...native}
           ref={sheet.setSheet}
-          id={props.id}
+          // With no id from the app, the sheet keeps the id of Base UI: the trigger names it in aria-controls.
+          {...(id === undefined ? null : { id })}
           data-mono="bottom-sheet"
           data-variant="modal"
           data-layout={layout}
@@ -426,9 +472,10 @@ function ModalSheet(props: BottomSheetModalProps) {
           data-keyboard={sheet.keyboard ? '' : undefined}
           // bottom-sheet/role: a modal dialog with the title as its name.
           aria-modal={side ? undefined : true}
-          // bottom-sheet/focus-open: the focus goes to the title. Base UI gives it back to the trigger at the close.
+          // bottom-sheet/focus-open and bottom-sheet/lost-origin: the focus goes to the title, and back at the close.
           initialFocus={titleRef}
-          className={cx(side ? sheetSide : cx(sheetBottom, sheetLow.modal), props.className)}
+          finalFocus={finalFocus}
+          className={cx(side ? sheetSide : cx(sheetBottom, sheetLow.modal), className)}
           style={sheet.style}
           onWheel={sheet.onWheel}
           onFocus={sheet.onFocus}
@@ -444,7 +491,7 @@ function ModalSheet(props: BottomSheetModalProps) {
             // bottom-sheet/close-ways: the close button at the end side of the header.
             close={<IconButton label={closeLabel} icon={<IconClose />} onClick={() => setOpen(false)} className="shrink-0" />}
             footer={footer}
-            handleLabel={handleLabel}
+            resizeLabel={resizeLabel}
             {...sheet.surface}
           >
             {children}
@@ -455,33 +502,49 @@ function ModalSheet(props: BottomSheetModalProps) {
   )
 }
 
-function PersistentSheet(props: BottomSheetPersistentProps) {
-  const { title, count, children, footer, handleLabel = 'Resize the sheet' } = props
+function PersistentSheet({
+  variant: _variant,
+  title,
+  count,
+  children,
+  footer,
+  snap,
+  onSnapChange,
+  layout: ownLayout = 'auto',
+  resizeLabel = 'Resize the sheet',
+  className,
+  ref,
+  // The id, aria-describedby, and the data attributes go to the sheet.
+  ...native
+}: BottomSheetPersistentProps) {
   const titleId = useId()
-  const side = useSide(props.layout ?? 'auto')
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const side = useSide(ownLayout)
   const layout = side ? 'side' : 'bottom'
   // bottom-sheet/persistent-snaps: the sheet never closes.
   const sheet = useSheet({
     variant: 'persistent',
     open: true,
     layout,
-    snap: props.snap,
-    onSnapChange: props.onSnapChange,
+    snap,
+    onSnapChange,
+    ref,
+    title: titleRef,
     close: () => {},
     dragClose: () => {},
   })
   return (
     // bottom-sheet/role: a region with a name. bottom-sheet/persistent-focus: no scrim, and no focus trap.
     <section
+      {...native}
       ref={sheet.setSheet}
-      id={props.id}
       aria-labelledby={titleId}
       data-mono="bottom-sheet"
       data-variant="persistent"
       data-layout={layout}
       data-snap={sheet.current}
       data-keyboard={sheet.keyboard ? '' : undefined}
-      className={cx(side ? sheetSide : cx(sheetBottom, sheetLow.persistent), props.className)}
+      className={cx(side ? sheetSide : cx(sheetBottom, sheetLow.persistent), className)}
       style={sheet.style}
       onWheel={sheet.onWheel}
       onFocus={sheet.onFocus}
@@ -489,13 +552,13 @@ function PersistentSheet(props: BottomSheetPersistentProps) {
       <SheetSurface
         layout={layout}
         title={
-          <h2 id={titleId} data-part="title" className={sheetTitle}>
+          <h2 ref={titleRef} id={titleId} tabIndex={-1} data-part="title" className={sheetTitle}>
             {title}
           </h2>
         }
         count={count}
         footer={footer}
-        handleLabel={handleLabel}
+        resizeLabel={resizeLabel}
         {...sheet.surface}
       >
         {children}

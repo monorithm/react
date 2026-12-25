@@ -9,13 +9,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { tokens } from '@monorithm/react/tokens/values'
 import { Button } from '../button/button'
+import { Menu } from '../menu/menu'
+import { Select } from '../select/select'
 import { BottomSheet, type BottomSheetModalProps, type BottomSheetSnap } from './bottom-sheet'
 import { contactTime } from './bottom-sheet.spring'
 
@@ -130,6 +134,7 @@ describe('BottomSheet', () => {
       'bottom-sheet/desktop-dialog', 'bottom-sheet/side-sheet', 'bottom-sheet/side-sheet-motion', 'bottom-sheet/web',
       'bottom-sheet/web-back', 'bottom-sheet/web-height', 'bottom-sheet/tv', 'bottom-sheet/tv-close', 'bottom-sheet/car',
       'bottom-sheet/watch', 'bottom-sheet/xr', 'bottom-sheet/xr-close',
+      'bottom-sheet/lost-origin', 'bottom-sheet/layout-focus', 'bottom-sheet/overlay',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
   })
@@ -205,6 +210,13 @@ describe('BottomSheet', () => {
     expect(clause('bottom-sheet/trigger-state').level).toBe('SHOULD')
   })
 
+  it('bottom-sheet/trigger-state: the trigger names the sheet that it controls, also when the app gives the id undefined', async () => {
+    render(<Comments id={undefined} />)
+    const trigger = screen.getByRole('button', { name: 'Show comments' })
+    await userEvent.setup().click(trigger)
+    expect(document.getElementById(trigger.getAttribute('aria-controls') ?? '')).toBe(screen.getByRole('dialog'))
+  })
+
   it('bottom-sheet/focus-open: the focus goes to the title at the open, and back to the trigger at the close', async () => {
     render(<Comments />)
     const user = userEvent.setup()
@@ -214,6 +226,124 @@ describe('BottomSheet', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it.each(['bottom', 'side'] as const)('bottom-sheet/lost-origin: when the opener goes away, the focus goes to the next item, with the layout %s', async (layout) => {
+    function Page() {
+      const [open, setOpen] = useState(false)
+      const [there, setThere] = useState(true)
+      return (
+        <div>
+          <button type="button">Before</button>
+          {there ? (
+            <button type="button" onClick={() => setOpen(true)}>
+              Open row
+            </button>
+          ) : null}
+          <button type="button">Next row</button>
+          <button type="button">Last row</button>
+          <BottomSheet title="Row" layout={layout} history={false} open={open} onOpenChange={setOpen}>
+            <button
+              type="button"
+              onClick={() => {
+                setThere(false)
+                setOpen(false)
+              }}
+            >
+              Remove row
+            </button>
+          </BottomSheet>
+        </div>
+      )
+    }
+    render(<Page />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Open row' }))
+    await waitFor(() => expect(document.activeElement).toBe(part('title')))
+    await user.click(screen.getByRole('button', { name: 'Remove row' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next row' })))
+  })
+
+  it('bottom-sheet/focus-open: a side sheet that closes does not take the focus from the page', async () => {
+    const App = ({ open }: { open: boolean }) => <Comments layout="side" history={false} open={open} trigger={undefined} />
+    const view = render(<App open={false} />)
+    view.rerender(<App open />)
+    await waitFor(() => expect(document.activeElement).toBe(part('title')))
+    act(() => screen.getByRole('button', { name: 'Outside' }).focus())
+    view.rerender(<App open={false} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Outside' }))
+  })
+
+  it.each(['modal', 'persistent'] as const)('bottom-sheet/layout-focus: when the handle goes away with the focus, the title gets it, in a %s sheet', async (variant) => {
+    const Sheet = ({ layout }: { layout: 'bottom' | 'side' }) =>
+      variant === 'modal' ? (
+        <Comments defaultOpen layout={layout} />
+      ) : (
+        <BottomSheet variant="persistent" title="Results" layout={layout}>
+          <p>Shop 1</p>
+        </BottomSheet>
+      )
+    const view = render(<Sheet layout="bottom" />)
+    if (variant === 'modal') await waitFor(() => expect(document.activeElement).toBe(part('title')))
+    act(() => screen.getByRole('button', { name: 'Resize the sheet' }).focus())
+    view.rerender(<Sheet layout="side" />)
+    expect(screen.queryByRole('button', { name: 'Resize the sheet' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(part('title', document.body)))
+    // The other elements keep the focus.
+    const text = document.querySelector('[data-part="content"]') as HTMLElement
+    text.tabIndex = -1
+    act(() => text.focus())
+    view.rerender(<Sheet layout="bottom" />)
+    expect(document.activeElement).toBe(text)
+  })
+
+  it('bottom-sheet/overlay: a drag, a scroll, and an input in a menu or a list from the sheet do not move the sheet', async () => {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    const onSnapChange = vi.fn()
+    render(
+      <BottomSheet title="Options" layout="bottom" history={false} defaultOpen onSnapChange={onSnapChange}>
+        <Menu label="Actions" container="menu" items={[{ label: 'Edit' }, { label: 'Share' }]} />
+        <Select label="Size" native={false} options={[{ value: 's', label: 'Small' }]} />
+      </BottomSheet>,
+    )
+    const user = userEvent.setup()
+    const sheet = () => screen.getByRole('dialog', { name: 'Options' })
+    const move = (el: Element) => {
+      down(el, 600)
+      for (const y of steps(600, -20, 6)) send('pointermove', { clientX: 100, clientY: y })
+      expect(sheet().hasAttribute('data-moving')).toBe(false)
+      send('pointerup', { clientX: 100, clientY: 480 })
+      fireEvent.wheel(el, { deltaY: 100 })
+    }
+    await user.click(screen.getByRole('button', { name: 'Actions' }))
+    move(await screen.findByRole('menuitem', { name: 'Share' }))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await user.click(screen.getByRole('combobox', { name: 'Size' }))
+    const option = await screen.findByRole('option', { name: 'Small' })
+    move(option)
+    const input = document.createElement('input')
+    option.append(input)
+    act(() => input.focus())
+    expect(onSnapChange).not.toHaveBeenCalled()
+    expect(sheet().dataset.snap).toBe('half')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    expect(sheet()).toBeTruthy()
+  })
+
+  it.each(['modal', 'persistent'] as const)('bottom-sheet/role: the ref, the id, the classes, and the attributes go to the %s sheet', (variant) => {
+    const ref = createRef<HTMLElement>()
+    const props = { ref, id: 'sheet', className: 'mine', 'aria-describedby': 'more', 'data-testid': 'sheet', title: 'Comments', resizeLabel: 'Change the height' }
+    render(variant === 'modal' ? <BottomSheet {...props} defaultOpen history={false} /> : <BottomSheet {...props} variant="persistent" />)
+    const sheet = screen.getByTestId('sheet')
+    expect(ref.current).toBe(sheet)
+    expect(sheet.dataset.mono).toBe('bottom-sheet')
+    expect([sheet.id, sheet.getAttribute('aria-describedby'), sheet.classList.contains('mine')]).toEqual(['sheet', 'more', true])
+    expect(screen.getByRole('button', { name: 'Change the height' })).toBeTruthy()
   })
 
   it('bottom-sheet/handle-role: the handle is a button named "Resize the sheet" in the focus order of the sheet', async () => {
@@ -977,16 +1107,15 @@ describe('BottomSheet', () => {
     expect(moments(onMoment)).toEqual(['open', 'drag-start', 'close'])
   })
 
-  it('bottom-sheet/no-direct-feedback: a drag, a snap, and a close call no vibration API', () => {
+  it('bottom-sheet/no-direct-feedback: a drag, a snap, and a close start no haptic and no sound', () => {
     fakeClock()
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const feedback = watchFeedback()
     render(<Comments defaultOpen />)
     drag(part('header'), 600, steps(600, -20, 8))
     advance(500)
     drag(part('header'), 100, steps(100, 40, 14))
     advance(800)
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
     expect(clause('bottom-sheet/no-direct-feedback').level).toBe('NEVER')
   })
 
@@ -1022,6 +1151,8 @@ describe('BottomSheet', () => {
     const view = render(<Comments defaultOpen />)
     expect(dialog().dataset.layout).toBe('bottom')
     expect(queries).toContain('(min-width: 768px)')
+    // The breakpoint of a tablet is the width of the contract.
+    expect(tokens['breakpoint.tablet'].value.value).toBe(contract.geometry['web.side-sheet-from']?.value)
     view.unmount()
     media(true)
     render(<Comments defaultOpen />)
