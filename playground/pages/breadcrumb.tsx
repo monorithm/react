@@ -16,7 +16,7 @@ export default function BreadcrumbPage() {
         <Breadcrumb label="Path of the order" items={[{ label: 'Sales', href: '#breadcrumb' }, { label: 'Orders', href: '#breadcrumb' }, { label: 'Order 1047' }]} />
       </Section>
       <Section title="A long name in a narrow header">
-        <div className="w-80">
+        <div className="w-80 max-w-full">
           <Breadcrumb label="Path of the item" items={[{ label: 'An area with a very long name', href: '#breadcrumb' }, { label: 'The current page' }]} />
         </div>
       </Section>

@@ -90,7 +90,8 @@ function LevelLink({ item }: { item: BreadcrumbItem }) {
     defaultTagName: isLink ? 'a' : 'button',
     render: item.render,
     props: {
-      ...(isLink ? {} : { type: 'button' }),
+      // Safari goes past a native button that has no tabindex.
+      ...(isLink ? {} : { type: 'button', tabIndex: 0 }),
       ...(item.href === undefined ? {} : { href: item.href }),
       className: cx(level, FOCUS),
       onClick(event: MouseEvent<HTMLElement>) {

@@ -77,6 +77,8 @@ describe('Breadcrumb', () => {
     await userEvent.keyboard('{Enter}')
     expect(onClick).toHaveBeenCalledTimes(1)
     expect((document.activeElement as HTMLButtonElement).type).toBe('button')
+    // Safari goes past a native button that does not have this value.
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('0')
     expect(await violations(container)).toEqual([])
   })
 
