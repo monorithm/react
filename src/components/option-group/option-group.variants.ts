@@ -22,9 +22,9 @@ export const optionGroupOptions = [
 
 const option = [
   // option-group/target: the full box has the height of the control and the minimum width of a target.
-  'inline-flex h-(--mono-size-control-md) min-w-(--mono-size-target-min) select-none items-center justify-center',
-  // option-group/wrap: the text stays on one line, and the box is not wider than the line.
-  'max-w-full whitespace-nowrap px-(--mono-option-group-option-padding-inline) text-mono-body',
+  'inline-flex min-h-(--mono-size-control-md) min-w-(--mono-size-target-min) select-none items-center justify-center',
+  // option-group/wrap: the box is not wider than the line. A longer text goes to a second line, with the space of a button.
+  'max-w-full px-(--mono-option-group-option-padding-inline) py-0.5 text-center text-mono-body',
   'rounded-mono-md border-(length:--mono-option-group-option-border)',
   // option-group/motion: only the colors of the border and the fill change. Reduced motion keeps the change of color.
   'transition-[border-color,background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
@@ -65,12 +65,9 @@ export function optionBox(state: OptionState): string {
   )
 }
 
-/**
- * The text and its two hidden copies, in one cell. The cell can be narrower than the text (option-group/wrap): a text that
- * is too long for the line ends with an ellipsis. The accessible name keeps the full text.
- */
+/** The text and its two hidden copies, in one cell. The cell can be narrower than the text (option-group/wrap). */
 export const optionText = 'grid min-w-0 grid-cols-1'
-export const optionTextLayer = 'col-start-1 row-start-1 overflow-x-clip text-ellipsis'
+export const optionTextLayer = 'col-start-1 row-start-1 min-w-0 wrap-break-word'
 /**
  * option-group/selected-sign: a copy in each weight. The box has the width of the wider one, thus a change of the weight
  * does not change it. In some fonts, the strong weight of a text is narrower than the regular weight.

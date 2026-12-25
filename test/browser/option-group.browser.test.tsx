@@ -76,8 +76,7 @@ const checked = (page: Page, id: string) =>
 const still = (page: Page, id: string) =>
   page.waitForFunction((s) => document.querySelector(s)?.getAnimations({ subtree: true }).length === 0, `#${id}`)
 
-// Each test has its own page. Thus the tests run at the same time.
-describe.concurrent('Option group in Chrome', () => {
+describe('Option group in Chrome', () => {
   it('option-group/target: 32 px for pointer, 44 px for touch on each axis, and the text of the density', async () => {
     const page = await client.open()
     expect((await box(page, option('pointer', 'S'))).height).toBe(32)
@@ -103,15 +102,15 @@ describe.concurrent('Option group in Chrome', () => {
     const [label, options, help] = [await box(page, '#narrow [data-part="label"]'), await box(page, group('narrow')), await box(page, '#narrow [data-part="help"]')]
     expect(options.y - (label.y + label.height)).toBeCloseTo(10, 1)
     expect(help.y - (options.y + options.height)).toBeCloseTo(10, 1)
-    // A text that is too long for the line stays in its box, on one line.
+    // A text that is too long for the line goes to a second line in its box, and no part of it is cut.
     const [cell, long] = [await box(page, '#long'), await box(page, '#long [role="radio"]')]
-    expect([long.x, long.width, long.height]).toEqual([cell.x, cell.width, 44])
-    // The text starts and ends at the padding of the box, and an ellipsis shows that it continues.
+    expect([long.x, long.width <= cell.width]).toEqual([cell.x, true])
     const text = '#long [data-part="text"] > span'
     const shown = await box(page, text)
-    expect(shown.x - long.x).toBeCloseTo(17, 1)
-    expect(long.x + long.width - (shown.x + shown.width)).toBeCloseTo(17, 1)
-    expect(await css(page, text, 'text-overflow', 'overflow-x')).toEqual(['ellipsis', 'clip'])
+    expect(shown.x - long.x).toBeGreaterThanOrEqual(16.9)
+    expect(long.x + long.width - (shown.x + shown.width)).toBeGreaterThanOrEqual(16.9)
+    expect(shown.height).toBeGreaterThanOrEqual(2 * Number.parseFloat(await style(page, text, 'line-height')))
+    expect([shown.y >= long.y, shown.y + shown.height <= long.y + long.height]).toEqual([true, true])
     expect(await page.locator(group('long')).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   })
 

@@ -86,7 +86,7 @@ export default function OptionGroupPage() {
         <OptionGroup label="Size" options={sizes} defaultValue="xl" help="Extra large is not in stock now." />
       </Section>
       <Section title="Many options in a narrow box" column>
-        <div className="flex w-60 flex-col gap-(--mono-space-4)">
+        <div className="flex w-60 max-w-full flex-col gap-(--mono-space-4)">
           <OptionGroup label="Nights" options={nights} defaultValue="3" help="The minimum is 1 night." />
           <OptionGroup label="Beds" options={beds} defaultValue="sofa" />
         </div>

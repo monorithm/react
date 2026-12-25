@@ -249,7 +249,7 @@ describe('OptionGroup', () => {
     await user.click(radio('Small'))
     expect(checked()).toEqual(['Small'])
     expect(onValueChange.mock.calls).toEqual([['s']])
-    expect(classes('Small')).toEqual(expect.arrayContaining(['h-(--mono-size-control-md)', 'min-w-(--mono-size-target-min)', 'text-mono-body']))
+    expect(classes('Small')).toEqual(expect.arrayContaining(['min-h-(--mono-size-control-md)', 'min-w-(--mono-size-target-min)', 'text-mono-body']))
   })
 
   it('option-group/focus: the focus ring is for keyboard focus only (measured in Chrome)', () => {
@@ -284,17 +284,23 @@ describe('OptionGroup', () => {
     expect(onValueChange).not.toHaveBeenCalled()
   })
 
-  it('option-group/unavailable: a selected option that is not available keeps the two signs', () => {
-    render(<Size value="l" />)
+  it('option-group/unavailable: a selected option that is not available keeps the two signs, and the form does not send it', () => {
+    render(
+      <form data-testid="form">
+        <Size name="size" value="l" />
+      </form>,
+    )
+    expect(new FormData(formOf()).getAll('size')).toEqual([])
     expect(checked()).toEqual(['Large'])
     expect(classes('Large')).toEqual(expect.arrayContaining(['border-dashed', 'border-mono-accent', 'bg-mono-accent-soft', 'text-mono-fg-muted']))
     expect(classes('Large')).not.toContain('text-mono-fg-strong')
   })
 
-  it('option-group/wrap: the options go to the next line, and a text stays on one line (measured in Chrome)', () => {
+  it('option-group/wrap: the options go to the next line, and a long text goes to a second line (measured in Chrome)', () => {
     render(<Size />)
     expect(group().className).toContain('flex-wrap')
-    expect(classes('Small')).toContain('whitespace-nowrap')
+    expect(classes('Small')).toContain('max-w-full')
+    expect(classes('Small').filter((c) => /nowrap|truncate/.test(c))).toEqual([])
   })
 
   it('option-group/direction: in right-to-left, the left arrow key selects the option at the left', async () => {
@@ -309,6 +315,24 @@ describe('OptionGroup', () => {
     expect(checked()).toEqual(['Medium'])
     await user.keyboard('{ArrowRight}')
     expect(checked()).toEqual(['Small'])
+    // The text of an option has its own direction: "5+" stays "5+".
+    expect(radio('Small').querySelector('[data-part="text"]')?.getAttribute('dir')).toBe('auto')
+  })
+
+  it.each(['{ArrowRight}', '{Alt>}{ArrowRight}{/Alt}', '{Control>}{ArrowRight}{/Control}', '{Meta>}{ArrowDown}{/Meta}'])('option-group/keyboard: after %s that moves nothing, a change of the options selects nothing', async (key) => {
+    const onValueChange = vi.fn()
+    // One option is available, or the key has a modifier: the arrow key moves nothing.
+    const before = key === '{ArrowRight}' ? sizes.map((o) => ({ ...o, disabled: o.value !== 'm' })) : sizes
+    const { rerender } = render(<Size options={before} defaultValue="m" onValueChange={onValueChange} />)
+    const user = userEvent.setup()
+    await user.tab()
+    await user.keyboard(key)
+    expect(document.activeElement).toBe(radio('Medium'))
+    // The app removes the selected option. The nearest option gets the focus, and the user did not select it.
+    rerender(<Size options={sizes.filter((o) => o.value !== 'm')} defaultValue="m" onValueChange={onValueChange} />)
+    await waitFor(() => expect(document.activeElement).toBe(radio('Extra large')))
+    expect(checked()).toEqual([])
+    expect(onValueChange).not.toHaveBeenCalled()
   })
 
   it('option-group/motion: only the border and the fill have a transition, also with reduced motion (measured in Chrome)', () => {
@@ -413,6 +437,7 @@ describe('OptionGroup', () => {
     expect(screen.queryByText('Select a size')).toBeNull()
     expect(screen.getByText('The shop is closed')).toBeTruthy()
     expect(screen.getByRole('radiogroup').getAttribute('aria-invalid')).toBeNull()
+    expect(classes('Small')).not.toContain('border-mono-danger')
   })
 
   it('option-group/disabled: a cause does not show when the group is not disabled', () => {
@@ -464,6 +489,17 @@ describe('OptionGroup', () => {
     await waitFor(() => expect(checked()).toEqual([]))
     expect(new FormData(formOf()).getAll('size')).toEqual([])
     expect(onValueChange.mock.calls).toEqual([['m'], [null]])
+  })
+
+  it('option-group/form: the defaultValue null is no selection, also when the app controls the group', async () => {
+    const onValueChange = vi.fn()
+    render(
+      <form data-testid="form">
+        <Size value="s" defaultValue={null} onValueChange={onValueChange} />
+      </form>,
+    )
+    await reset()
+    expect(onValueChange.mock.calls).toEqual([[null]])
   })
 
   it('option-group/form: with no defaultValue, a reset brings the first value of the app back', async () => {
