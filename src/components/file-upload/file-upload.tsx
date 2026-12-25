@@ -14,10 +14,11 @@ import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Button } from '../button/button'
 import { Spinner } from '../progress/progress.spinner'
 import { fieldError, fieldHelp, fieldLabel, fieldLabelText, fieldMessageIcon, fieldOptional } from '../text-field/text-field.variants'
-import { DEFAULT_LIMITS } from './file-upload.check'
+import { accepts, DEFAULT_LIMITS } from './file-upload.check'
 import { tileOf, useMove } from './file-upload.move'
 import { isPending, isRefused, type QueueHost, UploadQueue } from './file-upload.queue'
 import { englishMessages, type FileUploadMessages } from './file-upload.messages'
+import { usePaste } from './file-upload.paste'
 import { RefusedTile, Tile } from './file-upload.tile'
 import type { FileUploadFunction, FileUploadItem, FileUploadLimits } from './file-upload.types'
 import * as look from './file-upload.variants'
@@ -31,12 +32,13 @@ export interface FileUploadProps {
   defaultValue?: FileUploadItem[]
   /**
    * Called when a file comes, goes, or changes its state or its position. The first photo or video is the cover. It is
-   * not called for each change of the percentage. isFileUploadComplete(items) tells when the user can continue.
+   * not called for each change of the percentage. isFileUploadComplete(items) tells when the user can continue. When the
+   * component comes back with files of this device, it is also called, because their local addresses are new.
    */
   onValueChange?: (items: FileUploadItem[]) => void
   /** The types, in the form of the file picker: "image/*,video/*" (the default), "image/*", ".pdf,image/jpeg". */
   accept?: string
-  /** The limits (file-upload/refuse). A kind that you do not give keeps its default limit. */
+  /** The limits (file-upload/refuse). A kind that you do not give keeps its default limit, and `{}` removes the limit of a kind. */
   limits?: FileUploadLimits
   /** One line of help text below the files. */
   help?: ReactNode
@@ -76,7 +78,6 @@ export interface FileUploadProps {
 /** True when each file is ready. A refused file does not count, because the form does not send it. */
 export const isFileUploadComplete = (items: readonly FileUploadItem[]): boolean => items.every((i) => i.state === 'ready' || isRefused(i))
 
-const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer.types.includes('Files')
 /** The focus comes from outside the group, or it leaves the group. */
 const crosses = (event: FocusEvent): boolean => !event.currentTarget.contains(event.relatedTarget)
@@ -115,8 +116,10 @@ export function FileUpload({
   const hintId = useId()
   const labelId = useId()
   const messageId = useId()
-  const limits = { ...DEFAULT_LIMITS, ...given }
+  // A limit with the value undefined keeps its default, as a text does.
+  const limits = withMessages(DEFAULT_LIMITS, given)
   const messages = withMessages(englishMessages(accept, limits, locale), own)
+  const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const groupRef = useRef<HTMLDivElement>(null)
@@ -132,7 +135,10 @@ export function FileUpload({
   })
   const [queue] = useState(() => new UploadQueue(defaultValue ?? [], () => latest.current))
   const { items, notice } = useSyncExternalStore(queue.subscribe, queue.read, queue.read)
-  useEffect(() => () => queue.stop(), [queue])
+  useEffect(() => {
+    queue.start()
+    return () => queue.stop()
+  }, [queue])
   // file-upload/form: the input of the file picker is always there, thus it finds the form.
   useFormReset(inputRef, () => queue.reset(defaultValue ?? []), form)
   useFocusRef(ref, () => stopOf(groupRef.current))
@@ -165,22 +171,8 @@ export function FileUpload({
     if (!disabled) queue.add([...files])
   }
 
-  // file-upload/add: a paste of an image. The first upload of the page that can use it takes it.
-  const paste = useRef<(files: File[]) => void>(add)
-  useLayoutEffect(() => {
-    paste.current = add
-  })
-  useEffect(() => {
-    if (disabled) return
-    const onPaste = (event: ClipboardEvent) => {
-      const files = [...(event.clipboardData?.files ?? [])]
-      if (event.defaultPrevented || !files.length || (event.target instanceof Element && event.target.closest(EDITABLE))) return
-      event.preventDefault()
-      paste.current(files)
-    }
-    document.addEventListener('paste', onPaste)
-    return () => document.removeEventListener('paste', onPaste)
-  }, [disabled])
+  // file-upload/add: a paste of an image.
+  usePaste(groupRef, disabled, { canUse: (files) => !full && files.some((file) => accepts(accept, file)), add })
 
   // file-upload/remove: the focus goes to the next file, then to the file before it, then to the action that adds.
   const remove = (file: string) => {
@@ -200,6 +192,22 @@ export function FileUpload({
   const [isOver, setOver] = useState(false)
   // The pointer goes from one element of the component to the next one, thus the component counts them.
   const depth = useRef(0)
+  // An element that goes away below the files sends no event, for example the status at the end of an upload. Thus the document
+  // also tells that the files are out of the component, or that the drag came to its end.
+  useEffect(() => {
+    if (!isOver) return
+    const leave = (event: Event) => {
+      if (event.type === 'dragover' && event.target instanceof Node && rootRef.current?.contains(event.target)) return
+      depth.current = 0
+      setOver(false)
+    }
+    document.addEventListener('dragover', leave)
+    document.addEventListener('pointermove', leave)
+    return () => {
+      document.removeEventListener('dragover', leave)
+      document.removeEventListener('pointermove', leave)
+    }
+  }, [isOver])
   const drop = {
     // A disabled field also stops the event.
     onDragEnter: (event: DragEvent) => {
@@ -380,7 +388,7 @@ export function FileUpload({
 
   return (
     // file-upload/add: the label and the help text take a drop too. If not, the browser opens the file in the place of the page.
-    <div data-mono="file-upload" className={cx(look.field, className)} {...drop}>
+    <div ref={rootRef} data-mono="file-upload" className={cx(look.field, className)} {...drop}>
       <div id={labelId} data-part="label" className={fieldLabel}>
         <span className={fieldLabelText}>{label}</span>
         {optional ? (

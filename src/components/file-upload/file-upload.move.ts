@@ -112,7 +112,9 @@ class Drag {
     const { x, y } = this.distance(at, this.from)
     tile.dataset.release = ''
     tile.style.transitionDuration = ''
-    const time = Number.parseFloat(getComputedStyle(tile).transitionDuration) * 1000
+    // Reduced motion removes the transition, and the time of the style stays.
+    const { transitionProperty, transitionDuration } = getComputedStyle(tile)
+    const time = transitionProperty === 'none' ? 0 : Number.parseFloat(transitionDuration) * 1000
     tile.style.translate = x || y ? `${x}px ${y}px` : '0px'
     return Number.isFinite(time) ? time : 0
   }
@@ -269,23 +271,44 @@ export function useMove(listRef: RefObject<HTMLUListElement | null>, host: MoveH
   }
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>, id: string) => {
+    // A second finger does not stop the drag of the first one.
+    if (!event.isPrimary) return
     ignoreClick.current = false
     // A release that is in progress ends now.
     active.current?.stop()
     const list = listRef.current
     const from = latest.current.host.ids.indexOf(id)
-    if (!list || latest.current.held || event.button !== 0 || !event.isPrimary || from < 0) return
+    if (!list || latest.current.held || event.button !== 0 || from < 0) return
     const { pointerId } = event
     const touch = event.pointerType === 'touch'
     const slop = Number.parseFloat(getComputedStyle(list).getPropertyValue('--mono-file-upload-drag-slop')) || 8
-    let start = { x: event.pageX, y: event.pageY }
-    let now = start
+    /** The position of the pointer in the list. The page, or a box around the list, can scroll during the drag. */
+    const inList = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+      const { x, y } = list.getBoundingClientRect()
+      return { x: clientX - x, y: clientY - y }
+    }
+    let last: { clientX: number; clientY: number } = event
+    let start = inList(last)
     let drag: Drag | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
 
+    // A sheet around the upload also follows the pointer. From the start of the drag until the release, the pointer is for
+    // the file only, also when Escape ends the drag before the release.
+    const keep = (e: PointerEvent) => {
+      if (e.pointerId === pointerId) e.stopPropagation()
+    }
+    const free = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      window.removeEventListener('pointermove', keep, true)
+      window.removeEventListener('pointerup', free, true)
+      window.removeEventListener('pointercancel', free, true)
+    }
     const begin = () => {
+      window.addEventListener('pointermove', keep, true)
+      window.addEventListener('pointerup', free, true)
+      window.addEventListener('pointercancel', free, true)
       clearTimeout(timer)
-      start = now
+      start = inList(last)
       drag = new Drag(tilesOf(list).slice(0, latest.current.host.ids.length), from)
       ignoreClick.current = true
       active.current = { follows: true, stop: () => end(from), forget }
@@ -293,7 +316,8 @@ export function useMove(listRef: RefObject<HTMLUListElement | null>, host: MoveH
       latest.current.host.emit('drag-start')
     }
     const listen = () => {
-      window.addEventListener('pointermove', follow)
+      window.addEventListener('pointermove', follow, true)
+      window.addEventListener('scroll', trace, true)
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', cancel)
       window.addEventListener('keydown', escape, true)
@@ -301,7 +325,8 @@ export function useMove(listRef: RefObject<HTMLUListElement | null>, host: MoveH
     }
     const deafen = () => {
       clearTimeout(timer)
-      window.removeEventListener('pointermove', follow)
+      window.removeEventListener('pointermove', follow, true)
+      window.removeEventListener('scroll', trace, true)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', escape, true)
@@ -338,21 +363,23 @@ export function useMove(listRef: RefObject<HTMLUListElement | null>, host: MoveH
       if (put) emit('snap')
       say(put ? 'put' : 'canceled', id, to)
     }
+    /** The tile goes to the pointer, and the other tiles make space. */
+    const trace = () => {
+      const now = inList(last)
+      if (!drag?.follow(now.x - start.x, now.y - start.y)) return
+      setHeld({ id, from, at: drag.at, drag: true })
+      latest.current.host.emit('select')
+    }
     const follow = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return
-      now = { x: e.pageX, y: e.pageY }
-      const [x, y] = [now.x - start.x, now.y - start.y]
-      if (!drag) {
-        if (Math.hypot(x, y) < slop) return
-        // A touch that moves before the hold scrolls the page.
-        if (touch) return deafen()
-        return begin()
-      }
-      if (drag.follow(x, y)) {
-        const { at: position } = drag
-        setHeld({ id, from, at: position, drag: true })
-        latest.current.host.emit('select')
-      }
+      last = { clientX: e.clientX, clientY: e.clientY }
+      if (drag) return trace()
+      const now = inList(last)
+      if (Math.hypot(now.x - start.x, now.y - start.y) < slop) return
+      // A touch that moves before the hold scrolls the page.
+      if (touch) return deafen()
+      e.stopPropagation()
+      begin()
     }
     const up = (e: PointerEvent) => {
       if (e.pointerId === pointerId) release(true)

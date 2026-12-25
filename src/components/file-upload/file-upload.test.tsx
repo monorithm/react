@@ -8,6 +8,7 @@ import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { Dialog } from '../dialog'
 import { FileUpload, type FileUploadProps, isFileUploadComplete } from './file-upload'
 import { accepts, checkFile, checkSeconds, DEFAULT_LIMITS, kindOf } from './file-upload.check'
 import { englishMessages } from './file-upload.messages'
@@ -179,12 +180,64 @@ describe('FileUpload', () => {
   it('file-upload/add: a paste of an image, but not in a text field', async () => {
     render(<input aria-label="Title" />)
     setup()
+    act(() => screen.getByRole('textbox').focus())
     fireEvent.paste(screen.getByRole('textbox'), { clipboardData: { files: [file('in-field.png', 10, 'image/png')] } })
     expect(runs).toHaveLength(0)
+    act(() => screen.getByRole('textbox').blur())
     await act(async () => {
       fireEvent.paste(document.body, { clipboardData: { files: [file('image.png', 10, 'image/png')] } })
     })
     expect(runs.map((r) => r.file.name)).toEqual(['image.png'])
+  })
+
+  it('file-upload/add: a page with more than one upload gives a paste to the correct one', async () => {
+    const upload = (label: string, props: Partial<FileUploadProps> = {}) => <FileUpload label={label} onUpload={onUpload} locale="en" {...props} />
+    const { rerender } = render(
+      <>
+        {upload('Papers', { accept: '.pdf' })}
+        {upload('Cover', { limits: { count: 1 }, defaultValue: [ready('front')] })}
+        {upload('Photos', { limits: { count: 1 } })}
+        <div aria-label="Text" role="textbox" tabIndex={0} contentEditable="plaintext-only" suppressContentEditableWarning />
+      </>,
+    )
+    /** With a selected text, some browsers do not give the event to the element with the focus. */
+    const paste = async (focus: HTMLElement | null, target: Element = document.body) => {
+      act(() => (focus ? focus.focus() : (document.activeElement as HTMLElement).blur()))
+      const event = await act(async () => fireEvent.paste(target, { clipboardData: { files: [file('shot.png', 10, 'image/png')] } }))
+      // The result is false when an upload took the file.
+      return [event, ...['Papers', 'Cover', 'Photos'].map((label) => screen.queryByRole('group', { name: label })?.querySelectorAll('[data-part="tile"]').length)]
+    }
+    // An editor keeps its paste.
+    expect(await paste(screen.getByRole('textbox'))).toEqual([true, 0, 1, 0])
+    // The first upload takes only PDF files, and the second one is full.
+    expect(await paste(null)).toEqual([false, 0, 1, 1])
+    // No upload can use the file: the first one tells the problem.
+    expect(await paste(null)).toEqual([false, 1, 1, 1])
+    // The upload with the focus gets the file.
+    expect(await paste(screen.getByRole('button', { name: 'Remove front.jpg' }))).toEqual([false, 1, 1, 1])
+    expect(screen.getByRole('group', { name: 'Cover' }).textContent).toContain('The limit is 1 file. 1 file was not added.')
+    // The first upload of the page is not the last one that the app enabled.
+    const two = (disabled: boolean) => (
+      <>
+        {upload('Papers', { accept: 'image/*', disabled })}
+        {upload('Cover', { limits: { count: 3 } })}
+      </>
+    )
+    rerender(two(true))
+    rerender(two(false))
+    expect(await paste(null)).toEqual([false, 2, 1, undefined])
+  })
+
+  it('file-upload/add: an upload behind an open dialog does not get a paste', async () => {
+    const { group } = setup()
+    render(<Dialog defaultOpen title="Send the photos?" description="The shop gets them." confirmLabel="Send photos" cancelLabel="Keep photos" />)
+    await act(async () => {})
+    const paste = () => act(async () => fireEvent.paste(document.body, { clipboardData: { files: [file('shot.png', 10, 'image/png')] } }))
+    const upload = group()
+    for (const focus of [() => screen.getByRole('button', { name: 'Keep photos' }).focus(), () => (document.activeElement as HTMLElement).blur()]) {
+      act(focus)
+      expect([await paste(), upload.querySelectorAll('[data-part="tile"]').length]).toEqual([true, 0])
+    }
   })
 
   it('file-upload/refuse: the default limits are 15 MB for an image, and 60 seconds and 100 MB for a video', () => {
@@ -204,6 +257,7 @@ describe('FileUpload', () => {
     const untyped = (name: string, list: string) => accepts(list, { name, type: '' })
     expect([untyped('photo.heic', 'image/*'), untyped('n.jpg', 'image/jpeg'), untyped('a.mov', 'video/quicktime'), untyped('a.pdf', 'application/pdf')]).toEqual([true, true, true, true])
     expect([untyped('n.jpg', 'image/png'), untyped('n.txt', 'image/*'), accepts('image/jpeg', { name: 'n.jpg', type: 'text/plain' })]).toEqual([false, false, false])
+    expect([untyped('n.txt', '*/*'), untyped('n.txt', '.pdf,*')]).toEqual([true, true])
   })
 
   it('file-upload/refuse: the texts of the area follow the types of the form, also for a list of extensions', () => {
@@ -239,6 +293,13 @@ describe('FileUpload', () => {
     expect(runs.map((r) => r.file.name)).toEqual(['a.jpg'])
     expect(part('problems')?.textContent).toBe('The limit is 4 files. 2 files were not added.')
     expect(part('add')).toBeNull()
+  })
+
+  it('file-upload/refuse: a limit with no value keeps its default, and an empty limit removes it', async () => {
+    const { group } = setup({ limits: { image: undefined, video: {} } })
+    await drop(group(), file('large.jpg', 90_000_000), file('demo75s.mp4', 10, 'video/mp4'))
+    expect(runs.map((r) => r.file.name)).toEqual(['demo75s.mp4'])
+    expect(part('problems')?.textContent).toContain('The limit for an image is 15 MB.')
   })
 
   it('file-upload/refuse: the message has the name, the problem, and the limit, with an icon', async () => {
@@ -300,6 +361,66 @@ describe('FileUpload', () => {
     expect(released).toEqual(['blob:1'])
   })
 
+  it('file-upload/progress: an earlier upload of a file does not change the amount, and an amount that is not a number is 0', async () => {
+    const { group, changes } = setup()
+    await drop(group(), file('a.jpg'))
+    const first = run('a.jpg')
+    await first.fail()
+    await userEvent.click(screen.getByRole('button', { name: /Try again/ }))
+    first.onProgress(1)
+    expect(changes.at(-1)?.[0]?.state).toBe('uploading')
+    run('a.jpg').onProgress(Number.NaN)
+    expect(part('bar')?.getAttribute('aria-valuenow')).toBe('0')
+    run('a.jpg').onProgress(0.2)
+    expect(part('bar')?.getAttribute('aria-valuenow')).toBe('20')
+  })
+
+  it('file-upload/progress: when the component comes back with its files, each picture shows, and the uploads that stopped start again', async () => {
+    const { group, changes, unmount } = setup()
+    await drop(group(), file('a.jpg'), file('b.jpg'), file('c.jpg'))
+    await run('a.jpg').ready({ value: 'a' })
+    run('b.jpg').onProgress(1)
+    unmount()
+    expect([run('b.jpg').signal.aborted, run('c.jpg').signal.aborted, released.length]).toEqual([true, true, 3])
+    const saved = changes.at(-1) ?? []
+    runs = []
+    const again = setup({ defaultValue: saved })
+    expect(runs.map((r) => r.file.name)).toEqual(['b.jpg', 'c.jpg'])
+    const addresses = parts('picture').map((el) => el.getAttribute('src'))
+    expect([addresses.length, addresses.some((address) => released.includes(address ?? ''))]).toEqual([3, false])
+    await run('b.jpg').ready({ value: 'b' })
+    await run('c.jpg').ready({ value: 'c' })
+    expect([isFileUploadComplete(again.changes.at(-1) ?? []), again.changes.at(-1)?.map((i) => i.value)]).toEqual([true, ['a', 'b', 'c']])
+  })
+
+  it('file-upload/add: a new file does not get the id of a file from an earlier visit', async () => {
+    const first = setup()
+    await drop(first.group(), file('a.jpg'))
+    const number = Number(first.changes.at(-1)?.[0]?.id.split('-')[1])
+    first.unmount()
+    // The numbers start again with each load of the page.
+    const { group, changes } = setup({ defaultValue: [ready(`local-${number + 1}`, 'old.jpg'), ready(`local-${number + 2}`, 'older.jpg')] })
+    await drop(group(), file('new.jpg'))
+    await run('new.jpg').ready()
+    expect(new Set(changes.at(-1)?.map((i) => i.id)).size).toBe(3)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove new.jpg' }))
+    expect(changes.at(-1)?.map((i) => i.name)).toEqual(['old.jpg', 'older.jpg'])
+  })
+
+  it('file-upload/cover: a video shows the picture of the app, a video of the app, or its name', () => {
+    const video = (preview: string): FileUploadItem => ({ id: 'v', name: 'clip.mp4', kind: 'video', state: 'ready', preview })
+    const { unmount } = setup({ defaultValue: [video('https://media.test/poster')] })
+    const tag = () => part('picture')?.tagName
+    expect(tag()).toBe('IMG')
+    fireEvent.error(part('picture') as HTMLElement)
+    expect(tag()).toBe('VIDEO')
+    fireEvent.error(part('picture') as HTMLElement)
+    expect([tag(), part('page')?.textContent?.includes('clip.mp4')]).toEqual([undefined, true])
+    unmount()
+    setup({ defaultValue: [video('blob:clip')] })
+    expect(tag()).toBe('VIDEO')
+  })
+
   it('file-upload/failed: the file stays in its position, and the user can try again', async () => {
     const { group, names } = setup({ defaultValue: [ready('front')] })
     await drop(group(), file('a.jpg'), file('b.jpg'))
@@ -315,6 +436,8 @@ describe('FileUpload', () => {
   it('file-upload/failed: the tile shows the name of the file, because it has no picture', () => {
     setup({ defaultValue: [{ ...ready('front'), state: 'failed', file: file('front.jpg') }] })
     expect(part('message')?.querySelector('[data-part="name"]')?.getAttribute('title')).toBe('front.jpg')
+    // The tile can cut a long name. A pointer on each part of the tile shows the full name.
+    expect(part('tile')?.title).toBe('front.jpg')
   })
 
   it('file-upload/failed: a failed file of the app that has no local file can only go away', () => {
@@ -473,6 +596,13 @@ describe('FileUpload', () => {
     screen.getByRole('button', { name: 'front.jpg, 1 of 5' }).focus()
     await userEvent.keyboard(' {ArrowRight} ')
     expect(sent().slice(3)).toEqual(['drag-start', 'select', 'snap'])
+    // The user selects a file and then its position.
+    await userEvent.click(screen.getByRole('button', { name: 'back.jpg, 1 of 5' }))
+    await userEvent.click(screen.getByRole('button', { name: 'label.jpg, 3 of 5' }))
+    expect(sent().slice(6)).toEqual(['drag-start', 'snap'])
+    // The browser reads the length of a video after the selection. The component then refuses the file.
+    await drop(group(), file('demo75s.mp4', 10, 'video/mp4'))
+    expect([sent().slice(8), part('problems')?.textContent?.includes('75 seconds')]).toEqual([['error'], true])
   })
 
   it('file-upload/moment: the error of the form emits one time, when it shows', () => {
@@ -577,6 +707,54 @@ describe('FileUpload', () => {
     expect(onUpload).toHaveBeenCalledTimes(3)
   })
 
+  it('file-upload/form: after a reset, a first file that was not complete uploads again', async () => {
+    render(
+      <form aria-label="Post">
+        <FileUpload label="Photos" onUpload={onUpload} defaultValue={[{ ...ready('front'), state: 'uploading', file: file('front.jpg') }]} />
+      </form>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /front\.jpg/ }))
+    await act(async () => {
+      ;(screen.getByRole('form') as HTMLFormElement).reset()
+      await new Promise((resolve) => setTimeout(resolve))
+    })
+    expect([onUpload.mock.calls.length, run('front.jpg').signal.aborted]).toEqual([2, false])
+    await run('front.jpg').ready()
+    expect(part('tile')?.dataset.state).toBe('ready')
+  })
+
+  it('file-upload/form: a reset with the first files also removes the text about too many files', async () => {
+    render(
+      <form aria-label="Form">
+        <FileUpload label="Photos" onUpload={onUpload} locale="en" limits={{ count: 1 }} defaultValue={[ready('front')]} />
+      </form>,
+    )
+    await drop(screen.getByRole('group', { name: 'Photos' }), file('a.jpg'))
+    expect(part('problems')?.textContent).toBe('The limit is 1 file. 1 file was not added.')
+    await act(async () => {
+      ;(screen.getByRole('form') as HTMLFormElement).reset()
+      await new Promise((resolve) => setTimeout(resolve))
+    })
+    expect([part('problems'), parts('tile').length]).toEqual([null, 1])
+  })
+
+  it('file-upload/add: the colors go away when the drag ends and an element below the files is not there', () => {
+    const { group } = setup()
+    const root = group().parentElement as HTMLElement
+    const over = () => group().hasAttribute('data-over')
+    const data = { dataTransfer: { types: ['Files'], files: [] } }
+    for (const end of [() => fireEvent.dragOver(document.body, data), () => fireEvent.pointerMove(document.body)]) {
+      // The second element sends no dragleave, because it goes away.
+      fireEvent.dragEnter(root, data)
+      fireEvent.dragEnter(group(), data)
+      fireEvent.dragLeave(root, data)
+      fireEvent.dragOver(group(), data)
+      expect(over()).toBe(true)
+      end()
+      expect(over()).toBe(false)
+    }
+  })
+
   it('file-upload/form: the error replaces the help text, with an icon and the invalid state', async () => {
     const { rerender, container } = render(<FileUpload label="Photos" help="Add four photos or more." optional onUpload={onUpload} aria-describedby="more" />)
     const group = screen.getByRole('group', { name: 'Photos (optional)' })
@@ -608,6 +786,16 @@ describe('FileUpload', () => {
     expect(calls).toEqual(['focus', 'blur'])
   })
 
+  it('file-upload/refuse: when the check of the length refuses a file, the focus stays on this file', async () => {
+    const { group } = setup({ defaultValue: [ready('front')] })
+    act(() => void fireEvent.drop(group(), { dataTransfer: { types: ['Files'], files: [file('demo75s.mp4', 10, 'video/mp4')] } }))
+    act(() => screen.getByRole('button', { name: 'Cancel the upload of demo75s.mp4' }).focus())
+    // The browser gives the length.
+    await act(async () => {})
+    const control = document.activeElement
+    expect([control?.getAttribute('aria-label'), control?.closest('[data-tile]')?.getAttribute('data-state')]).toEqual(['Remove demo75s.mp4', 'refused'])
+  })
+
   it('file-upload/failed: after a press on Try again, the focus stays on the file', async () => {
     const { group } = setup({ defaultValue: [ready('front')] })
     await drop(group(), file('a.jpg'))
@@ -634,7 +822,7 @@ describe('FileUpload', () => {
     expect(document.activeElement?.closest('[data-tile]')).toBe(parts('tile').at(-1))
   })
 
-  it('the label and the messages start at the start side, also in a parent that centers its text', () => {
+  it('file-upload/direction: the label and the messages start at the start side, also in a parent that centers its text', () => {
     const { container } = setup()
     expect(container.querySelector('[data-mono="file-upload"]')?.className).toContain('text-start')
   })

@@ -117,6 +117,8 @@ export const contentProblem = 'font-mono-strong text-mono-danger-text'
 export const contentFailed = '[--upload-place:flex-end] [--upload-top:0px] [--upload-gap:var(--mono-file-upload-tile-failed-gap)] [--upload-bottom:var(--mono-file-upload-tile-failed-gap)]'
 /** With no sign, this space keeps the first line below the middle of the remove button. A long text makes the tile higher. */
 export const failedTop = 'h-[calc(var(--mono-file-upload-label-inset)+var(--mono-file-upload-remove-size)/2)] shrink-0'
+/** The cover has two marks in this row, the label and the remove button. Thus the sign has no place, and the text starts below the row. */
+export const failedCover = 'h-[calc(var(--mono-file-upload-label-inset)+var(--mono-file-upload-remove-size))] shrink-0'
 /** The sign is an item of the content, thus it needs no display of its own. */
 export const sign = 'size-(--mono-file-upload-tile-sign-size) shrink-0 [&>svg]:size-full'
 /** The spinner reads the icon size of its context. */
@@ -138,8 +140,8 @@ export const barFill = [
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 ].join(' ')
 
-/** The labels on the picture. The sizes of the pill come from this geometry. */
-const pill = 'pointer-events-none absolute inset-s-(--mono-file-upload-label-inset) [--media-pill-height:var(--mono-file-upload-label-height)] [--media-pill-padding:var(--mono-file-upload-label-padding)]'
+/** The labels on the picture. The sizes of the pill come from this geometry. With forced colors, they keep their colors, as the picture does. */
+const pill = 'pointer-events-none forced-colors:forced-color-adjust-none absolute inset-s-(--mono-file-upload-label-inset) [--media-pill-height:var(--mono-file-upload-label-height)] [--media-pill-padding:var(--mono-file-upload-label-padding)]'
 export const cover = `${pill} top-(--mono-file-upload-label-inset)`
 export const length = `${pill} bottom-(--mono-file-upload-label-inset)`
 
