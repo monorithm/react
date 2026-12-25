@@ -40,6 +40,8 @@ export interface ComboboxOptionsProps {
   count?: string
   /** A text that assistive technology must hear, for example a removed value. It comes before the number of results. */
   news?: string
+  /** The live region tells nothing: a list that is always in view, before the user types. */
+  quiet?: boolean
   /** The list takes the full height: the full-screen search. */
   screen?: boolean
   /** A mark at the start side of an option, for example a checkbox. */
@@ -57,7 +59,7 @@ export function ComboboxOptions(props: ComboboxOptionsProps) {
   const total = messages.count(content.options.length)
   // combobox/count: one live region tells the state of the list after the user stops typing.
   const state = content.failed ? messages.error : content.loading ? messages.loading : content.pending ? '' : none ? messages.empty(text) : total
-  const settled = useSettled([props.news, state].filter(Boolean).join('. '))
+  const settled = useSettled(props.quiet ? '' : [props.news, state].filter(Boolean).join('. '))
   const count = props.count ?? (content.suggested || none || content.failed ? undefined : total)
   return (
     <>
@@ -141,7 +143,7 @@ function Item({ option, query, mark, noCheck }: { option: ComboboxOption; query:
     >
       {mark}
       <div className={comboboxOptionText}>
-        <div data-part="name" className={comboboxName}>
+        <div data-part="name" lang={option.lang} dir={option.lang === undefined ? undefined : 'auto'} className={comboboxName}>
           {matchParts(option.label, query).map((part, index) =>
             part.hit ? (
               <b key={index} data-part="match" className={comboboxHit}>

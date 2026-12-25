@@ -11,10 +11,11 @@
     "node": ">=26.13.0"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0"
+    "@base-ui/react": "1.9.0",
+    "libphonenumber-js": "1.13.19"
   },
   "devDependencies": {
-    "@monorithm/design": "github:monorithm/design#tag=v0.7.0",
+    "@monorithm/design": "github:monorithm/design#tag=v0.8.0",
     "@tailwindcss/cli": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",

@@ -70,12 +70,17 @@ export interface ComboboxPopupProps {
   label?: string
   /** The classes of the width. The default is the width of the box. */
   width?: string
+  /** The id of the contract of the owner, if the width comes from its geometry. */
+  mono?: string
   /** The input in the container. It gets the focus when the container opens, also after a tap. */
   inputRef?: RefObject<HTMLInputElement | null>
+  /** The element that gets the focus when the container closes. With no value, or with null, the trigger gets it. */
+  finalFocus?: () => HTMLElement | null
   children: ReactNode
 }
 
-export function ComboboxPopup({ axes, container, labelledBy, label, width = comboboxPopupWidth, inputRef, children }: ComboboxPopupProps) {
+export function ComboboxPopup(props: ComboboxPopupProps) {
+  const { axes, container, labelledBy, label, width = comboboxPopupWidth, mono, inputRef, finalFocus, children } = props
   const screen = container === 'screen'
   return (
     <DirectionProvider direction={axes.dir}>
@@ -94,10 +99,12 @@ export function ComboboxPopup({ axes, container, labelledBy, label, width = comb
           className={screen ? comboboxScreenPositioner : comboboxPositioner}
         >
           <Base.Popup
+            data-mono={mono}
             data-part={screen ? 'screen' : 'list'}
             aria-label={label}
             aria-labelledby={labelledBy}
             initialFocus={inputRef}
+            finalFocus={finalFocus ? () => finalFocus() ?? true : undefined}
             className={screen ? comboboxScreen : cx(comboboxPopup, width)}
           >
             {children}

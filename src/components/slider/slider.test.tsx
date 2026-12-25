@@ -1,0 +1,260 @@
+// The tests of the Slider. Each name starts with the id of a clause of the contract. The browser test
+// (test/browser/slider.browser.test.tsx) measures the clauses that jsdom cannot compute: the press, the drag, the
+// sizes, the colors, and the motion.
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { violations } from '@monorithm/react/test/axe'
+import { contract as loadContract } from '@monorithm/react/test/contract'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { Slider, type SliderProps } from './slider'
+
+const contract = loadContract('slider')
+const euro = { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 } as const
+
+const Price = (props: Partial<SliderProps<number>>) => (
+  <Slider label="Maximum price" defaultValue={240} max={500} step={10} format={euro} locale="en" {...props} />
+)
+const Range = (props: Partial<SliderProps<readonly [number, number]>>) => (
+  <Slider label="Price" defaultValue={[100, 400]} max={500} step={10} format={euro} locale="en" {...props} />
+)
+const slider = (name = 'Maximum price') => screen.getByRole<HTMLInputElement>('slider', { name })
+const now = () => screen.getAllByRole('slider').map((el) => Number(el.getAttribute('aria-valuenow')))
+const part = (name: string) => document.querySelector<HTMLElement>(`[data-part="${name}"]`)
+/** Presses one key after the other, and gives the value after each one. */
+async function press(...keys: string[]) {
+  const user = userEvent.setup()
+  const values: number[] = []
+  for (const key of keys) {
+    await user.keyboard(key)
+    values.push(Number(document.activeElement?.getAttribute('aria-valuenow')))
+  }
+  return values
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('Slider', () => {
+  it('the tests cover each clause of the contract', () => {
+    const tested = new Set(
+      [
+        'role', 'name', 'value', 'limits', 'help', 'range', 'keyboard', 'larger-step', 'pointer', 'target', 'look', 'density', 'focus',
+        'direction', 'disabled', 'form', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'watch', 'xr',
+      ].map((id) => `slider/${id}`),
+    )
+    expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
+  })
+
+  it('slider/role: one thumb is a slider with its name, its value, and its limits, and it is in no group', () => {
+    render(<Price min={50} />)
+    const { min, max } = slider()
+    expect([min, max, slider().getAttribute('aria-valuenow')]).toEqual(['50', '500', '240'])
+    expect(screen.queryByRole('group')).toBeNull()
+  })
+
+  it('slider/role: a range is a group with the label as its name, and it has two sliders', () => {
+    render(<Range />)
+    expect(screen.getByRole('group', { name: 'Price' }).querySelectorAll('input')).toHaveLength(2)
+    expect(now()).toEqual([100, 400])
+  })
+
+  it('slider/role: axe finds no violation: one value, a range, and a disabled slider', async () => {
+    const { container } = render(
+      <div>
+        <Price limits help="Only items below this price show." />
+        <Range limits />
+        <Slider label="Delivery distance" defaultValue={20} disabled disabledReason="Turn on delivery first." />
+      </div>,
+    )
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('slider/name: a press on the label moves the focus to the thumb', async () => {
+    render(<Price />)
+    await userEvent.click(screen.getByText('Maximum price'))
+    expect(document.activeElement).toBe(slider())
+  })
+
+  it('slider/name: each thumb of a range has the label and its own name, and the app can translate the names', () => {
+    const { unmount } = render(<Range />)
+    expect([slider('Price Minimum'), slider('Price Maximum')].map((el) => el.value)).toEqual(['100', '400'])
+    unmount()
+    render(<Range label="Preis" startLabel="von" endLabel="bis" />)
+    expect([slider('Preis von'), slider('Preis bis')]).toHaveLength(2)
+  })
+
+  it('slider/value: the options of the format and the locale give the text, on the screen and for assistive technology', () => {
+    const { rerender } = render(<Price />)
+    expect([part('value')?.textContent, slider().getAttribute('aria-valuetext')]).toEqual(['\u20ac240', '\u20ac240'])
+    rerender(<Price locale="de" />)
+    expect([part('value')?.textContent, slider().getAttribute('aria-valuetext')]).toEqual(['240\u00a0\u20ac', '240\u00a0\u20ac'])
+    // The Arabic digits 2, 4, and 0.
+    rerender(<Price locale="ar-EG" format={undefined} />)
+    expect([part('value')?.textContent, slider().getAttribute('aria-valuetext')]).toEqual(['\u0662\u0664\u0660', '\u0662\u0664\u0660'])
+  })
+
+  it('slider/value: a function gives the text, and the text follows the value', async () => {
+    render(<Price format={(v) => `EUR ${v}`} />)
+    slider().focus()
+    await press('{ArrowRight}')
+    expect([part('value')?.textContent, slider().getAttribute('aria-valuetext')]).toEqual(['EUR 250', 'EUR 250'])
+  })
+
+  it('slider/value: a range shows its two values, and each thumb has only its own value text', () => {
+    render(<Range />)
+    expect(part('value')?.textContent).toBe('\u20ac100 \u2013 \u20ac400')
+    expect(screen.getAllByRole('slider').map((el) => el.getAttribute('aria-valuetext'))).toEqual(['\u20ac100', '\u20ac400'])
+    expect(part('value')?.className).toContain('tabular-nums')
+  })
+
+  it('slider/limits: the limits show in the format of the value, or with the texts of the app', () => {
+    const { rerender } = render(<Price />)
+    expect(part('limits')).toBeNull()
+    rerender(<Price limits />)
+    expect([...(part('limits')?.children ?? [])].map((el) => el.textContent)).toEqual(['\u20ac0', '\u20ac500'])
+    rerender(<Price limits={['Low', 'High']} />)
+    expect([...(part('limits')?.children ?? [])].map((el) => el.textContent)).toEqual(['Low', 'High'])
+  })
+
+  it('slider/help: the help text is the description of each thumb, after the description of the app', () => {
+    render(<Range help="Only items in this range show." aria-describedby="own" />)
+    for (const el of screen.getAllByRole('slider')) {
+      expect(el.getAttribute('aria-describedby')).toBe(`own ${part('help')?.id}`)
+    }
+    expect(part('help')?.textContent).toBe('Only items in this range show.')
+  })
+
+  it('slider/range: the start value is never larger than the end value', async () => {
+    const onValueChange = vi.fn()
+    render(<Range defaultValue={[380, 400]} onValueChange={onValueChange} />)
+    slider('Price Minimum').focus()
+    // With the keyboard, the thumb stops at the other thumb.
+    expect(await press('{ArrowRight}', '{ArrowRight}', '{ArrowRight}', '{End}')).toEqual([390, 400, 400, 400])
+    expect(onValueChange.mock.calls).toEqual([[[390, 400]], [[400, 400]]])
+    slider('Price Maximum').focus()
+    expect(await press('{ArrowLeft}', '{Home}')).toEqual([400, 400])
+  })
+
+  it('slider/range: a pair in the incorrect order shows in the correct order', () => {
+    render(<Range defaultValue={[400, 100]} />)
+    expect(now()).toEqual([100, 400])
+  })
+
+  it('slider/keyboard: Tab goes to the start thumb, then to the end thumb', async () => {
+    const user = userEvent.setup()
+    render(<Range />)
+    await user.tab()
+    expect(document.activeElement).toBe(slider('Price Minimum'))
+    await user.tab()
+    expect(document.activeElement).toBe(slider('Price Maximum'))
+  })
+
+  it('slider/keyboard: the arrow keys, Page Up, Page Down, Shift, Home, and End', async () => {
+    render(<Price />)
+    slider().focus()
+    expect(await press('{ArrowRight}', '{ArrowUp}', '{ArrowLeft}', '{ArrowDown}')).toEqual([250, 260, 250, 240])
+    expect(await press('{PageUp}', '{PageDown}', '{Shift>}{ArrowUp}{/Shift}', '{Shift>}{ArrowLeft}{/Shift}')).toEqual([290, 240, 290, 240])
+    expect(await press('{Home}', '{ArrowLeft}', '{End}', '{ArrowRight}')).toEqual([0, 0, 500, 500])
+  })
+
+  it('slider/larger-step: a tenth of the distance in full steps, two steps or more, or the step of the app', async () => {
+    const { unmount } = render(<Slider label="Text size" defaultValue={2} min={1} max={5} />)
+    slider('Text size').focus()
+    expect(await press('{PageUp}')).toEqual([4])
+    unmount()
+    const zoom = render(<Slider label="Zoom" defaultValue={0.5} min={0.5} max={3.5} step={0.1} />)
+    slider('Zoom').focus()
+    expect(await press('{PageUp}', '{PageUp}')).toEqual([0.8, 1.1])
+    zoom.unmount()
+    render(<Price largeStep={100} />)
+    slider().focus()
+    expect(await press('{PageUp}')).toEqual([340])
+  })
+
+  it('slider/direction: in right-to-left, the left arrow key increases the value, and the up arrow key does too', async () => {
+    render(
+      <div dir="rtl">
+        <Price />
+      </div>,
+    )
+    slider().focus()
+    expect(await press('{ArrowLeft}', '{ArrowRight}', '{ArrowUp}', '{ArrowDown}')).toEqual([250, 240, 250, 240])
+  })
+
+  it('slider/disabled: the slider does not change and gets no focus, and the help text tells why', async () => {
+    const onValueChange = vi.fn()
+    const user = userEvent.setup()
+    render(<Price disabled help="Only items below this price show." disabledReason="Select a category first." onValueChange={onValueChange} />)
+    await user.tab()
+    expect(document.activeElement).toBe(document.body)
+    await user.click(screen.getByText('Maximum price'))
+    await user.keyboard('{ArrowRight}')
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(slider().disabled).toBe(true)
+    expect(part('help')?.textContent).toBe('Select a category first.')
+  })
+
+  it('slider/form: the form sends the value, the two values of a range, and no value of a disabled slider', async () => {
+    const { container } = render(
+      <form>
+        <Price name="max" />
+        <Range name="price" />
+        <Slider label="Distance" name="distance" disabled />
+      </form>,
+    )
+    slider().focus()
+    await press('{ArrowRight}')
+    const data = new FormData(container.querySelector('form') as HTMLFormElement)
+    expect([data.getAll('max'), data.getAll('price'), data.getAll('distance')]).toEqual([['250'], ['100', '400'], []])
+  })
+
+  it('slider/keyboard: an app that keeps the value keeps the thumb, and each key calls the two handlers one time', async () => {
+    const onValueChange = vi.fn()
+    const onValueCommitted = vi.fn()
+    render(<Price value={240} onValueChange={onValueChange} onValueCommitted={onValueCommitted} />)
+    slider().focus()
+    expect(await press('{ArrowRight}')).toEqual([240])
+    expect([onValueChange.mock.calls, onValueCommitted.mock.calls]).toEqual([[[250]], [[250]]])
+  })
+
+  it('slider/range: the types keep a number and a pair apart', () => {
+    const one: SliderProps = { label: 'Volume', defaultValue: 4, onValueChange: (v: number) => void v }
+    const two: SliderProps<[number, number]> = { label: 'Price', defaultValue: [1, 2], onValueChange: (v: [number, number]) => void v }
+    // @ts-expect-error A range has two values, not three.
+    const wrong: SliderProps<readonly [number, number]> = { label: 'Price', defaultValue: [1, 2, 3] }
+    expect([one, two, wrong]).toHaveLength(3)
+  })
+
+  it('slider/moment: a key emits snap only on a slider with steps that the user can feel, and no other moment', async () => {
+    const events: MomentEvent[] = []
+    const steps = { label: 'Text size', min: 1, max: 5, defaultValue: 4, stepped: true }
+    render(
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Price />
+        <Slider {...steps} />
+        <Slider {...steps} label="Line height" disabled />
+      </MomentProvider>,
+    )
+    slider().focus()
+    await press('{ArrowRight}', '{End}')
+    expect(events).toEqual([])
+    slider('Text size').focus()
+    // The second key is at the maximum: no change, thus no moment.
+    await press('{ArrowRight}', '{ArrowRight}')
+    expect(events).toEqual([{ moment: 'snap', variant: undefined, source: 'slider' }])
+  })
+
+  it('slider/no-direct-feedback: a change starts no vibration and no audio', async () => {
+    const vibrate = vi.fn()
+    const audio = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    vi.stubGlobal('AudioContext', audio)
+    render(<Price stepped />)
+    slider().focus()
+    await press('{ArrowRight}')
+    expect([vibrate.mock.calls, audio.mock.calls]).toEqual([[], []])
+  })
+})

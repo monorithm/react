@@ -11,15 +11,15 @@ export const row = 'm-0 flex list-none items-center gap-(--mono-pagination-page-
 /** A control of the pages: a page, Previous, or Next (pagination/target). */
 export const control = [
   'inline-flex h-(--mono-size-control-md) min-w-(--mono-size-control-md) items-center justify-center rounded-mono-md',
-  'cursor-pointer select-none border-0 px-(--mono-pagination-page-padding) text-mono-small tabular-nums no-underline',
+  'select-none border-0 px-(--mono-pagination-page-padding) text-mono-small tabular-nums no-underline',
   'transition-[background-color,color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
 ].join(' ')
 
 /** The state of a control. A component picks one of them, thus two classes never set the same property. */
 export const controls = {
-  default: 'bg-transparent text-mono-fg-2 hover:bg-mono-hover active:bg-mono-pressed',
+  default: 'cursor-pointer bg-transparent text-mono-fg-2 hover:bg-mono-hover active:bg-mono-pressed',
   // pagination/current: the selected fill, a border of 1 px, and the strong weight.
-  current: 'bg-mono-selected font-mono-strong text-mono-fg-strong shadow-[inset_0_0_0_var(--mono-pagination-current-border)_var(--mono-color-role-line)]',
+  current: 'cursor-pointer bg-mono-selected font-mono-strong text-mono-fg-strong shadow-[inset_0_0_0_var(--mono-pagination-current-border)_var(--mono-color-role-line)]',
   disabled: 'cursor-not-allowed bg-transparent text-mono-fg-2 opacity-(--mono-opacity-disabled)',
 } as const
 

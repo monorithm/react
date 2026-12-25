@@ -1,0 +1,529 @@
+// The tests of the Data table. Each name starts with the id of a clause of ir/contracts/data-table.json. The browser test
+// (test/browser/data-table.browser.test.tsx) measures the clauses that jsdom cannot compute.
+import fs from 'node:fs'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { violations } from '@monorithm/react/test/axe'
+import { contract as loadContract } from '@monorithm/react/test/contract'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { type Amount, DataTable, type DataTableColumn, type DataTableProps, dataTableParams, dataTableView } from '.'
+import { formatAmount, formatDate } from './data-table.format'
+import { sortRows } from './data-table.model'
+
+const contract = loadContract('data-table')
+const sources = ['src/components/data-table/data-table.test.tsx', 'test/browser/data-table.browser.test.tsx']
+  .map((f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''))
+  .join('\n')
+
+interface Invoice {
+  id: string
+  client: string | null
+  date: string | null
+  status: string
+  items: number | null
+  total: Amount | null
+}
+
+const CLIENTS = ['Harbor Office', 'Caf\u00e9 Central', 'Garden Studio', 'Lake Hotel']
+const STATUSES = ['paid', 'sent', 'open']
+
+/** INV-100 is the oldest and the smallest one. */
+const invoices = (count: number): Invoice[] =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `INV-${100 + i}`,
+    client: CLIENTS[i % 4] ?? null,
+    date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+    status: STATUSES[i % 3] ?? 'open',
+    items: (i * 7) % 12,
+    total: { minor: 1000 + i * 950, currency: 'EUR' },
+  }))
+
+const columns: DataTableColumn<Invoice>[] = [
+  { id: 'number', header: 'Invoice', type: 'text', value: (r) => r.id, href: (r) => `#${r.id}` },
+  { id: 'client', header: 'Client', type: 'text', value: (r) => r.client },
+  { id: 'date', header: 'Date', type: 'date', value: (r) => r.date, sortable: true, optional: true },
+  {
+    id: 'status',
+    header: 'Status',
+    type: 'status',
+    value: (r) => r.status,
+    statuses: [
+      { value: 'paid', label: 'Paid', variant: 'success' },
+      { value: 'sent', label: 'Sent', variant: 'highlight' },
+      { value: 'open', label: 'Open', variant: 'info' },
+    ],
+  },
+  { id: 'items', header: 'Items', type: 'number', value: (r) => r.items, optional: true },
+  { id: 'total', header: 'Total', type: 'amount', value: (r) => r.total, sortable: true },
+]
+
+const empty = { title: 'No invoices yet', text: 'Your invoices show here.', action: { label: 'Add an invoice', onClick: () => undefined } }
+
+/** A table of 60 invoices, the newest first. */
+const Invoices = (props: Partial<DataTableProps<Invoice>>) => (
+  <DataTable
+    label="Invoices"
+    rows={sixty}
+    rowId={(r) => r.id}
+    columns={columns}
+    locale="en-GB"
+    empty={empty}
+    defaultView={{ sort: { column: 'date', direction: 'descending' } }}
+    {...props}
+  />
+)
+const sixty = invoices(60)
+const bulkActions = [{ label: 'Export selected', onSelect: () => undefined }]
+
+const part = (name: string, root: ParentNode = document) => root.querySelector<HTMLElement>(`[data-part="${name}"]`)
+const parts = (name: string) => [...document.querySelectorAll<HTMLElement>(`[data-part="${name}"]`)]
+const keys = () => [...document.querySelectorAll<HTMLElement>('[data-row]')].map((e) => e.dataset.row)
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const chip = (name: RegExp) => within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name })
+const checkbox = (name: string) => screen.getByRole('checkbox', { name })
+const search = () => screen.getByRole('searchbox', { name: 'Search' })
+const announced = () => part('announcer')?.textContent
+/** The text of the footer: "1-25 of 60" with an en dash. */
+const range = () => part('range')?.textContent?.replace('\u2013', '-')
+const column = (index: number) => [...document.querySelectorAll('tbody tr')].map((tr) => tr.children[index]?.textContent)
+
+beforeEach(() => window.localStorage.clear())
+afterEach(() => vi.useRealTimers())
+
+describe('DataTable', () => {
+  it('the tests cover each MUST and NEVER clause of the contract', () => {
+    const missing = contract.clauses.filter((c) => c.level !== 'SHOULD' && !sources.includes(`it('${c.id}:`)).map((c) => c.id)
+    expect(missing).toEqual([])
+  })
+
+  it('data-table/role: a table with a name, a caption that tells the sort, and headers; axe finds no violation', async () => {
+    const { container } = render(
+      <Invoices rows={invoices(4)} selectable bulkActions={bulkActions} rowActions={() => ({ items: [{ label: 'Copy', onSelect: () => undefined }] })} />,
+    )
+    const table = screen.getByRole('table', { name: 'Invoices. Sorted by Date, descending' })
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(headers).toEqual(['Invoice', 'Client', 'Date', 'Status', 'Items', 'Total', 'Actions'])
+    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['INV-103', 'INV-102', 'INV-101', 'INV-100'])
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('data-table/role: the list layout is a list, and each value has its name', async () => {
+    const { container } = render(<Invoices rows={invoices(3)} layout="list" />)
+    expect(screen.queryByRole('table')).toBeNull()
+    const items = within(screen.getByRole('list', { name: 'Invoices' })).getAllByRole('listitem')
+    expect(items.map((i) => i.textContent)).toContain('INV-101Status: SentClient: Caf\u00e9 Central \u00b7 Date: 2 Jan 2026 \u00b7 Items: 7Total: \u20ac19.50')
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('data-table/keyboard: Tab goes through the toolbar, the headers, and the rows; Enter and Space operate the controls', async () => {
+    const user = userEvent.setup()
+    const onRowOpen = vi.fn()
+    render(<Invoices rows={invoices(2)} selectable toolbar={<button type="button">Export</button>} onRowOpen={onRowOpen} />)
+    const stops: string[] = []
+    for (let i = 0; i < 30; i++) {
+      await user.tab()
+      const el = document.activeElement as HTMLElement
+      if (el === document.body) break
+      stops.push(el.getAttribute('aria-label') ?? el.textContent ?? '')
+    }
+    const at = (name: RegExp) => stops.findIndex((s) => name.test(s))
+    expect(at(/Search/)).toBe(0)
+    expect(at(/Export/)).toBeGreaterThan(at(/All/))
+    expect(at(/Columns/)).toBeGreaterThan(at(/Export/))
+    expect(at(/Date/)).toBeGreaterThan(at(/Columns/))
+    expect(at(/Total/)).toBeGreaterThan(at(/Date/))
+    expect(at(/INV-101/)).toBeGreaterThan(at(/Total/))
+    expect(at(/INV-100/)).toBeGreaterThan(at(/INV-101/))
+
+    button('Date').focus()
+    await user.keyboard('{Enter}')
+    expect(keys()).toEqual(['INV-100', 'INV-101'])
+    screen.getByRole('link', { name: 'INV-100' }).focus()
+    await user.keyboard('{Enter}')
+    expect(onRowOpen.mock.calls[0]?.[0]).toMatchObject({ id: 'INV-100' })
+    checkbox('Select INV-100').focus()
+    await user.keyboard(' ')
+    expect(checkbox('Select INV-100').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('data-table/focus-stays: after Clear selection, the rows have the focus; after Load more, the first new row has it', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<Invoices bulkActions={bulkActions} />)
+    await user.click(checkbox('Select INV-159'))
+    await user.click(button('Clear selection'))
+    expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' }))
+    unmount()
+    render(<Invoices layout="list" />)
+    await user.click(button('Load more'))
+    expect(keys()).toHaveLength(50)
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'INV-134' }))
+  })
+
+  it('data-table/focus-stays: after Try again and Remove the filters, the rows have the focus', async () => {
+    const user = userEvent.setup()
+    const App = () => {
+      const [state, setState] = useState<'error' | 'ready'>('error')
+      return <Invoices state={state} onRetry={() => setState('ready')} />
+    }
+    render(<App />)
+    await user.click(button('Try again'))
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' }))
+    await user.type(search(), 'nothing')
+    await user.click(button('Remove the filters'))
+    expect(keys()).toHaveLength(25)
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' }))
+  })
+
+  it('data-table/sort: the first press sorts down, the second one up, and only the sorted column tells its direction', async () => {
+    const user = userEvent.setup()
+    render(<Invoices rows={invoices(3)} defaultView={{}} />)
+    const header = (name: string) => screen.getByRole('columnheader', { name })
+    const sorts = () => screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-sort')).filter(Boolean)
+    // A column that users do not compare has no button.
+    expect(within(header('Client')).queryByRole('button')).toBeNull()
+    expect(sorts()).toEqual([])
+    await user.click(button('Total'))
+    expect(keys()).toEqual(['INV-102', 'INV-101', 'INV-100'])
+    expect(header('Total').getAttribute('aria-sort')).toBe('descending')
+    await user.click(button('Total'))
+    expect(keys()).toEqual(['INV-100', 'INV-101', 'INV-102'])
+    expect(sorts()).toEqual(['ascending'])
+    expect(parts('sort').filter((b) => b.dataset.sorted).map((b) => b.textContent)).toEqual(['Total'])
+    await user.click(button('Date'))
+    expect(header('Date').getAttribute('aria-sort')).toBe('descending')
+    expect(sorts()).toEqual(['descending'])
+  })
+
+  it('data-table/sort-value: the sort compares values, and a row with no value comes last in the two directions', () => {
+    const base = invoices(1)[0] as Invoice
+    const by = (id: string, direction: 'ascending' | 'descending', rows: Partial<Invoice>[], locale = 'en') =>
+      sortRows(rows.map((r, i) => ({ ...base, id: String(i), ...r })), columns.map((c) => ({ ...c, sortable: true }) as DataTableColumn<Invoice>), { column: id, direction }, locale).map((r) => r.id)
+    // As texts, 9 comes after 10.
+    expect(by('items', 'ascending', [{ items: 10 }, { items: null }, { items: 9 }])).toEqual(['2', '0', '1'])
+    expect(by('items', 'descending', [{ items: 10 }, { items: null }, { items: 9 }])).toEqual(['0', '2', '1'])
+    expect(by('date', 'descending', [{ date: '2025-12-31' }, { date: null }, { date: '2026-01-02' }])).toEqual(['2', '0', '1'])
+    const euros = (minor: number) => ({ total: { minor, currency: 'EUR' } })
+    expect(by('total', 'ascending', [euros(10000), { total: null }, euros(900)])).toEqual(['2', '0', '1'])
+    // The sequence of the letters is the sequence of the locale: in Swedish, the letter with the ring comes after z.
+    const names = [{ client: 'Zebra' }, { client: '\u00c5land' }, { client: 'Alba' }]
+    expect(by('client', 'ascending', names, 'en')).toEqual(['1', '2', '0'])
+    expect(by('client', 'ascending', names, 'sv')).toEqual(['2', '0', '1'])
+    // A status sorts in the sequence of its list.
+    expect(by('status', 'ascending', [{ status: 'open' }, { status: 'paid' }, { status: 'sent' }])).toEqual(['1', '2', '0'])
+  })
+
+  it('data-table/filter: the search and one status operate together, and each chip counts its rows in the search', async () => {
+    const user = userEvent.setup()
+    render(<Invoices rows={invoices(12)} />)
+    const counts = () => within(screen.getByRole('group', { name: 'Status' })).getAllByRole('button').map((b) => b.textContent)
+    expect(counts()).toEqual(['All 12', 'Paid 4', 'Sent 4', 'Open 4'])
+    await user.type(search(), 'harbor')
+    expect(counts()).toEqual(['All 3', 'Paid 1', 'Sent 1', 'Open 1'])
+    await user.click(chip(/Sent/))
+    expect(keys()).toEqual(['INV-104'])
+    // The counts of the other statuses stay: they tell the result of the search.
+    expect(counts()).toEqual(['All 3', 'Paid 1', 'Sent 1', 'Open 1'])
+    await user.click(chip(/Paid/))
+    expect([chip(/Sent/), chip(/Paid/)].map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+    // A second press removes the status, as All does.
+    await user.click(chip(/Paid/))
+    expect(chip(/All/).getAttribute('aria-pressed')).toBe('true')
+    expect(keys()).toHaveLength(3)
+  })
+
+  it('data-table/search: the search ignores the case and the accents', async () => {
+    const user = userEvent.setup()
+    render(<Invoices rows={invoices(4)} />)
+    await user.type(search(), 'CAFE')
+    expect(keys()).toEqual(['INV-101'])
+    await user.clear(search())
+    await user.type(search(), 'caf\u00e9')
+    expect(keys()).toEqual(['INV-101'])
+  })
+
+  it('data-table/first-page: a change of the search, the status, the sort, or the page size gives the first page', async () => {
+    const user = userEvent.setup()
+    render(<Invoices />)
+    const second = async () => {
+      await user.click(button('Next page'))
+      expect(range()).toMatch(/^26-/)
+    }
+    await second()
+    await user.type(search(), 'INV')
+    expect(range()).toBe('1-25 of 60')
+    await second()
+    await user.click(button('Date'))
+    expect(range()).toBe('1-25 of 60')
+    await second()
+    await user.click(button('Rows per page: 25'))
+    await user.click(await screen.findByRole('menuitem', { name: '50' }))
+    expect(range()).toBe('1-50 of 60')
+    await user.click(button('Next page'))
+    await user.click(chip(/Paid/))
+    expect(range()).toBe('1-20 of 20')
+  })
+
+  it('data-table/selection: the header selects the page, it can be mixed, and the selection stays across the views', async () => {
+    const user = userEvent.setup()
+    const onSelectedChange = vi.fn()
+    render(<Invoices bulkActions={bulkActions} onSelectedChange={onSelectedChange} />)
+    const all = () => checkbox('Select all rows on this page')
+    await user.click(checkbox('Select INV-159'))
+    expect(all().getAttribute('aria-checked')).toBe('mixed')
+    await user.click(all())
+    expect(all().getAttribute('aria-checked')).toBe('true')
+    expect(onSelectedChange.mock.lastCall?.[0]).toHaveLength(25)
+    await user.click(button('Next page'))
+    expect(all().getAttribute('aria-checked')).toBe('false')
+    await user.click(checkbox('Select INV-134'))
+    expect(screen.getByRole('region', { name: 'Bulk actions' }).textContent).toContain('26 selected')
+    await user.click(button('Date'))
+    fireEvent.change(document.querySelector('input[type="search"]') as HTMLElement, { target: { value: 'INV-159' } })
+    expect(checkbox('Select INV-159').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('region', { name: 'Bulk actions' }).textContent).toContain('26 selected')
+    await user.click(all())
+    expect(onSelectedChange.mock.lastCall?.[0]).toHaveLength(25)
+  })
+
+  it('data-table/range: Shift with a click or with Space changes the rows from the last changed row', async () => {
+    const user = userEvent.setup()
+    const onSelectedChange = vi.fn()
+    render(<Invoices rows={invoices(8)} selectable onSelectedChange={onSelectedChange} />)
+    await user.click(checkbox('Select INV-106'))
+    await user.keyboard('{Shift>}')
+    await user.click(checkbox('Select INV-103'))
+    await user.keyboard('{/Shift}')
+    expect(onSelectedChange.mock.lastCall?.[0]).toEqual(['INV-106', 'INV-105', 'INV-104', 'INV-103'])
+    checkbox('Select INV-105').focus()
+    await user.keyboard('{Shift>} {/Shift}')
+    expect(onSelectedChange.mock.lastCall?.[0]).toEqual(['INV-106'])
+    // With no Shift key, one row changes.
+    await user.click(checkbox('Select INV-101'))
+    expect(onSelectedChange.mock.lastCall?.[0]).toEqual(['INV-106', 'INV-101'])
+  })
+
+  it('data-table/bulk: while a row is selected, the bar shows the count, the actions, and Clear selection', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    render(<Invoices bulkActions={[{ label: 'Export selected', onSelect }]} />)
+    expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+    expect(part('toolbar')?.dataset.covered).toBeUndefined()
+    await user.click(checkbox('Select INV-159'))
+    await user.click(checkbox('Select INV-157'))
+    const bar = screen.getByRole('region', { name: 'Bulk actions' })
+    expect(bar.textContent).toContain('2 selected')
+    expect(part('toolbar')?.dataset.covered).toBe('')
+    await user.click(within(bar).getByRole('button', { name: 'Export selected' }))
+    expect(onSelect).toHaveBeenCalledWith(['INV-159', 'INV-157'])
+    await user.click(within(bar).getByRole('button', { name: 'Clear selection' }))
+    expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+    expect(checkbox('Select INV-159').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('data-table/columns: the menu has only the optional columns, and the choice stays for the next visit', async () => {
+    const user = userEvent.setup()
+    const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent)
+    const { unmount } = render(<Invoices storageKey="invoices" />)
+    await user.click(button('Columns'))
+    const items = await screen.findAllByRole('menuitemcheckbox')
+    expect(items.map((i) => [i.textContent, i.getAttribute('aria-checked')])).toEqual([['Date', 'true'], ['Items', 'true']])
+    await user.click(items[1] as HTMLElement)
+    // The menu stays open: the user can change more than one column.
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Items' }).getAttribute('aria-checked')).toBe('false')
+    unmount()
+    render(<Invoices storageKey="invoices" />)
+    expect(headers()).toEqual(['Invoice', 'Client', 'Date', 'Status', 'Total'])
+    // A column that is not optional shows, also when an old choice hides it.
+    window.localStorage.setItem('mono-data-table:invoices', '["status","number"]')
+    unmount()
+    render(<Invoices storageKey="invoices" />)
+    expect(headers()).toContain('Status')
+    expect(headers()).toContain('Invoice')
+  })
+
+  it('data-table/values: the locale changes the format of an amount, not its currency or its decimals', () => {
+    expect(formatAmount({ minor: 123450, currency: 'EUR' }, 'en-GB')).toBe('\u20ac1,234.50')
+    expect(formatAmount({ minor: 123450, currency: 'EUR' }, 'de-DE').replace(/\s/g, ' ')).toBe('1.234,50 \u20ac')
+    // The yen has no decimals, and the dinar has three.
+    expect(formatAmount({ minor: 1234, currency: 'JPY' }, 'en-US')).toBe('\u00a51,234')
+    expect(formatAmount({ minor: 1234, currency: 'KWD' }, 'en-US')).toContain('1.234')
+    // A day with no time is the same day in each time zone.
+    expect(formatDate('2026-10-28', 'en-GB')?.text).toBe('28 Oct 2026')
+    render(<Invoices rows={[{ ...(invoices(1)[0] as Invoice), total: null }]} />)
+    expect(column(5)).toEqual(['\u2013No value'])
+  })
+
+  it('data-table/pages: the table has pages with 25, 50, or 100 rows, and the list has Load more', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<Invoices />)
+    expect(keys()).toHaveLength(25)
+    expect(button('Previous page').getAttribute('aria-disabled')).toBe('true')
+    await user.click(button('Next page'))
+    await user.click(button('Next page'))
+    expect(range()).toBe('51-60 of 60')
+    expect(part('pager')?.textContent).toContain('Page 3 of 3')
+    expect(button('Next page').getAttribute('aria-disabled')).toBe('true')
+    await user.click(button('Rows per page: 25'))
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['25', '50', '100'])
+    await user.click(screen.getByRole('menuitem', { name: '100' }))
+    expect(keys()).toHaveLength(60)
+    unmount()
+    render(<Invoices layout="list" />)
+    expect(part('pager')).toBeNull()
+    await user.click(button('Load more'))
+    await user.click(button('Load more'))
+    expect(keys()).toHaveLength(60)
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
+  it('data-table/pages: with remote, the server gives the rows of the page and the total', async () => {
+    const user = userEvent.setup()
+    const onViewChange = vi.fn()
+    render(<Invoices rows={sixty.slice(0, 25)} remote={{ total: 1280, counts: { all: 1280, paid: 400 } }} onViewChange={onViewChange} />)
+    expect(range()).toBe('1-25 of 1,280')
+    expect(chip(/Paid/).textContent).toBe('Paid 400')
+    // The table does not sort the rows of the server.
+    expect(keys()[0]).toBe('INV-100')
+    await user.click(button('Next page'))
+    expect(onViewChange.mock.lastCall?.[0]).toMatchObject({ page: 2, sort: { column: 'date', direction: 'descending' } })
+  })
+
+  it('data-table/long-press: a press of 500 ms on an item selects it, and the Select button also starts the selection', async () => {
+    vi.useFakeTimers()
+    const { unmount } = render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
+    const touch = { pointerType: 'touch', isPrimary: true, clientX: 10, clientY: 10, bubbles: true }
+    const item = () => document.querySelector('[data-row="INV-101"]') as HTMLElement
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    // A move of more than 8 px is a scroll.
+    fireEvent.pointerDown(item(), touch)
+    fireEvent.pointerMove(item(), { ...touch, clientY: 30 })
+    act(() => void vi.advanceTimersByTime(600))
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    fireEvent.pointerDown(item(), touch)
+    act(() => void vi.advanceTimersByTime(499))
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    act(() => void vi.advanceTimersByTime(1))
+    expect(checkbox('Select INV-101').getAttribute('aria-checked')).toBe('true')
+    // The release sends a click to the checkbox that is now below the finger. That click changes nothing, the next one does.
+    fireEvent.pointerUp(checkbox('Select INV-101'), touch)
+    fireEvent.click(checkbox('Select INV-101'))
+    expect(checkbox('Select INV-101').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(checkbox('Select INV-102'))
+    expect(checkbox('Select INV-102').getAttribute('aria-checked')).toBe('true')
+    unmount()
+    render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
+    fireEvent.click(button('Select'))
+    expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
+  })
+
+  it('data-table/states: the header and the toolbar stay, and the message has a title, a text, and an action', async () => {
+    const user = userEvent.setup()
+    const onRetry = vi.fn()
+    const kind = () => part('state')?.dataset.kind
+    const { rerender } = render(<Invoices state="loading" />)
+    expect(parts('skeleton')).toHaveLength(10)
+    expect(screen.getByRole('region', { name: 'Invoices' }).getAttribute('aria-busy')).toBe('true')
+    expect(search()).toBeTruthy()
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6)
+
+    rerender(<Invoices rows={[]} />)
+    expect(kind()).toBe('empty')
+    expect(part('state')?.textContent).toBe('No invoices yetYour invoices show here.Add an invoice')
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6)
+
+    rerender(<Invoices />)
+    await user.type(search(), 'nothing')
+    expect(kind()).toBe('no-result')
+    expect(part('state')?.textContent).toBe('No rows match the filtersChange the search or the status.Remove the filters')
+    await user.click(button('Remove the filters'))
+    expect(keys()).toHaveLength(25)
+
+    rerender(<Invoices state="error" onRetry={onRetry} />)
+    expect(kind()).toBe('error')
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6)
+    await user.click(button('Try again'))
+    expect(onRetry).toHaveBeenCalledOnce()
+  })
+
+  it('data-table/stale: after an error, no row and no count shows, and the filters stay', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Invoices />)
+    await user.type(search(), 'harbor')
+    await user.click(chip(/Paid/))
+    rerender(<Invoices state="error" />)
+    expect(keys()).toEqual([])
+    expect(chip(/Paid/).textContent).toBe('Paid')
+    expect(chip(/Paid/).getAttribute('aria-pressed')).toBe('true')
+    expect((search() as HTMLInputElement).value).toBe('harbor')
+    expect(announced()).toBe('Cannot load the rows')
+  })
+
+  it('data-table/announce: one polite region tells the range, the result, the selection, and the load', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Invoices state="loading" bulkActions={bulkActions} />)
+    expect(screen.getByRole('status')).toBe(part('announcer'))
+    expect(announced()).toBe('Loading')
+    rerender(<Invoices bulkActions={bulkActions} />)
+    expect(announced()).toBe('1\u201325 of 60')
+    await user.click(checkbox('Select INV-159'))
+    expect(announced()).toBe('1\u201325 of 60. 1 selected')
+    await user.click(button('Clear selection'))
+    await user.type(search(), 'nothing')
+    expect(announced()).toBe('No rows match the filters')
+  })
+
+  it('data-table/moment: the sort emits select, a column and a long press emit toggle, and the menu opens and closes', async () => {
+    const user = userEvent.setup()
+    const events: MomentEvent[] = []
+    const own = () => events.filter((e) => e.source === 'data-table').map((e) => [e.moment, e.variant].filter(Boolean).join(' '))
+    const { unmount } = render(
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Invoices />
+      </MomentProvider>,
+    )
+    await user.click(button('Date'))
+    expect(own()).toEqual(['select'])
+    await user.click(button('Columns'))
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Items' }))
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Items' }))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(own()).toEqual(['select', 'open', 'toggle off', 'toggle on', 'close']))
+    unmount()
+    events.length = 0
+    vi.useFakeTimers()
+    render(
+      <MomentProvider onMoment={(e) => events.push(e)}>
+        <Invoices layout="list" selectable />
+      </MomentProvider>,
+    )
+    fireEvent.pointerDown(document.querySelector('[data-row="INV-159"]') as HTMLElement, { pointerType: 'touch', isPrimary: true })
+    act(() => void vi.advanceTimersByTime(500))
+    expect(own()).toEqual(['toggle on'])
+  })
+
+  it('data-table/no-direct-feedback: a sort, a selection, and a long press call no vibration API', async () => {
+    const vibrate = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const user = userEvent.setup()
+    render(<Invoices bulkActions={bulkActions} />)
+    await user.click(button('Date'))
+    await user.click(checkbox('Select INV-100'))
+    expect(vibrate).not.toHaveBeenCalled()
+  })
+
+  it('data-table/same-view: the address keeps the view, and an unknown part of an address has no effect', () => {
+    const view = { search: ' harbor ', status: 'paid', sort: { column: 'date', direction: 'descending' }, page: 2, pageSize: 25, hidden: ['items'] } as const
+    const params = dataTableParams(view)
+    expect(params.toString()).toBe('q=harbor&status=paid&sort=-date&page=2')
+    expect(dataTableView(params)).toEqual({ search: 'harbor', status: 'paid', sort: view.sort, page: 2 })
+    expect(dataTableParams({ search: '', status: null, sort: null, page: 1, pageSize: 25, hidden: [] }).toString()).toBe('')
+    render(<Invoices defaultView={dataTableView(new URLSearchParams('status=lost&sort=-color&page=99'))} />)
+    expect(chip(/All/).getAttribute('aria-pressed')).toBe('true')
+    // A page after the last one gives the last one.
+    expect(range()).toBe('51-60 of 60')
+  })
+})

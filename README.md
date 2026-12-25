@@ -7,11 +7,11 @@ The package has the 20 components of version 1 of the language. The components a
 | Group | Components |
 | --- | --- |
 | Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl`, `ActionBar` |
-| Forms | `TextField`, `MoneyField`, `Select`, `Combobox`, `MultiCombobox`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `CodeEntry` |
-| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `KeyValueList`, `Timeline`, `DeadlineNotice` |
-| Navigation | `Tabs`, `TabBar`, `Breadcrumb`, `Steps`, `Pagination` |
+| Forms | `TextField`, `MoneyField`, `PhoneField`, `Select`, `Combobox`, `MultiCombobox`, `Checkbox`, `RadioGroup` and `Radio`, `Switch`, `Slider`, `CodeEntry` |
+| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `KeyValueList`, `Timeline`, `DeadlineNotice`, `Accordion`, `DataTable` |
+| Navigation | `Tabs`, `TabBar`, `Breadcrumb`, `Steps`, `Pagination`, `AppBar`, `Sidebar`, `NavigationRail`, `AppShell` |
 | Overlays | `Menu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `ToastProvider` and `useToast` |
-| Moments | `MomentProvider`, `useMoment` |
+| Moments | `FeedbackProvider`, `MomentProvider`, `useMoment` |
 
 Some parts have their own entry point, thus an app loads only the parts that it uses:
 
@@ -35,15 +35,15 @@ The package is not on npm at this time.
 @source "../node_modules/@monorithm/react/dist";
 ```
 
-3. Use a component. Give a `MomentProvider` to apply the haptics and the sounds of the moments:
+3. Use a component. Put one `FeedbackProvider` at the root of the app: it plays the haptics and the sounds of the moments. The haptics are on, and the sound is off until you set `sound` to `alerts` or `all`. An app that has its own feedback uses `MomentProvider` in its place:
 
 ```tsx
-import { Button, MomentProvider, Switch } from '@monorithm/react'
+import { Button, FeedbackProvider, Switch } from '@monorithm/react'
 
-<MomentProvider onMoment={(e) => console.log(e.moment, e.variant)}>
+<FeedbackProvider sound="alerts" onMoment={(e) => console.log(e.moment, e.variant)}>
   <Switch label="Alerts" description="Get a message for each new order" />
   <Button variant="primary">Save</Button>
-</MomentProvider>
+</FeedbackProvider>
 ```
 
 The axes of the language: `data-theme` (`dark`, `light`) and `data-density` (`pointer`, `touch`) on an element apply to the elements in it. With no attribute, the system setting applies. `data-motion="reduced"` stops the motion, as the reduced-motion setting of the system does.
