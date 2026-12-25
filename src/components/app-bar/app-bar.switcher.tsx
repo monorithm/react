@@ -31,6 +31,8 @@ export function AppBarSwitcher({ name, src, kind = 'organization', switchLabel =
   const emit = useMoment('app-bar')
   return (
     <button
+      // Safari goes past a native button that has no tabindex.
+      tabIndex={0}
       {...native}
       ref={ref}
       type="button"

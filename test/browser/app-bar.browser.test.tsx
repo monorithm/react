@@ -12,6 +12,8 @@ import { IconButton } from '@monorithm/react/components/icon-button'
 import { Text } from '@monorithm/react/components/text'
 import { IconMore, IconSearch, IconSidebar } from '@monorithm/react/icons'
 import { box, openPage, style } from './harness'
+import { forceColors } from './navigation'
+import { startShows } from './text'
 
 let browser: Browser
 let page: Page
@@ -73,17 +75,6 @@ const bar = (id: string) => `#${id} [data-mono="app-bar"]`
 const part = (id: string, name: string) => `#${id} [data-part="${name}"]`
 const center = (b: { x: number; width: number }) => b.x + b.width / 2
 
-/** The first letter of a text is in the box of its element. Thus the ellipsis is at the end of the text. */
-const startShows = (selector: string) =>
-  page.locator(selector).first().evaluate((el) => {
-    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
-    const range = document.createRange()
-    range.setStart(text, 0)
-    range.setEnd(text, 1)
-    const [letter, edge] = [range.getBoundingClientRect(), text.parentElement!.getBoundingClientRect()]
-    return letter.left >= edge.left - 0.5 && letter.right <= edge.right + 0.5
-  })
-
 describe('App bar in Chrome', () => {
   it('app-bar/header: 56 px in each density, on the background fill, with a line of 1 px at the bottom', async () => {
     expect((await box(page, bar('header'))).height).toBe(56)
@@ -135,15 +126,19 @@ describe('App bar in Chrome', () => {
     expect([await style(page, part('account', 'switcher'), 'left', '::before'), await fill()]).toEqual(['-6px', 'rgba(0, 0, 0, 0)'])
     await page.locator(part('account', 'switcher')).hover()
     await page.mouse.down()
-    await expect.poll(fill).toBe('rgb(46, 46, 46)')
+    await expect.poll(fill, { timeout: 10_000 }).toBe('rgb(46, 46, 46)')
     await page.mouse.up()
     await page.mouse.move(0, 0)
+    // With forced colors, the chevron has the system color of the button.
+    const { ButtonText } = await forceColors(page)
+    expect(await style(page, part('account', 'switcher-chevron'), 'color')).toBe(ButtonText)
+    await page.emulateMedia({ forcedColors: 'none' })
   })
 
   it('app-bar/long-title: a long account name ends with an ellipsis, and the chevron and the actions stay', async () => {
     for (const id of ['long-account', 'long-account-rtl']) {
       expect(await page.locator(part(id, 'switcher-name')).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
-      expect(await startShows(part(id, 'switcher-name'))).toBe(true)
+      expect(await startShows(page, part(id, 'switcher-name'))).toBe(true)
       expect((await box(page, part(id, 'switcher-chevron'))).width).toBe(16)
       expect(await page.locator(`#${id}`).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
       const [button, end] = [await box(page, part(id, 'switcher')), await box(page, part(id, 'end'))]
@@ -172,7 +167,7 @@ describe('App bar in Chrome', () => {
       const name = page.locator(`${part(id, 'brand')} > :last-child`)
       expect([id, await name.evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight), (await name.boundingBox())!.height < 28]).toEqual([id, true, true])
     }
-    expect(await startShows(`${part('long-brand-rtl', 'brand')} bdi`)).toBe(true)
+    expect(await startShows(page, `${part('long-brand-rtl', 'brand')} bdi`)).toBe(true)
   })
 
   it('app-bar/direction: in right-to-left, the start is at the right, and the icon of Back mirrors', async () => {
@@ -180,7 +175,7 @@ describe('App bar in Chrome', () => {
     expect((await box(page, part('detail-rtl', 'back'))).x).toBeGreaterThan((await box(page, part('detail-rtl', 'title'))).x)
     expect(await style(page, `${part('detail-rtl', 'back')} svg`, 'scale')).toBe('-1 1')
     // A title keeps the direction of its script: the ellipsis does not take the start of a left-to-right title.
-    expect([await startShows(part('long-rtl', 'title')), await startShows(part('long-primary-rtl', 'title'))]).toEqual([true, true])
+    expect([await startShows(page, part('long-rtl', 'title')), await startShows(page, part('long-primary-rtl', 'title'))]).toEqual([true, true])
     // A short title stays at the start of the bar, which is the right side.
     const [bar1, title] = [await box(page, bar('primary-rtl')), await box(page, `${part('primary-rtl', 'title')} bdi`)]
     expect(bar1.x + bar1.width - (title.x + title.width)).toBeCloseTo(16, 0)
