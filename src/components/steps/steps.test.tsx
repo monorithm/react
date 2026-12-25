@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -32,6 +33,11 @@ describe('Steps', () => {
     expect(items().map((el) => el.getAttribute('aria-current'))).toEqual([null, 'step', null])
   })
 
+  it('steps/state-text: the app gives the states in its language', () => {
+    render(<Steps label="Checkout steps" steps={steps} current={1} doneLabel="Fait" currentLabel="En cours" upcomingLabel="Pas fait" />)
+    expect(items().map((el) => el.textContent)).toEqual(['1 Delivery, Fait', '2 Payment, En cours', '3 Confirm, Pas fait'])
+  })
+
   it('steps/one-current: the steps before the current step are completed; at the end, all have the check', () => {
     const { container, rerender } = render(<Steps label="Checkout steps" steps={steps} current={0} />)
     const states = () => items().map((el) => el.dataset.state)
@@ -52,5 +58,12 @@ describe('Steps', () => {
     expect(document.activeElement).toBe(document.body)
     await userEvent.click(screen.getByText('Delivery'))
     expect(events).toEqual([])
+  })
+
+  it('the id, the class, the description, and the other attributes are on the root', () => {
+    const ref = createRef<HTMLDivElement>()
+    render(<Steps label="Checkout steps" steps={steps} current={1} ref={ref} id="one" className="order-1" aria-describedby="note" data-testid="root" />)
+    const root = screen.getByTestId('root')
+    expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'one', true, 'note', 'steps'])
   })
 })

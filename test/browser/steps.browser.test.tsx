@@ -13,6 +13,9 @@ const three = renderToStaticMarkup(<Steps label="Steps" current={1} steps={[{ la
 const five = renderToStaticMarkup(
   <Steps label="Steps" current={2} steps={['Account', 'Address', 'Delivery', 'Payment', 'Confirm'].map((label) => ({ label }))} />,
 )
+const words = renderToStaticMarkup(
+  <Steps label="Steps" current={1} steps={['Your account', 'The delivery address', 'Payment method', 'Confirmation'].map((label) => ({ label }))} />,
+)
 const at = (id: string, attrs: string, width: number, html: string) => `<div id="${id}" ${attrs} style="width:${width}px">${html}</div>`
 
 beforeAll(async () => {
@@ -26,6 +29,9 @@ beforeAll(async () => {
       at('reduced', 'data-motion="reduced"', 640, three),
       at('narrow', 'data-density="touch"', 288, three),
       at('narrow-five', 'data-density="touch"', 288, five),
+      at('any-three', 'data-density="pointer"', 640, three),
+      at('any-five', 'data-density="pointer"', 640, five),
+      at('any-words', 'data-density="pointer"', 640, words),
     ].join(''),
   ))
 }, 60_000)
@@ -75,6 +81,36 @@ describe('Steps in Chrome', () => {
       // The current label stays on one line.
       expect((await box(page, part(id, now, 'label'))).height).toBe(20)
     }
+  })
+
+  it('steps/narrow: at each width, the steps stay in the container and no label covers a line or breaks a word', async () => {
+    const wrong: string[] = []
+    for (const id of ['any-three', 'any-five', 'any-words']) {
+      for (const width of [280, 320, 400, 447, 448, 460, 500, 540, 564, 575, 576, 600, 640]) {
+        const seen = await page.locator(`#${id}`).evaluate((el, w) => {
+          ;(el as HTMLElement).style.width = `${w}px`
+          const steps = [...el.querySelectorAll('[data-part="step"]')]
+          const labels = steps.map((step) => step.querySelector('[data-part="label"]')!).filter((label) => label.getBoundingClientRect().width > 1)
+          const lines = [...el.querySelectorAll('[data-part="line"]')].map((line) => line.getBoundingClientRect())
+          return {
+            out: el.scrollWidth - el.clientWidth,
+            // Each mark is in its step, and it does not cover the line of the next step.
+            marks: steps.filter((step) => step.querySelector('[data-part="mark"]')!.getBoundingClientRect().right > step.getBoundingClientRect().right + 0.5).length,
+            // A label with one word has one line of text.
+            broken: labels.filter((label) => !label.textContent!.includes(' ') && label.getBoundingClientRect().height > 20).length,
+            covered: labels.filter((label) => {
+              const range = document.createRange()
+              range.selectNodeContents(label)
+              const [box, text] = [label.getBoundingClientRect(), range.getBoundingClientRect()]
+              const right = getComputedStyle(label).overflowX === 'hidden' ? box.right : text.right
+              return lines.some((line) => line.left < right - 0.5 && line.right > box.left + 0.5)
+            }).length,
+          }
+        }, width)
+        if (seen.out > 0 || seen.marks || seen.broken || seen.covered) wrong.push(`${id} ${width}: ${JSON.stringify(seen)}`)
+      }
+    }
+    expect(wrong).toEqual([])
   })
 
   it('steps/direction: in right-to-left, the first step is at the right and the check does not mirror', async () => {
