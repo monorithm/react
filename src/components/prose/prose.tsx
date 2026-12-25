@@ -1,11 +1,11 @@
 // The formatted text of the language for readers (contract: ir/contracts/prose.json). It shows the saved Markdown of a
 // user with the eight safe formats, or it gives the same look to the elements of the app.
-import { type ReactNode, type Ref, useMemo } from 'react'
+import { type CSSProperties, type ReactNode, type Ref, useMemo } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { ProseCode } from './prose.code'
 import { parseProse } from './prose.read'
 import type { ProseBlock, ProseList, ProseRun, ProseSublist } from './prose.types'
-import { prose } from './prose.variants'
+import { numberSpace, prose } from './prose.variants'
 
 interface ProseBase {
   /** The name of a code block that scrolls, for assistive technology. The default is "Code". */
@@ -70,10 +70,10 @@ function List({ list, dir }: { list: ProseList | ProseSublist; dir?: 'auto' }) {
       {'list' in item && item.list ? <List list={item.list} /> : null}
     </li>
   ))
-  return list.type === 'bullets' ? (
-    <ul dir={dir}>{items}</ul>
-  ) : (
-    <ol dir={dir} start={list.start}>
+  if (list.type === 'bullets') return <ul dir={dir}>{items}</ul>
+  const space = numberSpace(list.start ?? 1, items.length)
+  return (
+    <ol dir={dir} start={list.start} style={space ? ({ '--prose-number-space': space } as CSSProperties) : undefined}>
       {items}
     </ol>
   )

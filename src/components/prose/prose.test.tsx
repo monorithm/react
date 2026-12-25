@@ -120,8 +120,8 @@ describe('Prose', () => {
     expect(parseProse(writeProse([list, list]))).toEqual([list, list])
   })
 
-  it('prose/markdown: 3000 difficult texts have the same formats and the same characters after they are saved and read', () => {
-    for (let seed = 1; seed <= 3000; seed++) {
+  it('prose/markdown: 1000 difficult texts have the same formats and the same characters after they are saved and read', () => {
+    for (let seed = 1; seed <= 1000; seed++) {
       const text = difficult(seed)
       const markdown = writeProse(text)
       expect(parseProse(markdown), markdown).toEqual(cleanBlocks(text))

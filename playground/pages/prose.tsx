@@ -61,7 +61,9 @@ export default function ProsePage() {
         </Prose>
       </Section>
       <Section title="A right-to-left text">
-        <Prose markdown={arabic} />
+        <div lang="ar">
+          <Prose markdown={arabic} />
+        </div>
       </Section>
       <Section title="Marks that are not one of the eight formats">
         <Prose markdown={unsafe} />
