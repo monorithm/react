@@ -1,7 +1,7 @@
 // The page of the Command menu: the button and the keys that open it, a command that opens a dialog, and commands from a server.
 import { useEffect, useState } from 'react'
 import { Button } from '@monorithm/react/components/button'
-import { type CommandGroup, CommandMenu } from '@monorithm/react/components/command-menu'
+import { type CommandMenuGroup, CommandMenu } from '@monorithm/react/components/command-menu'
 import { Dialog } from '@monorithm/react/components/dialog'
 import { IconBox, IconDelete, IconDocument, IconLink, IconPlus, IconSearch, IconSettings, IconUser } from '@monorithm/react/icons'
 
@@ -12,7 +12,7 @@ export default function CommandMenuPage() {
   const [last, setLast] = useState('None')
   const [asks, setAsks] = useState(false)
   const go = (name: string) => () => setLast(name)
-  const groups: readonly CommandGroup[] = [
+  const groups: readonly CommandMenuGroup[] = [
     {
       label: 'Pages',
       commands: [

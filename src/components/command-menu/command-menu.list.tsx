@@ -7,7 +7,7 @@ import { IconClose, IconSearch } from '@monorithm/react/icons'
 import { matchParts } from '../combobox/combobox.match'
 import { useSettled } from '../combobox/combobox.search'
 import { SEARCH_LOADING } from '../combobox/combobox.types'
-import type { Command, CommandGroup, CommandMenuMessages } from './command-menu.types'
+import type { CommandMenuCommand, CommandMenuGroup, CommandMenuMessages } from './command-menu.types'
 import {
   commandClose,
   commandCloseIcon,
@@ -32,13 +32,13 @@ import {
 
 interface CommandListProps {
   /** The groups on the screen: the commands that match. */
-  groups: readonly CommandGroup[]
+  groups: readonly CommandMenuGroup[]
   query: string
   onQuery: (query: string) => void
   loading: boolean
   messages: CommandMenuMessages
   inputRef: RefObject<HTMLInputElement | null>
-  onRun: (command: Command) => void
+  onRun: (command: CommandMenuCommand) => void
 }
 
 /** True 300 ms after the start of the load. Thus a fast answer shows no spinner (command-menu/loading). */
@@ -73,7 +73,7 @@ export function CommandList({ groups, query, onQuery, loading, messages, inputRe
       // command-menu/keyboard: one command is always active, and the pointer can leave the list.
       autoHighlight="always"
       keepHighlight
-      itemToStringValue={(command: Command) => command.label}
+      itemToStringValue={(command: CommandMenuCommand) => command.label}
       value={query}
       onValueChange={(next, { reason }) => {
         // A command that the user selects does not put its label into the input.
@@ -115,13 +115,13 @@ export function CommandList({ groups, query, onQuery, loading, messages, inputRe
         </div>
       ) : null}
       <Autocomplete.List data-part="list" aria-label={messages.label} aria-busy={loading || undefined} hidden={total === 0} className={commandList}>
-        {(group: { label: string; items: readonly Command[] }) => (
+        {(group: { label: string; items: readonly CommandMenuCommand[] }) => (
           <Autocomplete.Group key={group.label} items={group.items} data-part="group" className={commandGroup}>
             <Autocomplete.GroupLabel data-part="group-label" className={commandGroupLabel}>
               {group.label}
             </Autocomplete.GroupLabel>
             <Autocomplete.Collection>
-              {(command: Command) => <CommandItem key={command.id} command={command} query={text} onRun={onRun} />}
+              {(command: CommandMenuCommand) => <CommandItem key={command.id} command={command} query={text} onRun={onRun} />}
             </Autocomplete.Collection>
           </Autocomplete.Group>
         )}
@@ -142,7 +142,7 @@ export function CommandList({ groups, query, onQuery, loading, messages, inputRe
   )
 }
 
-function CommandItem({ command, query, onRun }: { command: Command; query: string; onRun: (command: Command) => void }) {
+function CommandItem({ command, query, onRun }: { command: CommandMenuCommand; query: string; onRun: (command: CommandMenuCommand) => void }) {
   return (
     <Autocomplete.Item
       value={command}

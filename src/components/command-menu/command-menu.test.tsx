@@ -2,20 +2,21 @@
 // (test/browser/command-menu.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Button } from '../button/button'
 import { Dialog } from '../dialog/dialog'
 import { CommandMenu, type CommandMenuProps } from './command-menu'
-import type { CommandGroup } from './command-menu.types'
+import type { CommandMenuGroup } from './command-menu.types'
 
 const contract = loadContract('command-menu')
 const none = () => undefined
-const sample = (onSelect: (id: string) => void = none): readonly CommandGroup[] => [
+const sample = (onSelect: (id: string) => void = none): readonly CommandMenuGroup[] => [
   {
     label: 'Pages',
     commands: [
@@ -78,6 +79,28 @@ describe('CommandMenu', () => {
     expect(screen.getByRole('option', { name: 'Create a report' }).getAttribute('aria-keyshortcuts')).toBe('C')
     await waitFor(() => expect(active()).toBe('Orders'))
     expect(screen.getAllByRole('option').map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false'])
+  })
+
+  it('command-menu/role: the ref, the id, the description, and the data attributes arrive at the surface', async () => {
+    const user = userEvent.setup()
+    const ref = createRef<HTMLElement>()
+    const element = (id?: string) => <CommandMenu groups={sample()} trigger={<Button>Search</Button>} ref={ref} id={id} className="own" aria-describedby="note" data-testid="menu" />
+    const { unmount } = render(element('commands'))
+    const button = () => screen.getByRole('button', { name: 'Search', hidden: true })
+    expect(ref.current).toBeNull()
+    await user.click(button())
+    const surface = menu() as HTMLElement
+    expect([ref.current, screen.getByTestId('menu')]).toEqual([surface, surface])
+    expect([surface.id, surface.classList.contains('own'), surface.getAttribute('aria-describedby')]).toEqual(['commands', true, 'note'])
+    expect(button().getAttribute('aria-controls')).toBe('commands')
+    await user.keyboard('{Escape}')
+    await gone()
+    expect(ref.current).toBeNull()
+    unmount()
+    // With no id from the app, the button also controls the surface.
+    render(element())
+    await user.click(button())
+    expect([menu()?.id !== '', button().getAttribute('aria-controls')]).toEqual([true, menu()?.id])
   })
 
   it('command-menu/role: axe finds no violation: closed, open, and with no result', async () => {
@@ -492,18 +515,14 @@ describe('CommandMenu', () => {
     expect(events).toEqual(['open', 'close'])
   })
 
-  it('command-menu/no-direct-feedback: the menu starts no vibration and no audio', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    const audio = vi.fn()
-    vi.stubGlobal('AudioContext', audio)
+  it('command-menu/no-direct-feedback: the menu starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Menu />)
     await userEvent.keyboard(ctrlK)
     await waitFor(() => expect(document.activeElement).toBe(input()))
     await userEvent.keyboard('{Enter}')
     await gone()
-    expect(vibrate).not.toHaveBeenCalled()
-    expect(audio).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('command-menu/tv, command-menu/car, command-menu/watch, and command-menu/xr: device classes that this package does not target (review)', () => {

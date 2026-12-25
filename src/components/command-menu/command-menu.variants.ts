@@ -59,7 +59,7 @@ const HINT_FLEX = 'hidden mono-tablet:[@media(hover:hover)]:flex'
 const cap = [
   'shrink-0 items-center justify-center h-(--mono-command-menu-key-height) min-w-(--mono-command-menu-key-min-width) px-(--mono-command-menu-key-padding)',
   'rounded-(--mono-command-menu-key-radius) bg-mono-selected border-b-(length:--mono-command-menu-key-line) border-solid border-mono-line-strong',
-  'font-mono-code text-(length:--mono-command-menu-key-text) leading-none text-mono-fg-2',
+  'font-mono-code text-(length:--mono-command-menu-key-text) leading-none tracking-(--mono-letter-spacing-code) text-mono-fg-2',
 ].join(' ')
 
 /** A key cap (command-menu/end, command-menu/hints). */
@@ -82,7 +82,7 @@ export const commandCloseIcon = 'size-(--mono-size-icon) mono-tablet:[@media(hov
 
 /** The list scrolls below the input (command-menu/position). */
 export const commandList = [
-  'min-h-0 flex-auto overflow-y-auto overscroll-contain outline-none scroll-py-(--mono-command-menu-list-padding)',
+  'relative min-h-0 flex-auto overflow-y-auto overscroll-contain outline-none scroll-py-(--mono-command-menu-list-padding)',
   'px-(--mono-command-menu-list-padding) pt-(--mono-command-menu-list-padding)',
   'pb-[calc(var(--mono-command-menu-list-padding)+var(--cmd-safe-bottom,0px))]',
 ].join(' ')
@@ -108,7 +108,8 @@ export const commandItemIcon = 'inline-flex size-(--mono-size-icon) shrink-0 ite
 export const commandItemLabel = 'min-w-0 flex-1 wrap-anywhere'
 /** The matched part of the label (command-menu/match-sign). */
 export const commandHit = 'font-mono-bold text-mono-fg-strong'
-export const commandDetail = 'shrink-0 text-mono-caption text-[color:var(--cmd-detail,var(--mono-color-role-fg-muted))] tabular-nums'
+/** A long detail goes to a second line. It takes two fifths of the row at most, thus the label stays readable (command-menu/end). */
+export const commandDetail = 'max-w-2/5 shrink-0 wrap-anywhere text-end text-mono-caption text-[color:var(--cmd-detail,var(--mono-color-role-fg-muted))] tabular-nums'
 
 /** The text when no command matches (command-menu/no-result). */
 export const commandEmpty = 'flex-auto px-(--mono-command-menu-input-padding) py-(--mono-command-menu-empty-padding) text-mono-small text-mono-fg-2 wrap-anywhere'

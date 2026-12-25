@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 
 /** A command: a page that it opens, or an action that it does. */
-export interface Command {
+export interface CommandMenuCommand {
   /** No other command of the menu has this value. */
   id: string
   /** The name of the page, or the action with a verb: "Create a product" (command-menu/commands). */
@@ -23,9 +23,9 @@ export interface Command {
 }
 
 /** Commands that go together, with a name: "Pages". */
-export interface CommandGroup {
+export interface CommandMenuGroup {
   label: string
-  commands: readonly Command[]
+  commands: readonly CommandMenuCommand[]
 }
 
 /** The texts of the menu. The defaults are English: an app gives the texts in the language of the user. */
