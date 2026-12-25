@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { box, style } from './harness'
+import { forceColors } from './navigation'
 
 let client: Client
 
@@ -295,7 +296,10 @@ describe.concurrent('DataTable in Chrome', () => {
     await expect.poll(async () => (await read('refresh')()).skeletons, SLOW).toBe(25)
   })
 
-  /** Goes back through the controls with Shift+Tab. The result has the controls that are below something else. */
+  /**
+   * Goes back through the controls with Shift+Tab. The result has the controls that are below something else. The point is near
+   * the start of the control: in WebKit, the scroll bar shows over the end side of the box.
+   */
   const walk = async (page: Page, steps: number) => {
     const hidden: string[] = []
     for (let i = 0; i < steps; i++) {
@@ -304,7 +308,7 @@ describe.concurrent('DataTable in Chrome', () => {
         const e = document.activeElement as HTMLElement
         const place = 'td, th, li, [data-part="chips"] button, [data-part="load-more"]'
         const r = e.getBoundingClientRect()
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        const top = document.elementFromPoint(r.left + r.width / 4, r.top + r.height / 2)
         return e.closest(place) && e.closest(place) !== top?.closest(place) ? e.outerHTML.slice(0, 90) : null
       })
       if (covered) hidden.push(covered)
@@ -485,6 +489,52 @@ describe.concurrent('DataTable in Chrome', () => {
     // data-table/states: a skeleton row has the height of a real row.
     expect((await box(page, '#loading [data-part="skeleton"]')).height).toBe(44)
     expect((await box(page, '#loading thead')).height).toBe((await box(page, '#pointer thead')).height)
+  })
+
+  it('data-table/pages: on paper, all the rows and the columns of the page show, and no row breaks', async () => {
+    const page = await client.open({ only: ['pointer', 'narrow'] })
+    /** True when rows are below the box, and true when the box or the container cuts columns. */
+    const hidden = (id: string) =>
+      page.locator(`#${id} ${VIEW}`).evaluate((box) => {
+        const [table, view] = [box.querySelector('table')!.getBoundingClientRect(), box.getBoundingClientRect()]
+        const cuts = [box, box.parentElement!].some((e) => getComputedStyle(e).overflowX !== 'visible')
+        return [table.bottom > view.bottom + 1, cuts && table.right > view.right + 1]
+      })
+    expect([await hidden('pointer'), await hidden('narrow')]).toEqual([[true, false], [true, true]])
+    await page.emulateMedia({ media: 'print' })
+    expect([await hidden('pointer'), await hidden('narrow')]).toEqual([[false, false], [false, false]])
+    expect(await style(page, `#pointer ${ROW}`, 'break-inside')).toBe('avoid')
+    const phone = await client.open({ width: 390, height: 844, only: ['list'] })
+    expect(await style(phone, '#list li[data-row]', 'break-inside')).toBe('avoid')
+  })
+
+  it('data-table/forced-colors: a line shows below the header and each row, a mark shows each column, and a row is 44 px', async ({ expect }) => {
+    const page = await client.open({ only: ['pointer', 'touch', 'narrow', 'code'] })
+    const system = await forceColors(page)
+    /** The lines of the cells of one row: the place, the height, and the color, each value one time. A line is in its cell. */
+    const lines = (row: string) =>
+      page.locator(`${row} > *`).evaluateAll((cells) => {
+        const looks = cells.map((cell) => {
+          const { content, height, bottom, backgroundColor } = getComputedStyle(cell, '::before')
+          const isInCell = getComputedStyle(cell).position !== 'static'
+          return content !== 'none' && isInCell ? [height, bottom, backgroundColor].join(' ') : 'none'
+        })
+        return [...new Set(looks)]
+      })
+    for (const id of ['pointer', 'touch']) {
+      // The color of a cell that stays in view changes in 150 ms.
+      for (const row of ['thead tr', 'tbody tr:first-child', 'tbody tr:last-child']) await expect.poll(() => lines(`#${id} ${row}`), SLOW).toEqual([`1px 0px ${system.CanvasText}`])
+      expect(await page.locator(`#${id} tbody tr`).evaluateAll((rows) => [...new Set(rows.map((r) => r.getBoundingClientRect().height))]), id).toEqual([44])
+    }
+    // With no footer, the line of the container is also the line below the last row.
+    await expect.poll(() => lines('#code tbody tr:last-child'), SLOW).toEqual([`0px 0px ${system.CanvasText}`])
+    // The line at the end of the identifier, when the table scrolls horizontally.
+    const edge = () => style(page, `#narrow ${ROW} > :nth-child(2)`, 'background-color', '::after')
+    expect(await edge()).not.toBe(system.CanvasText)
+    await scroll(page, 'narrow', 60, 0)
+    await expect.poll(edge, SLOW).toBe(system.CanvasText)
+    await page.locator('#pointer').getByRole('button', { name: 'Columns' }).click()
+    await expect.poll(() => style(page, '[data-part="menu"] [role="menuitemcheckbox"] svg', 'color'), SLOW).toBe(system.CanvasText)
   })
 
   it('data-table/bulk: the rows do not move when the bulk bar replaces the toolbar', async () => {

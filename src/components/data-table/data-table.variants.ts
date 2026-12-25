@@ -21,7 +21,7 @@ const fillMotion = 'transition-[background-color] duration-(--mono-duration-fast
  * layout, the rows, and the footer. The bulk bar of the list layout can thus stay at the top of all of them.
  */
 export const container = [
-  'relative isolate grid w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_auto] overflow-clip text-start',
+  'relative isolate grid w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_auto] overflow-clip text-start print:overflow-visible',
   'rounded-mono-lg border-(length:--mono-data-table-line) border-mono-line bg-mono-surface text-mono-body text-mono-fg',
 ].join(' ')
 
@@ -99,10 +99,14 @@ const ringInside = [
   'focus-visible:outline-offset-[calc(var(--mono-focus-ring-width)*-1)]',
 ].join(' ')
 
-/** The box of the rows. In the table layout, it scrolls in the two directions (data-table/header). */
+/**
+ * The box of the rows. In the table layout, it scrolls in the two directions (data-table/header). On paper, it does not
+ * scroll: all the rows and all the columns show (data-table/pages).
+ */
 export const viewport = {
   table: cx(
     'relative row-start-3 col-start-1 min-w-0 overflow-auto overscroll-x-contain aria-busy:min-h-[var(--dt-height,0px)]',
+    'max-h-[var(--dt-max,var(--mono-data-table-viewport-max-height))] print:max-h-none print:overflow-visible',
     // data-table/focus: the browser scrolls to a control that gets the focus, of the table or of the app. The control is then
     // not under the header or the identifier.
     'scroll-pt-[calc(var(--dt-head,0px)+var(--mono-space-2))] scroll-ps-[var(--dt-stay,0px)]',
@@ -130,8 +134,17 @@ export const table = [
 /** The padding of a cell with a value. The cells of the checkbox and of the actions have their own. */
 export const cellPadding = 'px-(--mono-data-table-cell-padding-inline)'
 
-/** A line of a cell, inside its height. Thus a row is 44 px high, also with its line. */
-const line = 'shadow-[inset_0_calc(var(--mono-data-table-line)*-1)_0_var(--dt-line)]'
+/**
+ * A line of a cell, inside its height. Thus a row is 44 px high, also with its line. With forced colors, the browser removes
+ * the shadow. Then a bar in the color of the system shows the line (data-table/forced-colors). It has no part in the height.
+ */
+const line = [
+  'shadow-[inset_0_calc(var(--mono-data-table-line)*-1)_0_var(--dt-line)]',
+  // The bar needs a cell with a position. The class of a cell that stays in view is stronger.
+  'forced-colors:[:where(&)]:relative',
+  "forced-colors:before:absolute forced-colors:before:inset-x-0 forced-colors:before:top-auto forced-colors:before:bottom-0 forced-colors:before:content-['']",
+  'forced-colors:before:h-[var(--dt-last-line,var(--mono-data-table-line))] forced-colors:before:bg-[CanvasText]',
+].join(' ')
 
 /** A header cell: it stays at the top when the rows scroll (data-table/header). */
 export const headerCell = cx(
@@ -175,7 +188,7 @@ export const sortArrow = [
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 ].join(' ')
 
-export const row = cx(rowFill, fillMotion, 'group/row bg-[color:var(--dt-fill)]')
+export const row = cx(rowFill, fillMotion, 'group/row bg-[color:var(--dt-fill)] break-inside-avoid')
 
 /** The cell of a row: 44 px high in the two densities (data-table/row, data-table/density). */
 export const cell = cx(line, 'h-(--mono-data-table-row-height) whitespace-nowrap text-mono-body [--dt-line:var(--dt-last-color,var(--mono-color-role-line-subtle))]')
@@ -196,7 +209,7 @@ export const stay = {
   after: 'start-(--mono-data-table-select-width)',
   edge: [
     "after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:w-(--mono-data-table-line) after:content-['']",
-    'in-data-[scrolled]:after:bg-mono-line',
+    'in-data-[scrolled]:after:bg-mono-line forced-colors:in-data-[scrolled]:after:bg-[CanvasText]',
   ].join(' '),
 } as const
 
@@ -290,7 +303,7 @@ export const item = cx(
   rowFill,
   fillMotion,
   ringInside,
-  'group/row relative flex items-center gap-(--mono-data-table-toolbar-gap) bg-[color:var(--dt-fill)]',
+  'group/row relative flex items-center gap-(--mono-data-table-toolbar-gap) bg-[color:var(--dt-fill)] break-inside-avoid',
   'px-(--mono-data-table-item-padding-inline) py-(--mono-data-table-item-padding-block)',
   'border-b-(length:--mono-data-table-line) border-[color:var(--dt-last-color,var(--mono-color-role-line-subtle))]',
 )
@@ -316,8 +329,11 @@ export const listFooter = [
   'text-mono-small text-mono-fg-2 tabular-nums',
 ].join(' ')
 
-/** The mark of an item of the Columns menu: the box of a checkbox, 10 px from the label (data-table/columns). */
+/**
+ * The mark of an item of the Columns menu: the box of a checkbox, 10 px from the label (data-table/columns). The icon takes
+ * the color of its place: with forced colors, the browser does not change a color that is on the icon.
+ */
 export const columnMark = {
-  place: 'inline-flex shrink-0 me-(--mono-data-table-column-gap)',
-  icon: 'size-full text-mono-accent-fg',
+  place: 'inline-flex shrink-0 me-(--mono-data-table-column-gap) text-mono-accent-fg',
+  icon: 'size-full',
 } as const

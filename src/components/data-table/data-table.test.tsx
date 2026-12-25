@@ -143,10 +143,20 @@ describe('DataTable', () => {
     expect(await violations(container)).toEqual([])
   })
 
+  it('data-table/keyboard: in the list, the row of the chips scrolls, and it is not a stop of Tab', () => {
+    const { container } = render(<Invoices layout="list" />)
+    // Firefox makes a box that scrolls a stop of the Tab key, if it has no other value.
+    expect(container.querySelector('[data-part="chips"]')?.getAttribute('tabindex')).toBe('-1')
+  })
+
   it('data-table/keyboard: Tab goes through the toolbar, the headers, and the rows; Enter and Space operate the controls', async () => {
     const user = userEvent.setup()
     const onRowOpen = vi.fn()
-    render(<Invoices rows={invoices(2)} selectable toolbar={<button type="button">Export</button>} onRowOpen={onRowOpen} />)
+    const { container } = render(<Invoices rows={invoices(2)} selectable toolbar={<button type="button">Export</button>} onRowOpen={onRowOpen} />)
+    // With its default setting, Safari goes past a native button with no tabindex.
+    const headers = [...container.querySelectorAll('[data-part="sort"]')]
+    expect(headers.map((header) => header.getAttribute('tabindex'))).toEqual(headers.map(() => '0'))
+    expect(headers.length).toBeGreaterThan(1)
     const stops: string[] = []
     for (let i = 0; i < 30; i++) {
       await user.tab()
@@ -496,6 +506,8 @@ describe('DataTable', () => {
     // The yen has no decimals, and the dinar has three.
     expect(formatAmount({ minor: 1234, currency: 'JPY' }, 'en-US')).toBe('\u00a51,234')
     expect(formatAmount({ minor: 1234, currency: 'KWD' }, 'en-US')).toContain('1.234')
+    // A browser writes these currencies with no decimals, but their minor unit has two (ISO 4217).
+    for (const currency of ['IDR', 'HUF', 'COP', 'LBP']) expect(formatAmount({ minor: 123450, currency }, 'en-US'), currency).toContain('1,234.50')
     // A day with no time is the same day in each time zone.
     expect(formatDate('2026-10-28', 'en-GB')?.text).toBe('28 Oct 2026')
     render(<Invoices rows={[{ ...(invoices(1)[0] as Invoice), total: null }]} />)
