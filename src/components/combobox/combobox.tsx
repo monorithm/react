@@ -9,7 +9,7 @@ import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron, IconClose, IconSearch } from '@monorithm/react/icons'
 import { withMessages } from '@monorithm/react/lib/with-messages'
-import { type ComboboxKeyEvent, composes, dataOf, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from './combobox.control'
+import { type ComboboxKeyEvent, composes, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from './combobox.control'
 import { ComboboxFrame, type ComboboxFieldProps } from './combobox.field'
 import { ComboboxOptions } from './combobox.options'
 import { axesOf, type ComboboxContainer, ComboboxPopup, ComboboxSearchBar, NO_AXES, useComboboxContainer } from './combobox.popup'
@@ -65,8 +65,6 @@ export function Combobox(props: ComboboxProps) {
   const messages = withMessages(comboboxMessages, props.messages)
   const emit = useMoment('combobox')
   const labelId = useId()
-  const container = useComboboxContainer(props.container)
-  const screen = container === 'screen'
   const box = useRef<HTMLDivElement>(null)
   // The control is the input of the box, or the button that opens the full-screen search. The search has its own input.
   const control = useRef<HTMLElement>(null)
@@ -83,6 +81,8 @@ export function Combobox(props: ComboboxProps) {
       onOpenChange?.(next)
     },
   })
+  const container = useComboboxContainer(props.container, open)
+  const screen = container === 'screen'
   // The text that the user typed since the list opened. At rest it is empty, and the list shows all the options.
   const [query, setQuery] = useState('')
   const content = useComboboxContent({ ...props, query, open })
@@ -114,7 +114,11 @@ export function Combobox(props: ComboboxProps) {
   // combobox/value: at rest, the input shows the name of the selected option. The full-screen search starts empty.
   const rest = screen ? '' : (selected?.label ?? '')
   const [text, setText] = useState(rest)
+  // In the strict mode of React, each effect runs two times at the start: the second one must not remove an early text.
+  const last = useRef({ rest, open })
   useEffect(() => {
+    if (last.current.rest === rest && last.current.open === open) return
+    last.current = { rest, open }
     if (!open) setText(rest)
   }, [rest, open])
   useEarlyText(control, rest, (input) => {
@@ -179,7 +183,7 @@ export function Combobox(props: ComboboxProps) {
         disabled={focus.off}
         readOnly={focus.held}
         modal={screen}
-        autoHighlight
+        autoHighlight={firstResult(query)}
         loopFocus={false}
         open={open}
         onOpenChange={(next, details) => {

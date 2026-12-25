@@ -2,7 +2,7 @@
 // width of less than 768 px. The portal gets the axes of the field.
 import { Combobox as Base } from '@base-ui/react/combobox'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useEffect, useRef } from 'react'
+import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { IconBack, IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
@@ -26,10 +26,17 @@ import {
 /** The container of the list. */
 export type ComboboxContainer = 'popover' | 'screen'
 
-/** The container for the width of the window (combobox/screen). The server and the hydration give the popover. */
-export function useComboboxContainer(container?: ComboboxContainer): ComboboxContainer {
+/**
+ * The container for the width of the window (combobox/screen). The server and the hydration give the popover. An open list
+ * keeps its container: when a phone turns, the user keeps the text of the search and the days of a range.
+ */
+export function useComboboxContainer(container: ComboboxContainer | undefined, open: boolean): ComboboxContainer {
   const narrow = useMediaQuery(media.belowTablet)
-  return container ?? (narrow ? 'screen' : 'popover')
+  const [kept, setKept] = useState<ComboboxContainer | null>(null)
+  const now = (open && kept) || (container ?? (narrow ? 'screen' : 'popover'))
+  const next = open ? now : null
+  if (kept !== next) setKept(next)
+  return now
 }
 
 /** The axes of the field, for the portal: the portal is not inside the elements of the field. */

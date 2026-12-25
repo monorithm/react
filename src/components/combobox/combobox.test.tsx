@@ -2,7 +2,8 @@
 // (test/browser/combobox.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, type ReactNode } from 'react'
+import { createRef, type ReactNode, StrictMode, Suspense, use } from 'react'
+import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
@@ -35,6 +36,21 @@ const active = () => {
 const isOpen = () => input().getAttribute('aria-expanded') === 'true'
 const part = (name: string) => document.querySelector(`[data-part="${name}"]`)
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+/** A phone. The result turns it: then the window has the width of a tablet. */
+function phone() {
+  const listeners = new Set<() => void>()
+  let narrow = true
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: narrow && query === '(width < 768px)',
+    addEventListener: (_type: string, run: () => void) => listeners.add(run),
+    removeEventListener: (_type: string, run: () => void) => listeners.delete(run),
+  }))
+  return () =>
+    act(() => {
+      narrow = false
+      for (const run of listeners) run()
+    })
+}
 /** The user types in the HTML of the server before the page runs. The focus is in the field, or the user moved on. */
 const typeEarly = (field: ReactNode, text: string, stays: boolean) => {
   const container = document.body.appendChild(document.createElement('div'))
@@ -684,7 +700,7 @@ describe('Combobox', () => {
     const user = userEvent.setup()
     render(<Topic options={undefined} search={() => Promise.resolve([{ value: 'id-7', label: 'Lamps', path: 'Home' }])} />)
     await user.type(input(), 'lamp')
-    await waitFor(() => expect(names()).toEqual(['Lamps']))
+    await waitFor(() => expect(active()).toBe('Lamps'))
     await user.keyboard('{Enter}')
     await waitFor(() => expect(isOpen()).toBe(false))
     await wait(50)
@@ -726,7 +742,7 @@ describe('Combobox', () => {
     // The app does not know the result: it is not in the options.
     render(<Topic options={undefined} search={() => Promise.resolve(topics.slice(2, 3))} onValueChange={onValueChange} />)
     await user.type(input(), 'hand')
-    await screen.findByRole('option', { name: /Handbags/ })
+    await waitFor(() => expect(active()).toBe('Handbags'))
     await user.keyboard('{Enter}')
     await waitFor(() => expect(isOpen()).toBe(false))
     expect([input().value, onValueChange.mock.calls]).toEqual(['Handbags', [['handbags', topics[2]]]])
@@ -763,9 +779,14 @@ describe('Combobox', () => {
 
   it('combobox/early-text: the text that the user typed before the page runs stays, and the list opens with its results', async () => {
     const onValueChange = vi.fn()
-    const { control } = typeEarly(<Topic onValueChange={onValueChange} />, 'back', true)
+    const { control, unmount } = typeEarly(<StrictMode><Topic name="strict" /></StrictMode>, 'back', true)
     await screen.findByRole('listbox')
-    expect([control.value, names(), document.activeElement]).toEqual(['back', ['Backpacks'], control])
+    expect([control.value, names()]).toEqual(['back', ['Backpacks']])
+    unmount()
+    const { control: first } = typeEarly(<Topic onValueChange={onValueChange} />, 'back', true)
+    await screen.findByRole('listbox')
+    expect([first.value, names(), document.activeElement]).toEqual(['back', ['Backpacks'], first])
+    await waitFor(() => expect(first.getAttribute('aria-activedescendant')).toBe(screen.getByRole('option').id))
     // The user moved on: a text with no selection goes away, and the name of the selected option comes back.
     const { control: second } = typeEarly(<Topic name="second" defaultValue="totes" />, 'bags', false)
     expect([second.value, screen.getAllByRole('listbox').length]).toEqual(['Shopping totes', 1])
@@ -784,6 +805,104 @@ describe('Combobox', () => {
     expect([document.activeElement, control.disabled, control.readOnly]).toEqual([control, false, true])
     act(() => control.blur())
     expect([calls, control.disabled]).toEqual([['blur'], true])
+  })
+
+  it('combobox/field-focus: the app gets the focus message when a part of the page runs later, and React sends the event again', async () => {
+    const calls: string[] = []
+    let run = () => {}
+    let gate: Promise<void> | undefined
+    const Wait = ({ children }: { children: ReactNode }) => {
+      if (gate) use(gate)
+      return children
+    }
+    const page = (
+      <Suspense fallback="Wait">
+        <Wait>
+          <Topic onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+        </Wait>
+      </Suspense>
+    )
+    const container = document.body.appendChild(document.createElement('div'))
+    container.innerHTML = renderToString(page)
+    gate = new Promise((resolve) => {
+      run = resolve
+    })
+    // In a test with act(), React does not send the event again.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    const app = hydrateRoot(container, page)
+    try {
+      await later(50)
+      const control = container.querySelector<HTMLInputElement>('[data-part="input"]') as HTMLInputElement
+      control.focus()
+      await later(50)
+      expect(calls).toEqual([])
+      run()
+      await expect.poll(() => calls, { timeout: 20_000 }).toEqual(['focus'])
+      control.blur()
+      await expect.poll(() => calls, { timeout: 20_000 }).toEqual(['focus', 'blur'])
+    } finally {
+      app.unmount()
+    }
+  })
+
+  it('combobox/field-focus: an app that gives the focus back at the blur gets one message for each change', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    const ref = createRef<HTMLElement>()
+    render(
+      <>
+        <Topic
+          ref={ref}
+          onFocus={() => calls.push('focus')}
+          onBlur={() => {
+            calls.push('blur')
+            if (calls.length === 2) ref.current?.focus()
+          }}
+        />
+        <button type="button">Next</button>
+      </>,
+    )
+    const next = screen.getByRole('button', { name: 'Next' })
+    await user.click(input())
+    await screen.findByRole('listbox')
+    act(() => next.focus())
+    await wait(50)
+    expect([calls, document.activeElement]).toEqual([['focus', 'blur', 'focus'], input()])
+    act(() => next.focus())
+    await wait(50)
+    expect(calls).toEqual(['focus', 'blur', 'focus', 'blur'])
+  })
+
+  it('combobox/field-focus: the messages are the same when an app renders the field in a shadow root', async () => {
+    const calls: string[] = []
+    const shadow = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' })
+    const container = shadow.appendChild(document.createElement('div'))
+    render(<Topic onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />, { container })
+    const [control, open] = ['input', 'open'].map((name) => container.querySelector(`[data-part="${name}"]`) as HTMLElement)
+    act(() => control?.focus())
+    act(() => open?.focus())
+    expect([shadow.activeElement, calls]).toEqual([open, ['focus']])
+    act(() => open?.blur())
+    await wait(20)
+    expect(calls).toEqual(['focus', 'blur'])
+  })
+
+  it('combobox/field-focus: a press on the label of a different field sends the blur before the focus of that field', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    const tell = (name: string) => ({ onFocus: () => calls.push(`${name} focus`), onBlur: () => calls.push(`${name} blur`) })
+    render(
+      <>
+        <Topic {...tell('first')} />
+        <Topic label="Second" name="second" {...tell('second')} />
+      </>,
+    )
+    await user.click(input())
+    await screen.findByRole('listbox')
+    await user.click(screen.getByText('Second'))
+    await wait(50)
+    expect(calls).toEqual(['first focus', 'first blur', 'second focus'])
   })
 
   it('combobox/reset: also with no first value, in the full-screen search, and for a field that is outside its form', async () => {
@@ -1007,6 +1126,24 @@ describe('Combobox', () => {
     expect(screen.getAllByRole('button', { name: 'Schlie\u00dfen' })).toHaveLength(1)
   })
 
+  it('combobox/screen: a phone that turns keeps the open search, its text, and the focus', async () => {
+    const turn = phone()
+    const user = userEvent.setup()
+    render(<Topic container={undefined} />)
+    await user.click(input())
+    const search = within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('combobox')
+    await user.type(search, 'back')
+    turn()
+    await wait(50)
+    expect([document.activeElement, search.value, names()]).toEqual([search, 'back', ['Backpacks']])
+    // After the end of the search, the field has the container of the new width.
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect([input().tagName, document.activeElement]).toEqual(['INPUT', input()])
+    await user.type(input(), 'back{Enter}')
+    await waitFor(() => expect(input().value).toBe('Backpacks'))
+  })
+
   it('combobox/screen: at a width of less than 768 px, a tap opens a full-screen search with the same options', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(width < 768px)', addEventListener() {}, removeEventListener() {} }))
     const user = userEvent.setup()
@@ -1036,6 +1173,10 @@ describe('Combobox', () => {
     await user.keyboard('h')
     await waitFor(() => expect(names()).toEqual(['Handbags', 'Shopping totes', 'Dresses']))
     expect(onValueChange).not.toHaveBeenCalled()
+    // The first result is active, also for the first key: Enter selects it.
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0]?.id))
+    await user.keyboard('{Enter}')
+    expect(onValueChange.mock.calls.map(([value]) => value)).toEqual(['handbags'])
   })
 
   it('combobox/screen: two fast keys on the closed field are in the search, in their sequence', async () => {
