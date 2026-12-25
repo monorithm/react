@@ -4,7 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
-import { box, style } from './harness'
+import { box, entrance, style } from './harness'
 
 let client: Client
 
@@ -19,11 +19,20 @@ beforeAll(async () => {
       reduced: at(260, 'data-density="pointer" data-motion="reduced"'),
       rtl: `data-density="pointer" dir="rtl" style="position:absolute;width:300px;right:20px;top:340px"`,
       english: `data-density="pointer" dir="rtl" style="position:absolute;width:300px;right:20px;top:420px"`,
+      sheet: 'data-density="pointer" style="position:absolute;left:600px;top:20px"',
+      month: at(500, 'data-density="touch"'),
+      saves: at(600),
     },
     `
+import { useState } from 'react'
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
 import { DateRangePicker } from '@monorithm/react/components/date-range-picker'
 const one = (props) => <DateRangePicker label="Period" locale="en-GB" today="2026-10-28" defaultValue={{ start: '2026-10-06', end: '2026-10-15' }} {...props} />
-const cells = { pointer: one(), touch: one(), light: one(), reduced: one(), rtl: one({ locale: 'ar-EG' }), english: one() }
+// An app that disables the field while it saves.
+const Saves = () => { const [disabled, setDisabled] = useState(false); window.disable = setDisabled; return one({ disabled }) }
+const cells = { saves: <Saves />, month: one({ defaultValue: { start: '2026-10-01', end: '2026-10-28' } }), pointer: one(), touch: one(), light: one(), reduced: one(), rtl: one({ locale: 'ar-EG' }), english: one(),
+  sheet: <BottomSheet title="Filters" layout="bottom" trigger={<button type="button">Filters</button>}><div id="field" style={{ minHeight: 400 }}>{one({ container: 'popover' })}</div></BottomSheet>,
+}
 `,
   )
 }, 60_000)
@@ -157,7 +166,7 @@ describe.concurrent('Date range picker in Chrome', () => {
     expect([...widths]).toEqual([160 + 266 + 14 * 2])
   })
 
-  it('date-range-picker/apply: with the keyboard, Tab goes from the presets to the calendar and to Apply; the focus goes back', async () => {
+  it('date-range-picker/apply, date-range-picker/disabled-focus: Tab goes from the presets to the calendar and to Apply; the focus goes back, and it stays', async () => {
     const page = await client.open()
     await page.locator(trigger('pointer')).focus()
     await page.keyboard.press('Enter')
@@ -179,6 +188,14 @@ describe.concurrent('Date range picker in Chrome', () => {
     await page.waitForSelector(POPUP, { state: 'detached' })
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-part'))).toBe('trigger')
     expect((await page.textContent(trigger('pointer')))?.replace(/\s*\u2013\s*/, '-')).toBe('6-7 Oct 2026')
+    // Chrome takes the focus from a native control that becomes disabled.
+    const state = () => page.locator(trigger('saves')).evaluate((button) => [document.activeElement === button, button.matches(':disabled')])
+    await page.locator(trigger('saves')).focus()
+    await page.evaluate(() => (window as unknown as { disable: (disabled: boolean) => void }).disable(true))
+    await page.waitForSelector(`${trigger('saves')}[data-disabled]`)
+    expect(await state()).toEqual([true, false])
+    await page.keyboard.press('Tab')
+    expect(await state()).toEqual([false, true])
   })
 
   it('date-range-picker/apply: in a low window, the calendar scrolls, and Apply stays in view', async () => {
@@ -201,31 +218,37 @@ describe.concurrent('Date range picker in Chrome', () => {
   it('date-range-picker/motion: with reduced motion, the picker only fades', async () => {
     const page = await client.open()
     const start = async (id: string) => {
-      await page.evaluate(() => {
-        const store = window as unknown as { first?: Record<string, string> }
-        store.first = undefined
-        const observer = new MutationObserver(() => {
-          const list = document.querySelector('[data-part="popup"]')?.getAnimations() ?? []
-          if (!list.length || store.first) return
-          store.first = Object.assign({}, ...list.map((a) => (a.effect as KeyframeEffect).getKeyframes()[0]))
-          observer.disconnect()
-        })
-        observer.observe(document.body, { subtree: true, childList: true, attributes: true })
-      })
-      await page.click(trigger(id))
-      const first = await page.waitForFunction(() => (window as unknown as { first?: Record<string, string> }).first).then((h) => h.jsonValue())
+      const from = await entrance(page, POPUP, () => page.click(trigger(id)))
       await settled(page, POPUP)
       await page.keyboard.press('Escape')
       await page.waitForSelector(POPUP, { state: 'detached' })
-      return first as Record<string, string>
+      return [from.opacity, from.scale]
     }
-    const full = await start('pointer')
-    expect([full.opacity, full.scale]).toEqual(['0', '0.98'])
-    const reduced = await start('reduced')
-    expect([reduced.opacity, reduced.scale ?? '1']).toEqual(['0', '1'])
+    expect(await start('pointer')).toEqual(['0', '0.98'])
+    expect(await start('reduced')).toEqual(['0', '1'])
   })
 
-  it('date-range-picker/sheet: on a phone, the presets, the full month, and Apply are in view', async () => {
+  it('date-range-picker/layer: in a bottom sheet, the picker is above the sheet, and a press out of the picker closes only the picker', async () => {
+    const page = await client.open()
+    const sheet = '[data-mono="bottom-sheet"]'
+    await page.click('#sheet button')
+    await page.waitForSelector('#field')
+    await settled(page, sheet)
+    await show(page, 'field')
+    const b = await box(page, day('2026-10-15'))
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.getAttribute('data-day'), [b.x + 5, b.y + 5])).toBe('2026-10-15')
+    await page.mouse.click(5, 5)
+    await page.waitForSelector(POPUP, { state: 'detached' })
+    expect([await page.locator(sheet).count(), await page.evaluate(() => document.activeElement?.getAttribute('data-part'))]).toEqual([1, 'trigger'])
+    // The box of the field is not below the area: a second press on the trigger also closes the picker.
+    await show(page, 'field')
+    await page.click(trigger('field'))
+    await page.waitForSelector(POPUP, { state: 'detached' })
+    await page.mouse.click(5, 5)
+    await page.waitForSelector(sheet, { state: 'detached' })
+  })
+
+  it('date-range-picker/sheet, date-range-picker/presets: on a phone, the selected preset, the full month, and Apply are in view', async () => {
     const page = await client.open({ width: 390, height: 664, hasTouch: true })
     await page.tap(trigger('touch'))
     const sheet = '[data-mono="bottom-sheet"]'
@@ -242,6 +265,28 @@ describe.concurrent('Date range picker in Chrome', () => {
     expect((await box(page, day('2026-10-14'))).height).toBe(44)
     // The content does not make the page or the sheet wider.
     expect(await page.locator(`${sheet} [data-part="content"]`).evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+    // date-range-picker/presets: the selected preset is in view, also in a narrow window.
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(sheet, { state: 'detached' })
+    await page.setViewportSize({ width: 320, height: 664 })
+    const selected = () =>
+      page.locator('[data-part="presets"]').evaluate((group) => {
+        const chip = group.querySelector('[aria-pressed="true"]') as HTMLElement
+        const [view, place] = [group.getBoundingClientRect(), chip.getBoundingClientRect()]
+        return [chip.textContent, place.left >= view.left && place.right <= view.right, group.scrollLeft !== 0]
+      })
+    for (const dir of ['ltr', 'rtl']) {
+      await page.evaluate((value) => document.getElementById('month')?.setAttribute('dir', value), dir)
+      await page.tap(trigger('month'))
+      await page.waitForSelector(day('2026-10-15'))
+      expect(await selected()).toEqual(['This month', true, true])
+      // A press on a day selects Custom, the last preset.
+      await settled(page, sheet)
+      await page.tap(day('2026-10-14'))
+      expect(await selected()).toEqual(['Custom', true, true])
+      await page.keyboard.press('Escape')
+      await page.waitForSelector(sheet, { state: 'detached' })
+    }
   })
 
   it('date-range-picker/sheet: a horizontal swipe changes the month, and a vertical drag and a tap do not', async () => {
