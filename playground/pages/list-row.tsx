@@ -1,4 +1,4 @@
-// The page of the List row: the rows of a list, one row alone, a row that opens a sheet, a disabled row, and long texts.
+// The page of the List row: a list, one row alone, a row that opens a sheet, a disabled row, and long texts.
 import { useState } from 'react'
 import { Avatar } from '@monorithm/react/components/avatar'
 import { Badge } from '@monorithm/react/components/badge'

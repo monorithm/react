@@ -1,6 +1,6 @@
 // @vitest-environment node
-// The browser test of the List row in a real Chrome: the sizes, the fills with their contrast, the focus ring, long texts,
-// and the direction. Each test name starts with the id of a clause of ir/contracts/list-row.json.
+// The browser test of the List row in a real Chrome. It examines the sizes, the fills with their contrast, the focus ring, long
+// texts, and the direction. Each test name starts with the id of a clause of ir/contracts/list-row.json.
 import type { Browser, Page } from 'playwright-core'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -9,7 +9,10 @@ import { Badge } from '@monorithm/react/components/badge'
 import { List, ListRow } from '@monorithm/react/components/list-row'
 import { IconTruck } from '@monorithm/react/icons'
 import { contrast } from './contrast'
+import { misfits } from './fits'
 import { box, cell, openPage, style } from './harness'
+import { forceColors, styles } from './navigation'
+import { dividedWords, notAtSide, withLargeText } from './text'
 
 let browser: Browser
 let page: Page
@@ -30,10 +33,17 @@ const set = renderToStaticMarkup(
 )
 const long = renderToStaticMarkup(
   <List label="Orders">
-    <ListRow start={<Avatar decorative name="Sam Rivera" />} title="A long name of a customer that needs more lines" text={'number'.repeat(12)} value="12,480.00" badge={<Badge>Status</Badge>} chevron />
+    <ListRow start={<Avatar decorative name="Sam Rivera" />} title="A long name of a customer that needs more lines" text={'number '.repeat(12)} value="12,480.00" badge={<Badge>Status</Badge>} chevron />
   </List>,
 )
-/** End parts that need more than two thirds of the space of a narrow row, two that do not, then one that is wider than the row. */
+/** Each text has two lines or more, the value only when the text is large. */
+const lines = renderToStaticMarkup(
+  <List label="Orders">
+    <ListRow title="A long name of a customer that needs more lines" text={'number '.repeat(12)} value="11,240.50 to 12,480.00" />
+    <ListRow title="Sam Rivera" badge={<Badge>The customer must confirm the payment in the app</Badge>} />
+  </List>,
+)
+/** Three end parts need more than two thirds of the space of a narrow row. Two do not. The last one is wider than the row. */
 const ends = [
   { value: '1,240.00', badge: 'Payment is not complete', chevron: true },
   { value: '1,240.00', badge: 'Authentication necessary', chevron: false },
@@ -48,6 +58,23 @@ const wraps = renderToStaticMarkup(
       <ListRow key={badge} start={<Avatar decorative name="Alexandra Rivera" />} title="Alexandra Rivera" text="#1048" code {...end} badge={<Badge>{badge}</Badge>} />
     ))}
   </List>,
+)
+/** The end part leaves one third of the space or more. But the longest word needs more than that when the text is large. */
+const words = renderToStaticMarkup(
+  <List label="Settings">
+    <ListRow variant="outline" title="Sequence" value="Newest first" />
+    <ListRow start={<Avatar decorative name="Sam Rivera" />} title="Sam Rivera" text="Paid" value="48.00" />
+    <ListRow title={'x'.repeat(80)} value="48.00" />
+    <ListRow variant="outline" title="Total" value="11,240.50 to 12,480.00" />
+  </List>,
+)
+/** A surface that has less height than its rows, for example a popover in a low window. */
+const low = renderToStaticMarkup(
+  <div style={{ display: 'flex', flexDirection: 'column', height: 150, overflow: 'auto' }}>
+    {(['outline', 'plain', 'outline'] as const).map((variant, i) => (
+      <ListRow key={i} variant={variant} title="A long name of a delivery that needs more lines" text="1 to 2 days, and one day more for an island" />
+    ))}
+  </div>,
 )
 const edges = renderToStaticMarkup(
   <List label="Orders" style={{ marginInline: -8 }}>
@@ -64,9 +91,13 @@ beforeAll(async () => {
       cell('light', 'data-theme="light"', `<div style="background:var(--mono-color-role-bg)">${set}</div>`),
       cell('dark', 'data-theme="dark"', `<div style="background:var(--mono-color-role-bg)">${set}</div>`),
       cell('long', 'data-density="touch"', long),
+      cell('lines', 'data-density="touch"', lines),
+      cell('lines-rtl', 'data-density="touch" dir="rtl"', lines),
       cell('edges', 'data-density="touch"', edges),
       `<div id="wraps" data-density="touch" style="width:320px">${wraps}</div>`,
+      `<div id="words" data-density="touch" style="width:342px">${words}</div>`,
       `<div id="wraps-rtl" data-density="touch" dir="rtl" style="width:320px">${wraps}</div>`,
+      `<div id="low" data-density="touch" style="width:240px">${low}</div>`,
     ].join(''),
   ))
 }, 60_000)
@@ -110,6 +141,17 @@ describe('List row in Chrome', () => {
     }
   })
 
+  it('list-row/long: a surface with too little height does not make a row lower than its texts', async () => {
+    const rows = await page.locator('#low [data-part="row"]').evaluateAll((all) =>
+      all.map((row) => {
+        const [outer, texts] = [row.getBoundingClientRect(), row.querySelector('[data-part="title"]')!.parentElement!.getBoundingClientRect()]
+        return [texts.top - outer.top >= 8, outer.bottom - texts.bottom >= 8, outer.height > 72]
+      }),
+    )
+    expect(rows).toEqual(rows.map(() => [true, true, true]))
+    expect(rows).toHaveLength(3)
+  })
+
   it('list-row/one-target: the row has the width of its list and a height of 44 px or more', async () => {
     const list = await box(page, '#pointer [data-part="list"]')
     for (const cls of ['info', 'outline', 'second']) {
@@ -136,7 +178,7 @@ describe('List row in Chrome', () => {
     expect(await font('light', 'text')).toEqual(['12px', '400', 'rgb(107, 107, 107)'])
     expect((await font('touch', 'title'))[0]).toBe('16px')
     expect((await font('touch', 'text'))[0]).toBe('13px')
-    expect((await font('touch', 'value')).slice(0, 2)).toEqual(['16px', '500'])
+    expect([...(await font('touch', 'value')), await style(page, part('touch', 'info', 'value'), 'font-variant-numeric')]).toEqual(['16px', '500', 'rgb(245, 245, 245)', 'tabular-nums'])
     expect(await style(page, part('touch', 'info', 'text'), 'font-family')).toContain('Mono')
     expect((await box(page, `${part('touch', 'outline', 'start')} svg`)).width).toBe(24)
   })
@@ -149,9 +191,13 @@ describe('List row in Chrome', () => {
     const chevron = await box(page, part('touch', 'outline', 'chevron'))
     const outer = await box(page, row)
     expect([chevron.width, outer.x + outer.width - (chevron.x + chevron.width)]).toEqual([18, 14])
+    // With forced colors, the browser removes the shadow. The border and the chevron then have a system color.
+    const { ButtonText, CanvasText } = await forceColors(page)
+    expect(await styles(page, [row, 'border-top-width'], [row, 'border-top-color'], [part('touch', 'outline', 'chevron'), 'color'])).toEqual(['1px', CanvasText, ButtonText])
+    await page.emulateMedia({ forcedColors: 'none' })
   })
 
-  it('list-row/fill: the hover fill and the pressed fill, with a sufficient contrast of each text', async () => {
+  it('list-row/fill: the hover fill and the pressed fill, with a sufficient contrast of each text', { timeout: 60_000 }, async () => {
     for (const [id, over, down] of [['light', 'rgb(245, 245, 245)', 'rgb(224, 224, 224)'], ['dark', 'rgb(30, 30, 30)', 'rgb(46, 46, 46)']] as const) {
       for (const signal of signals) {
         const row = page.locator(`#${id} .${signal}`)
@@ -170,6 +216,12 @@ describe('List row in Chrome', () => {
     }
     await page.mouse.move(0, 0)
     // A phone has no hover: only the pressed state gives the fill.
+    const phone = await browser.newPage({ hasTouch: true, isMobile: true })
+    await phone.setContent(await page.content())
+    await phone.locator('#dark .info').hover()
+    await phone.waitForTimeout(200)
+    expect([await phone.evaluate(() => matchMedia('(hover: hover)').matches), await style(phone, '#dark .info', 'background-color')]).toEqual([false, 'rgba(0, 0, 0, 0)'])
+    await phone.close()
     const device = await page.context().newCDPSession(page)
     await device.send('DOM.enable')
     await device.send('CSS.enable')
@@ -208,15 +260,37 @@ describe('List row in Chrome', () => {
           const [outer, title, text, end, last] = [row.getBoundingClientRect(), rect('title'), rect('text'), rect('end'), row.querySelector('[data-part="chevron"]')?.getBoundingClientRect()]
           const rtl = getComputedStyle(row).direction === 'rtl'
           const edge = last ? (rtl ? last.right + 12 : last.left - 12) : rtl ? outer.left + 16 : outer.right - 16
-          return { below: end.top >= text.bottom, words: title.height <= 48, room: Math.max(title.width, text.width) >= 60, atEnd: Math.abs((rtl ? end.left : end.right) - edge) < 1, fits: row.scrollWidth <= row.clientWidth, height: outer.height }
+          const label = row.querySelector('[data-mono="badge"] bdi')!
+          return { below: end.top >= text.bottom, words: title.height <= 48, room: Math.max(title.width, text.width) >= 60, atEnd: Math.abs((rtl ? end.left : end.right) - edge) < 1, fits: row.scrollWidth <= row.clientWidth, whole: label.scrollWidth <= label.clientWidth, height: outer.height }
         }),
       )
       expect(rows.map((r) => r.below)).toEqual([true, true, true, false, false, true])
       for (const row of rows) {
-        expect(row).toMatchObject({ words: true, room: true, atEnd: true, fits: true })
-        expect(row.height).toBeLessThanOrEqual(124)
+        expect(row).toMatchObject({ words: true, room: true, atEnd: true, fits: true, whole: true })
+        // The last badge is longer than the row, thus its label has two lines. One more line adds 15 px or more.
+        expect(row.height).toBeLessThanOrEqual(136)
       }
     }
+  })
+
+  it('list-row/long: an end part that leaves less space than the longest word goes below the texts, for example with a text of 200 %', async () => {
+    const seen = () =>
+      page.locator('#words [data-part="row"]').evaluateAll((all) =>
+        all.map((row) => {
+          const rect = (name: string) => row.querySelector(`[data-part="${name}"]`)!.getBoundingClientRect()
+          return { below: rect('end').top >= rect('title').bottom, fits: row.scrollWidth <= row.clientWidth }
+        }),
+      )
+    const long = 'x'.repeat(80)
+    const lines = async () => Math.round((await box(page, '#words [data-part="row"]:has-text("Total") [data-part="value"]')).height / (await box(page, '#words [data-part="row"]:has-text("Total") [data-part="title"]')).height)
+    expect([await seen(), await lines()]).toEqual([[{ below: false, fits: true }, { below: false, fits: true }, { below: true, fits: true }, { below: false, fits: true }], 1])
+    // Only a word that is longer than the full line is divided.
+    expect(await dividedWords(page, '#words bdi')).toEqual([long])
+    await withLargeText(page, async () => {
+      // The last value is longer than the full line, thus it goes to a second line.
+      expect([await seen(), await lines()]).toEqual([[{ below: true, fits: true }, { below: false, fits: true }, { below: true, fits: true }, { below: true, fits: true }], 2])
+      expect([await dividedWords(page, '#words bdi'), await misfits(page, '#words')]).toEqual([[long], []])
+    })
   })
 
   it('list-row/direction: in right-to-left, the start part is at the right and the chevron points to the left', async () => {
@@ -226,7 +300,17 @@ describe('List row in Chrome', () => {
     expect(row.x + row.width - (start.x + start.width)).toBe(16)
     expect(value.x + value.width).toBeLessThan(start.x)
     expect(await style(page, part('rtl', 'outline', 'chevron'), 'scale')).toBe('-1 1')
-    // The hash stays at the start of the identifier.
-    expect(await page.locator(part('rtl', 'info', 'text')).evaluate((el) => getComputedStyle(el).unicodeBidi)).toBe('isolate')
+    // Each text keeps its direction, for example the hash stays at the start of the identifier.
+    for (const name of ['title', 'text', 'value']) expect([name, await style(page, part('rtl', 'info', name), 'unicode-bidi')]).toEqual([name, 'isolate'])
+    // But its lines align with the side of the page: the title at the start side, and the value at the end side.
+    for (const [id, first, last] of [['lines', 'left', 'right'], ['lines-rtl', 'right', 'left']] as const) {
+      const texts = `#${id} :is([data-part="title"], [data-part="text"], [data-part="label"])`
+      expect((await box(page, `#${id} [data-part="label"]`)).height).toBeGreaterThan(30)
+      expect([id, await notAtSide(page, texts, first)]).toEqual([id, []])
+      await withLargeText(page, async () => {
+        expect((await box(page, `#${id} [data-part="value"]`)).height).toBeGreaterThan(60)
+        expect([id, await notAtSide(page, texts, first), await notAtSide(page, `#${id} [data-part="value"]`, last)]).toEqual([id, [], []])
+      })
+    }
   })
 })

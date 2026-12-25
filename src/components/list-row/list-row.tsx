@@ -2,7 +2,7 @@
 // link of a router, the row is a link. If not, it is a button, and it can be the trigger of a popover or a sheet. Base UI gives the disabled button and the render prop. The list of the rows is in list-row.list.tsx.
 import { Button as Base } from '@base-ui/react/button'
 import { useRender } from '@base-ui/react/use-render'
-import { type HTMLAttributes, type MouseEvent, type ReactElement, type ReactNode, type Ref, useId, useRef } from 'react'
+import { type AnchorHTMLAttributes, type HTMLAttributes, type MouseEvent, type ReactElement, type ReactNode, type Ref, useId, useRef } from 'react'
 import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevronRight } from '@monorithm/react/icons'
@@ -10,8 +10,11 @@ import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { isEmpty } from '@monorithm/react/lib/is-empty'
 import { chevron as chevronClass, content, end, type ListRowVariant, row, rows, rowStates, start as startClass, text as textClass, textCode, texts, title as titleClass, value as valueClass } from './list-row.variants'
 
-/** The other attributes and handlers go to the row. Thus the row can be the trigger of an overlay. */
-export interface ListRowProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title' | 'onClick'> {
+/**
+ * The other attributes and handlers go to the row. Thus the row can be the trigger of an overlay, and a row with a URL can
+ * have the attributes of a link, for example `download` or `target`.
+ */
+export interface ListRowProps extends Omit<AnchorHTMLAttributes<HTMLElement>, 'children' | 'title' | 'type' | 'onClick'> {
   /** An avatar, an image, or an icon at the start side. Assistive technology does not read it (list-row/name). */
   start?: ReactNode
   /** The name of the item, for example "Sam Rivera". */

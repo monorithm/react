@@ -199,6 +199,17 @@ describe('List row', () => {
     feedback.expectNone()
   })
 
+  it('list-row/role: a link has the attributes that the app gives, for example for a file or for a page of a different site', () => {
+    render(
+      <>
+        <ListRow title="Label" href="/label.pdf" download="label.pdf" />
+        <ListRow title="Courier" href="https://courier.example/track/7" target="_blank" rel="noreferrer" />
+      </>,
+    )
+    const [file, site] = screen.getAllByRole<HTMLAnchorElement>('link')
+    expect([file?.download, site?.target, site?.rel]).toEqual(['label.pdf', '_blank', 'noreferrer'])
+  })
+
   it('the id, the class, the description, and the other attributes are on the row', () => {
     const ref = createRef<HTMLElement>()
     render(<ListRow title="Sam Rivera" href="#1048" ref={ref} id="one" className="order-1" aria-describedby="note" data-testid="root" />)
