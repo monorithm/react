@@ -4,27 +4,27 @@ import { Prose } from '@monorithm/react/components/prose'
 export const title = 'Prose'
 export const group = 'Display'
 
-const saved = `Woven by hand from **river reed** in the *north workshop*.
+const saved = `A bag of **heavy cotton** with a *flat base*.
 
-- Strap of **real leather**
-- Fits a 13-inch laptop
-  - Also a 14-inch tablet
-  - Not a 16-inch laptop
-- Each pattern is *one of a kind*
+- Two handles of **soft webbing**
+- Space for a 15-inch computer
+  - Also for a folder
+  - Not for a 17-inch computer
+- Each color is *a small series*
 
-Price before: ~~\u20ac 48.00~~. Now: \u20ac 40.00.
+Price before: ~~\u20ac 30.00~~. Now: \u20ac 24.00.
 
-1. Remove the dust with a dry brush.
-2. Clean with a damp cloth.
-3. Dry it in the shade.
+1. Empty the two pockets.
+2. Wash the bag at 30 degrees.
+3. Let it dry in the air.
 
-> I take this bag to the market every day.
+> This is the only bag that I use for work.
 
-Use the code \`REED10\` for 10% off.
+Enter the code \`SAMPLE10\` for 10% off.
 
 \`\`\`
-SKU       RB-140-BLU-L
-Material  river reed, vegetable-tanned leather, brass, and a cotton lining with one pocket
+SKU       CB-120-GRN-M
+Material  heavy cotton, polyester webbing, steel, and a lining with a pocket for keys and cards
 \`\`\``
 
 const arabic = `\u062d\u0642\u064a\u0628\u0629 \u0645\u0646 **\u0627\u0644\u0642\u0635\u0628**.
