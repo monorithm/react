@@ -10,7 +10,8 @@ export const chipBase = [
   // chip/target, chip/press, chip/focus, chip/disabled: the base of the buttons.
   buttonBase,
   // chip/density: the height and the label size of the density. The component adds no other height or text size.
-  'inline-flex h-(--mono-size-control-md) text-mono-small',
+  // chip/long-label: the chip is not wider than its container, and a long label makes it higher.
+  'inline-flex max-w-full min-h-(--mono-size-control-md) text-mono-small',
   // chip/shape: the full radius, a border of 1 px, and 12 px of padding at the start side and at the end side.
   'rounded-mono-full px-(--mono-chip-container-padding-inline) [--btn-border-width:var(--mono-chip-border)]',
   // chip/icon: 6 px between the check or the chevron and the label.
@@ -37,14 +38,23 @@ export const chipStates = {
   on: 'font-mono-strong [--btn-fill:var(--mono-color-role-accent-soft)] [--btn-label:var(--mono-color-role-accent-text)]',
 } as const
 
+/** The label. chip/long-label: it goes to a second line. The base of the buttons keeps a label on one line. */
+export const chipLabel = 'min-w-0 whitespace-normal text-start wrap-anywhere'
+
 /** The check and the chevron: the icon size of the density and the color of the label (chip/icon). */
 export const chipIcon = buttonIcon
 
 /**
  * A set of chips: a gap of 8 px. The chips go from the start side to the end side (chip/gap, chip/direction). A set with
- * the focus shows the ring (chip/input-focus).
+ * the focus shows the ring (chip/set-focus).
  */
-export const chipSet = `flex flex-wrap items-center gap-(--mono-chip-set-gap) rounded-mono-sm ${FOCUS}`
+export const chipSet = [
+  'flex flex-wrap items-center gap-x-(--mono-chip-set-gap) gap-y-[var(--chip-row-gap,var(--mono-chip-set-gap))] rounded-mono-sm',
+  // chip/input-target: an input chip is lower than the minimum target. Thus the rows need more space, or the target of a
+  // remove button goes below the target of the next row.
+  'has-[[data-variant=input]]:[--chip-row-gap:max(var(--mono-chip-set-gap),calc(var(--mono-size-target-min)-var(--mono-chip-input-height)))]',
+  FOCUS,
+].join(' ')
 
 /** chip/input-look: the selected fill and the small radius. A long label makes the chip higher. */
 export const chipInput = [
@@ -55,7 +65,7 @@ export const chipInput = [
   'data-[disabled]:opacity-(--mono-opacity-disabled)',
 ].join(' ')
 
-export const chipInputLabel = 'min-w-0 [overflow-wrap:anywhere]'
+export const chipInputLabel = 'min-w-0 wrap-anywhere'
 
 /** The remove button: a square with the close icon (chip/input-remove). */
 export const chipRemove = [

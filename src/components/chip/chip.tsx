@@ -1,27 +1,31 @@
-// The Chip of the language (contract: ir/contracts/chip.json). Base UI gives the behavior and the accessibility: the
-// Toggle for a filter chip, the Button for a menu chip. The tokens and the geometry of the contract give the look
-// (chip.variants.ts, components.css). The input chip is in chip.input.tsx.
+// The Chip of the language (contract: ir/contracts/chip.json). Base UI gives the behavior and the accessibility of the
+// button. The tokens and the geometry of the contract give the look (chip.variants.ts, components.css). The input chip is
+// in chip.input.tsx.
 import { Button as BaseButton } from '@base-ui/react/button'
-import { Toggle } from '@base-ui/react/toggle'
 import { type MouseEvent, type ReactNode, type Ref, useContext, useId, useState } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconCheck, IconChevron } from '@monorithm/react/icons'
+import type { ButtonNativeProps } from '../button/button'
 import { ChipGroupContext } from './chip.context'
 import { type ChipInputProps, InputChip } from './chip.input'
-import { chipBase, chipIcon, chipStates } from './chip.variants'
+import { chipBase, chipIcon, chipLabel, chipStates } from './chip.variants'
 
 export type ChipVariant = 'filter' | 'menu' | 'input'
 
-interface CommonProps {
+/**
+ * The other attributes and handlers go to the button. Thus a chip can be the trigger of a tooltip, a popover, or a menu:
+ * they add their attributes, their handlers, and their ref (chip/trigger).
+ */
+interface CommonProps extends ButtonNativeProps {
   /** The label: the name of the filter, for example "On sale" or "Size" (chip/name). */
   children: ReactNode
   disabled?: boolean
   /** The cause of the disabled state, for assistive technology (chip/disabled). */
   disabledReason?: string
-  id?: string
+  /** Called at the press. For a menu chip: open the menu here, 4 px from the chip (chip/menu). */
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   className?: string
-  'aria-describedby'?: string
   ref?: Ref<HTMLButtonElement>
 }
 
@@ -37,7 +41,6 @@ export interface ChipFilterProps extends CommonProps {
   value?: never
   separator?: never
   expanded?: never
-  onClick?: never
 }
 
 /** menu: a button that opens a menu of values for one filter. */
@@ -47,10 +50,8 @@ export interface ChipMenuProps extends CommonProps {
   value?: ReactNode
   /** The text between the label and the value. The default is ": ". Give the separator of the language of the app. */
   separator?: string
-  /** The menu is open (chip/menu-role). */
+  /** The menu is open (chip/menu-role). As the trigger of an overlay, the chip gets this state from the overlay. */
   expanded?: boolean
-  /** Called at the press. Open the menu here, 4 px from the chip (chip/menu). */
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   pressed?: never
   defaultPressed?: never
   onPressedChange?: never
@@ -63,20 +64,43 @@ export function Chip(props: ChipProps) {
   return props.variant === 'menu' ? <MenuChip {...props} /> : <FilterChip {...props} />
 }
 
-/** The cause of the disabled state: hidden text that aria-describedby gives to assistive technology (chip/disabled). */
-function Reason({ id, children }: { id: string; children: ReactNode }) {
+interface ChipButtonProps extends CommonProps {
+  variant: 'filter' | 'menu'
+  /** The chip is on: its look, and its pressed state. */
+  on: boolean
+}
+
+/** The button that the filter chip and the menu chip share. */
+function ChipButton({ variant, on, children, disabled, disabledReason, className, 'aria-describedby': describedByProp, ...native }: ChipButtonProps) {
+  const reasonId = useId()
+  const reason = disabled && disabledReason ? reasonId : undefined
   return (
-    <span id={id} hidden>
+    <BaseButton
+      {...native}
+      data-mono="chip"
+      data-variant={variant}
+      // chip/role and chip/menu-role: the pressed state tells if the chip is on.
+      aria-pressed={on}
+      // chip/disabled: the chip stays in the focus order. Base UI stops the press.
+      disabled={disabled}
+      focusableWhenDisabled
+      aria-describedby={describedBy(describedByProp, reason)}
+      className={cx(chipBase, on ? chipStates.on : chipStates.off, className)}
+    >
       {children}
-    </span>
+      {/* The cause of the disabled state: hidden text that aria-describedby gives to assistive technology. */}
+      {reason ? (
+        <span id={reasonId} hidden>
+          {disabledReason}
+        </span>
+      ) : null}
+    </BaseButton>
   )
 }
 
-function FilterChip({ children, pressed, defaultPressed, onPressedChange, disabled, disabledReason, id, className, ref, ...rest }: ChipFilterProps) {
+function FilterChip({ children, pressed, defaultPressed = false, onPressedChange, onClick, ...button }: ChipFilterProps) {
   const emit = useMoment('chip')
-  const reasonId = useId()
-  const reason = disabled && disabledReason ? reasonId : undefined
-  const [inner, setInner] = useState(defaultPressed ?? false)
+  const [inner, setInner] = useState(defaultPressed)
   // chip/clear: a press on Clear filters sets the chip off. The change emits no moment (chip/menu-moment).
   const clears = useContext(ChipGroupContext)
   const [seen, setSeen] = useState(clears)
@@ -86,62 +110,45 @@ function FilterChip({ children, pressed, defaultPressed, onPressedChange, disabl
   }
   const on = pressed ?? inner
   return (
-    <Toggle
-      ref={ref}
-      id={id}
-      data-mono="chip"
-      data-variant="filter"
-      pressed={on}
-      // chip/disabled: the chip stays in the focus order. Thus Base UI does not get the disabled prop: the chip cancels
-      // the change itself. The data attribute stops the hover and the press styles.
-      aria-disabled={disabled || undefined}
-      data-disabled={disabled ? '' : undefined}
-      aria-describedby={describedBy(rest['aria-describedby'], reason)}
-      onPressedChange={(next, details) => {
-        if (disabled) {
-          details.cancel()
-          return
-        }
+    <ChipButton
+      {...button}
+      variant="filter"
+      on={on}
+      onClick={(event) => {
         // chip/moment: the click comes at the release on the chip, or at Enter or Space. Not at pointer down.
-        emit('select', next ? 'on' : 'off')
-        if (pressed === undefined) setInner(next)
-        onPressedChange?.(next)
+        emit('select', on ? 'off' : 'on')
+        if (pressed === undefined) setInner(!on)
+        onPressedChange?.(!on)
+        onClick?.(event)
       }}
-      className={cx(chipBase, on ? chipStates.on : chipStates.off, className)}
     >
       {/* chip/on-sign: a filter chip that is on shows a check at the start side of the label. */}
       {on ? <IconCheck data-part="check" className={chipIcon} /> : null}
-      <span data-part="label">{children}</span>
-      {reason ? <Reason id={reasonId}>{disabledReason}</Reason> : null}
-    </Toggle>
+      <span data-part="label" className={chipLabel}>
+        {children}
+      </span>
+    </ChipButton>
   )
 }
 
-function MenuChip({ children, value, separator = ': ', expanded, onClick, disabled, disabledReason, id, className, ref, ...rest }: ChipMenuProps) {
-  const reasonId = useId()
-  const reason = disabled && disabledReason ? reasonId : undefined
+// chip/menu-moment: a menu chip emits no moment. The menu emits open, select, and close.
+function MenuChip({
+  children,
+  value,
+  separator = ': ',
+  expanded = false,
+  // chip/menu-role: a button that opens a menu. The expanded state tells if the menu is open. An overlay that has the chip
+  // as its trigger gives its own values, for example the popup dialog of a popover.
+  'aria-haspopup': popup = 'menu',
+  'aria-expanded': open = expanded,
+  ...button
+}: ChipMenuProps) {
   // chip/menu-value: a menu chip with a value is on. When no value applies, the chip is off.
   const on = value !== undefined && value !== null && value !== false && value !== ''
   return (
-    <BaseButton
-      ref={ref}
-      id={id}
-      data-mono="chip"
-      data-variant="menu"
-      // chip/menu-role: a button that opens a menu. The expanded state tells if the menu is open. A value sets pressed.
-      aria-haspopup="menu"
-      aria-expanded={expanded ?? false}
-      aria-pressed={on}
-      // chip/disabled: the chip stays in the focus order. Base UI stops the press.
-      disabled={disabled}
-      focusableWhenDisabled
-      aria-describedby={describedBy(rest['aria-describedby'], reason)}
-      // chip/menu-moment: a menu chip emits no moment. The menu emits open, select, and close.
-      onClick={onClick}
-      className={cx(chipBase, on ? chipStates.on : chipStates.off, className)}
-    >
+    <ChipButton {...button} on={on} aria-haspopup={popup} aria-expanded={open}>
       {/* chip/name: the label names the filter and the value that applies, for example "Size: Medium". */}
-      <span data-part="label">
+      <span data-part="label" className={chipLabel}>
         {children}
         {on ? (
           <>
@@ -152,7 +159,6 @@ function MenuChip({ children, value, separator = ': ', expanded, onClick, disabl
       </span>
       {/* chip/menu-value: the chevron at the end side of the label, not a check. */}
       <IconChevron data-part="chevron" className={chipIcon} />
-      {reason ? <Reason id={reasonId}>{disabledReason}</Reason> : null}
-    </BaseButton>
+    </ChipButton>
   )
 }
