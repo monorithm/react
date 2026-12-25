@@ -38,13 +38,17 @@ export function CellValue<Row>({ column, row, locale, noValue, first, onOpen, as
     )
   }
   const isCode = column.type === 'text' && column.code
-  const look = cx(first && !isCode ? identifier : valueLook[column.type], wraps && wrap)
+  // The text of the table itself. The width of the column comes from it (data-table/header).
+  const own = wraps && column.type === 'text' && !column.cell ? column.value(row) : undefined
+  const place = own ? (isCode ? 'code' : 'text') : column.type === 'custom' || column.type === 'text' ? 'cell' : 'value'
+  const look = cx(first && !isCode ? identifier : valueLook[column.type], wraps && wrap[place])
   if (column.type === 'text' && (column.href || column.render) && !asText) {
     return (
       <RowLink
         href={column.href?.(row)}
         render={column.render?.(row)}
         onClick={(event) => onOpen?.(row, event)}
+        data-text={own}
         className={cx(look, link, linkClass)}
       >
         {content}
@@ -52,13 +56,18 @@ export function CellValue<Row>({ column, row, locale, noValue, first, onOpen, as
     )
   }
   if (column.type === 'status') return content
-  return <span className={look}>{content}</span>
+  return (
+    <span data-text={own} className={look}>
+      {content}
+    </span>
+  )
 }
 
 interface LinkProps {
   href?: string
   render?: ReactElement
   onClick: (event: MouseEvent<HTMLAnchorElement>) => void
+  'data-text'?: string | null
   className: string
   children: ReactNode
 }

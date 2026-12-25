@@ -33,19 +33,30 @@ const bar = [
 
 /**
  * The toolbar. Under the bulk bar it is not visible, but it keeps its height: the rows do not move (data-table/bulk). Its
- * place has the tint of the bar, because the bar of the list layout has only one row.
+ * place has the tint of the bar, because the bar of the list layout has only one row. While a popup of the toolbar has the
+ * focus, the controls are only transparent: when the popup closes, its button can get the focus (data-table/focus-stays).
  */
 export const toolbar = cx(
   bar,
-  'relative flex-wrap row-start-1 col-start-1 data-[covered]:invisible',
+  "relative flex-wrap row-start-1 col-start-1 [&[data-covered]>*]:opacity-0 data-[covered='']:invisible",
   "data-[covered]:before:visible data-[covered]:before:absolute data-[covered]:before:inset-0 data-[covered]:before:bg-mono-accent-soft data-[covered]:before:content-['']",
 )
 
-/** The bulk bar: the accent tint on the surface, in the place of the toolbar (data-table/bulk). */
+/**
+ * data-table/focus: in the list layout, the bulk bar stays at the top of the window. The browser scrolls to a control that
+ * gets the focus, and the control is not under the bar.
+ */
+const belowBar =
+  '**:scroll-mt-[calc(var(--dt-top,0px)+var(--mono-size-control-md)+2*var(--mono-data-table-toolbar-padding-block)+var(--mono-space-2))]'
+
+/**
+ * The bulk bar: the accent tint on the surface, in the place of the toolbar (data-table/bulk). It has one row: thus it is not
+ * higher than the toolbar, and it does not cover the chips.
+ */
 export const bulkBar = {
+  // Only with a very large text in a narrow table, Clear selection goes to a second row. If not, the bar would cut it.
   table: cx(bar, 'flex-wrap z-4 row-start-1 col-start-1 bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]'),
-  // In the list layout, the page scrolls. The bar stays at the top until the end of the list. It has one row: thus it is
-  // not higher than the toolbar, and it does not cover the chips.
+  // In the list layout, the page scrolls. The bar stays at the top until the end of the list.
   list: cx(
     bar,
     'z-4 row-start-1 row-end-[-1] col-start-1 self-start sticky top-[var(--dt-top,0px)]',
@@ -54,19 +65,12 @@ export const bulkBar = {
 } as const
 
 export const bulkCount = 'shrink-0 whitespace-nowrap font-mono-strong text-mono-fg-strong tabular-nums'
-/** The actions of the bulk bar. In the list layout, they scroll between the count and Clear selection (data-table/bulk). */
-export const bulkActions = {
-  table: 'contents',
-  list: [
-    'relative flex min-w-0 flex-1 gap-(--mono-data-table-toolbar-gap) overflow-x-auto overscroll-x-contain [scrollbar-width:none] *:first:ms-auto',
-    // A box that scrolls cuts the focus ring of its buttons. This padding is the space of the ring.
-    '[--dt-ring:calc(var(--mono-focus-ring-width)+var(--mono-focus-ring-offset))] p-(--dt-ring) -m-(--dt-ring)',
-  ].join(' '),
-} as const
+/** The row of the actions, between the count and Clear selection. It has the free space of the bar (useFitting). */
+export const bulkActions = 'relative flex min-w-(--mono-size-control-md) flex-1 items-center justify-end gap-(--mono-data-table-toolbar-gap)'
+/** An action with no space in the row: it is in the menu. It is not visible, but it keeps its width for the next measurement. */
+export const bulkAction = 'w-max shrink-0 data-[away]:absolute data-[away]:invisible'
 /** The title of the toolbar. */
 export const heading = 'font-mono-strong text-mono-fg-strong'
-/** The space between the start side and the end side of the bulk bar. */
-export const spacer = 'flex-1'
 /** The controls at the end side of the toolbar. In a narrow toolbar, they go to the next line together. */
 export const endControls = 'ms-auto flex flex-wrap items-center justify-end gap-(--mono-data-table-toolbar-gap)'
 
@@ -78,6 +82,7 @@ export const search = {
 
 /** The chips of the list layout: one row that scrolls horizontally. Its scroll bar does not show (data-table/list). */
 export const chipRow = [
+  belowBar,
   'relative row-start-2 col-start-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none]',
   'px-(--mono-data-table-toolbar-padding-inline) py-(--mono-data-table-toolbar-padding-block)',
   'border-b-(length:--mono-data-table-line) border-mono-line-subtle',
@@ -96,8 +101,23 @@ const ringInside = [
 
 /** The box of the rows. In the table layout, it scrolls in the two directions (data-table/header). */
 export const viewport = {
-  table: cx('relative row-start-3 col-start-1 min-w-0 overflow-auto overscroll-x-contain', ringInside),
+  table: cx(
+    'relative row-start-3 col-start-1 min-w-0 overflow-auto overscroll-x-contain aria-busy:min-h-[var(--dt-height,0px)]',
+    // data-table/focus: the browser scrolls to a control that gets the focus, of the table or of the app. The control is then
+    // not under the header or the identifier.
+    'scroll-pt-[calc(var(--dt-head,0px)+var(--mono-space-2))] scroll-ps-[var(--dt-stay,0px)]',
+    ringInside,
+  ),
   list: cx('row-start-3 col-start-1 min-w-0', ringInside),
+} as const
+
+/**
+ * The controls of the header, and those of the cells that stay at the start side, are always in view. When they get the focus,
+ * the box does not scroll: these margins move their place by the scroll padding of the box (data-table/focus).
+ */
+const focusPlace = {
+  header: '**:scroll-mt-[calc((var(--dt-head,0px)+var(--mono-space-2))*-1)] **:scroll-mb-[calc(var(--dt-head,0px)+var(--mono-space-2))]',
+  stay: '**:scroll-ms-[calc(var(--dt-stay,0px)*-1)] **:scroll-me-[var(--dt-stay,0px)]',
 } as const
 
 /** The table. Separate borders: a collapsed border does not stay with a header that stays at the top. */
@@ -116,11 +136,12 @@ const line = 'shadow-[inset_0_calc(var(--mono-data-table-line)*-1)_0_var(--dt-li
 /** A header cell: it stays at the top when the rows scroll (data-table/header). */
 export const headerCell = cx(
   line,
+  focusPlace.header,
   'sticky top-0 whitespace-nowrap bg-mono-surface [--dt-line:var(--mono-color-role-line)]',
   'h-(--mono-data-table-header-height) text-mono-caption font-mono-strong text-mono-fg-muted',
 )
 /** The layer of a header cell: over the rows. The headers that also stay at the start side are over the other headers. */
-export const headerLayer = { default: 'z-2', stay: 'z-3' } as const
+export const headerLayer = { default: 'z-2', stay: cx('z-3', focusPlace.stay) } as const
 
 /** The alignment of a column: numbers and amounts at the end side (data-table/values). */
 export const align = { start: 'text-start', end: 'text-end' } as const
@@ -133,7 +154,7 @@ const target = [
 
 /** The button of a header (data-table/sort). Its padding goes past the edges of the text, thus the text stays aligned. */
 export const sortButton = [
-  'inline-flex h-(--mono-size-control-sm) cursor-pointer items-center gap-(--mono-data-table-sort-gap) rounded-mono-sm',
+  'inline-flex min-h-(--mono-size-control-sm) cursor-pointer items-center gap-(--mono-data-table-sort-gap) rounded-mono-sm',
   'px-(--mono-data-table-sort-padding-inline) -mx-(--mono-data-table-sort-padding-inline)',
   'text-[color:var(--dt-label,var(--mono-color-role-fg-muted))] data-[sorted]:[--dt-label:var(--mono-color-role-fg-strong)]',
   'hover:bg-mono-hover hover:[--dt-label:var(--mono-color-role-fg-strong)]',
@@ -165,6 +186,7 @@ export const cell = cx(line, 'h-(--mono-data-table-row-height) whitespace-nowrap
  */
 export const stay = {
   cell: [
+    focusPlace.stay,
     'sticky z-1 bg-mono-surface',
     "before:absolute before:inset-x-0 before:top-0 before:bottom-[var(--dt-last-line,var(--mono-data-table-line))] before:-z-1 before:bg-[color:var(--dt-fill)] before:content-['']",
     'before:transition-[background-color] before:duration-(--mono-duration-fast) before:ease-(--mono-easing-standard)',
@@ -195,13 +217,32 @@ export const link = cx('rounded-mono-sm underline-offset-2 hover:underline', FOC
 /** A link in the table layout. In the list layout, the target is the full item (itemLink). */
 export const cellLink = target
 /**
- * A long identifier wraps in the table layout (data-table/header). Its column has 40 % of the box or less, thus the user can
- * scroll to each other column. A short identifier stays on one line. --dt-box is the width of the box (useScrolls).
+ * A long identifier wraps in the table layout (data-table/header). In a table that scrolls, its column has 40 % of the box or
+ * less, thus the user can scroll to each other column. A short identifier stays on one line. --dt-box comes from the box
+ * (useScrolls).
  */
-export const wrap = [
-  'inline-block w-max max-w-[calc(var(--dt-box,100vw)*0.4-2*var(--mono-data-table-cell-padding-inline))]',
-  'whitespace-normal align-middle [overflow-wrap:anywhere] py-(--mono-space-2)',
-].join(' ')
+const wraps =
+  'inline-block align-middle whitespace-normal [overflow-wrap:anywhere] [--dt-most:calc(var(--dt-box,100vw)*0.4-2*var(--mono-data-table-cell-padding-inline)-var(--dt-arrow-space,0px))]'
+/**
+ * A text of the table, in data-text: a line that is not visible and has no height keeps the smallest width of the column, 40 %
+ * of the box or less. The text itself has no limit: in a table with free space, the browser gives it that space.
+ */
+const sized =
+  "before:invisible before:block before:h-0 before:max-w-(--dt-most) before:overflow-hidden before:whitespace-nowrap before:content-[attr(data-text)]"
+/** The content that the app gives can have a picture: 40 px and this padding have the height of a row. It always has the limit. */
+const limited = 'w-max max-w-(--dt-most)'
+export const wrap = {
+  text: cx(wraps, sized, 'py-(--mono-space-2)'),
+  code: cx(wraps, sized, 'before:font-mono-code before:text-mono-caption before:font-mono-regular py-(--mono-space-2)'),
+  value: cx(wraps, limited, 'py-(--mono-space-2)'),
+  cell: cx(wraps, limited, 'py-(--mono-space-0-5)'),
+} as const
+/** The header of the identifier wraps too, or its text makes the column wider. The arrow of the sort has its own space. */
+export const wrapHeader = cx(
+  wraps,
+  sized,
+  'py-(--mono-space-1) text-start [button>&]:[--dt-arrow-space:calc(var(--mono-data-table-sort-gap)+var(--mono-data-table-sort-icon))]',
+)
 
 /** The color and the figures of each type of value (data-table/values). */
 export const valueLook = {
@@ -215,6 +256,10 @@ export const valueLook = {
 
 /** The skeleton of a value: a line of text, not as wide as its column. */
 export const skeleton = { start: 'w-3/4 min-w-8', end: 'ms-auto w-1/2 min-w-8' } as const
+/** The second line of an item with no amount: its text is small (itemDetails). */
+export const skeletonDetails = 'text-mono-small'
+/** The place of the menu of an item: with one line of text, the menu gives the item its height. */
+export const skeletonActions = 'size-(--mono-size-control-md) shrink-0'
 
 /** The state that replaces the rows: a title, a text, and an action, at the center (data-table/states). */
 export const state = [
@@ -235,7 +280,10 @@ export const pager = 'flex flex-wrap items-center gap-(--mono-data-table-pager-c
 export const pagerPage = 'px-(--mono-data-table-pager-control-gap) text-center'
 
 // The list layout (data-table/list).
-export const list = 'flex flex-col in-data-[footer=none]:[&>:last-child]:[--dt-last-color:transparent]'
+export const list = [
+  belowBar,
+  'flex flex-col in-data-[footer=none]:[&>:last-child]:[--dt-last-color:transparent]',
+].join(' ')
 
 /** An item: the checkbox, the two lines of text, and the actions. The link or the checkbox covers the full item. */
 export const item = cx(
@@ -262,6 +310,7 @@ export const itemSelect = {
 export const itemActions = 'relative z-1 flex shrink-0 items-center'
 /** The footer of the list layout: the range, and Load more in its center. */
 export const listFooter = [
+  belowBar,
   'row-start-4 col-start-1 flex flex-col items-center gap-(--mono-data-table-state-gap)',
   'px-(--mono-data-table-toolbar-padding-inline) py-(--mono-data-table-toolbar-padding-block)',
   'text-mono-small text-mono-fg-2 tabular-nums',

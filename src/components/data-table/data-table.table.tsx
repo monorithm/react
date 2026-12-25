@@ -28,6 +28,7 @@ import {
   sortSide,
   stay,
   table,
+  wrapHeader,
 } from './data-table.variants'
 
 interface TableProps<Row> extends RowsProps<Row> {
@@ -82,9 +83,11 @@ export function TableRows<Row>(props: TableProps<Row>) {
                   onClick={() => props.onSort(column.id)}
                   className={cx(sortButton, sortSide[alignOf(column)])}
                 >
-                  {column.header}
+                  {i === 0 ? <IdentifierHeader text={column.header} /> : column.header}
                   <IconChevron data-part="arrow" className={sortArrow} />
                 </button>
+              ) : i === 0 ? (
+                <IdentifierHeader text={column.header} />
               ) : (
                 column.header
               )}
@@ -146,6 +149,15 @@ export function TableRows<Row>(props: TableProps<Row>) {
         ))}
       </tbody>
     </table>
+  )
+}
+
+/** The header of the identifier. It wraps, as the identifier does (data-table/header). */
+function IdentifierHeader({ text }: { text: string }) {
+  return (
+    <span data-text={text} className={wrapHeader}>
+      {text}
+    </span>
   )
 }
 

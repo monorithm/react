@@ -22,6 +22,8 @@ export interface DataTableMessages {
   selected: (count: number) => string
   clearSelection: string
   bulkActions: string
+  /** The name of the menu with the bulk actions that have no space in the bar. */
+  moreActions: string
   /** The header of the column of the actions. */
   actions: string
   /** The name of the menu of a row: "Actions for order 1048". */
@@ -62,6 +64,7 @@ export function englishMessages(number: (value: number) => string): DataTableMes
     selected: (count) => `${number(count)} selected`,
     clearSelection: 'Clear selection',
     bulkActions: 'Bulk actions',
+    moreActions: 'More actions',
     actions: 'Actions',
     rowActions: (row) => `Actions for ${row}`,
     range: (from, to, total) => (total === 0 ? 'No results' : `${number(from)}\u2013${number(to)} of ${number(total)}`),

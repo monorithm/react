@@ -1,6 +1,6 @@
 // The hooks of the Data table: the values that the app can control, the choice of the columns, the box that
 // scrolls, and the long press.
-import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef, useState } from 'react'
+import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 
 /** A value that the app controls, or a value that the component keeps. */
 export function useControlled<T>(value: T | undefined, initial: T, onChange: ((next: T) => void) | undefined): [T, (next: T) => void] {
@@ -32,29 +32,85 @@ export function keepHidden(key: string, hidden: readonly string[]): void {
   }
 }
 
+/** The header cells that stay at the start side: the checkbox, and the identifier. */
+function staysOf(head: Element | null): number {
+  let width = 0
+  for (const cell of head?.querySelector('tr')?.children ?? []) {
+    width += (cell as HTMLElement).offsetWidth
+    if (cell.tagName === 'TH') break
+  }
+  return width
+}
+
 /**
  * True when the content of the box is larger than the box. Then the box is a stop of Tab, and the arrow keys scroll it.
- * The box also gets its own width as --dt-box, for the longest identifier (data-table/header). The unit of a container
- * query cannot give it: a query container has no width in a parent that fits its content.
+ * The box also gets these sizes, before the user sees it:
+ * --dt-box: its own width, for the longest identifier (data-table/header). The unit of a container query cannot give it: a
+ * query container has no width in a parent that fits its content.
+ * --dt-head and --dt-stay: the header, and the columns that stay at the start side. A control that gets the focus is not
+ * under them (data-table/focus).
+ * --dt-height: its height with the last rows. It keeps this height while the next rows load (data-table/states).
  */
 export function useScrolls(box: RefObject<HTMLElement | null>, enabled: boolean): boolean {
   const [scrolls, setScrolls] = useState(false)
+  const measure = useEffectEvent(() => {
+    const element = box.current
+    if (!enabled || !element) return setScrolls(false)
+    const { style } = element
+    style.setProperty('--dt-box', `${element.clientWidth}px`)
+    const head = element.querySelector('thead')
+    style.setProperty('--dt-head', `${head?.offsetHeight ?? 0}px`)
+    style.setProperty('--dt-stay', `${staysOf(head)}px`)
+    if (element.getAttribute('aria-busy') !== 'true') style.setProperty('--dt-height', `${element.offsetHeight}px`)
+    setScrolls(element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)
+  })
+  // Each render can change a column or the rows, and the size of the box stays the same.
+  useLayoutEffect(() => measure())
   useEffect(() => {
     const element = box.current
-    if (!enabled || !element || typeof ResizeObserver === 'undefined') {
-      setScrolls(false)
-      return
-    }
-    const measure = () => {
-      element.style.setProperty('--dt-box', `${element.clientWidth}px`)
-      setScrolls(element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)
-    }
-    const observer = new ResizeObserver(measure)
+    if (!enabled || !element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measure())
     observer.observe(element)
     for (const child of element.children) observer.observe(child)
     return () => observer.disconnect()
   }, [box, enabled])
   return scrolls
+}
+
+/**
+ * The number of the first items of a row that have space in it. The others go into a menu at the end of the row
+ * (data-table/bulk). The items are the first children of the row. An item with no space stays in the row, but it is not
+ * visible and takes no space. Thus each item always has its width: a new text, density, or font needs no other render.
+ */
+export function useFitting(row: RefObject<HTMLElement | null>, count: number): number {
+  const [fit, setFit] = useState(count)
+  useLayoutEffect(() => {
+    const element = row.current
+    if (!element) return
+    const items = [...element.children].slice(0, count)
+    const measure = () => {
+      const style = getComputedStyle(element)
+      const gap = Number.parseFloat(style.columnGap) || 0
+      const menu = Number.parseFloat(style.getPropertyValue('--mono-size-control-md')) || 0
+      const sizes = items.map((item) => Number.parseFloat(getComputedStyle(item).width) || 0)
+      /** The width of the first items, with a gap after each item. */
+      const width = (number: number) => sizes.slice(0, number).reduce((sum, size) => sum + size + gap, 0)
+      let next = count
+      if (width(count) - gap > element.clientWidth) {
+        // A menu with one action only is not useful: it has two or more.
+        next = Math.max(count - 2, 0)
+        while (next > 0 && width(next) + menu > element.clientWidth) next--
+      }
+      setFit(next)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    // A new density, font, or text size also changes the count and Clear selection. Thus the row has a new width too.
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  })
+  return Math.min(fit, count)
 }
 
 /** The time of a long press, and the move that makes a scroll of it. The two platforms use half a second. */

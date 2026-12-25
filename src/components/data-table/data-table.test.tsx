@@ -114,12 +114,16 @@ describe('DataTable', () => {
 
   it('data-table/role: the caption tells the sort also when the user hides the sorted column', async () => {
     const user = userEvent.setup()
-    render(<Invoices rows={invoices(3)} />)
+    const { unmount } = render(<Invoices rows={invoices(3)} />)
     await user.click(button('Columns'))
     await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Date' }))
     expect(document.querySelector('caption')?.textContent).toBe('Invoices. Sorted by Date, descending')
     expect(document.querySelectorAll('thead th')).toHaveLength(5)
     expect(keys()).toEqual(['INV-102', 'INV-101', 'INV-100'])
+    // The list layout has no caption: the text is the description of the Sort menu.
+    unmount()
+    render(<Invoices rows={invoices(3)} layout="list" defaultView={{ sort: { column: 'date', direction: 'descending' }, hidden: ['date'] }} />)
+    expect(document.getElementById(button('Sort').getAttribute('aria-describedby') ?? '')?.textContent).toBe('Sorted by Date, descending')
   })
 
   it('data-table/role: the list layout is a list, and each value has its name', async () => {
@@ -257,6 +261,39 @@ describe('DataTable', () => {
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('button', { name: 'Close INV-101' })).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Invoices' }))
+  })
+
+  it('data-table/focus-stays: the user goes to a different control while the next rows load, and the focus stays there', async () => {
+    const user = userEvent.setup()
+    const at = (count: number) => <Invoices rows={sixty.slice(0, count)} layout="list" remote={{ total: 60 }} onLoadMore={() => undefined} />
+    const { rerender } = render(at(20))
+    await user.click(button('Load more'))
+    search().focus()
+    rerender(at(40))
+    expect(document.activeElement).toBe(search())
+    await user.click(button('Load more'))
+    rerender(at(60))
+    expect(document.activeElement?.closest('[data-row]')).toBe(document.querySelectorAll('[data-row]')[40])
+  })
+
+  it('data-table/focus-stays: a control of the toolbar selects rows, and the rows have the focus', async () => {
+    const user = userEvent.setup()
+    const Late = ({ layout }: { layout: 'table' | 'list' }) => {
+      const [selected, setSelected] = useState<readonly string[]>([])
+      const select = (
+        <button type="button" onClick={() => setSelected(['INV-159'])}>
+          Select the last one
+        </button>
+      )
+      return <Invoices layout={layout} selected={selected} onSelectedChange={setSelected} bulkActions={bulkActions} toolbar={select} />
+    }
+    for (const layout of ['table', 'list'] as const) {
+      const { unmount } = render(<Late layout={layout} />)
+      button('Select the last one').focus()
+      await user.keyboard('{Enter}')
+      expect(document.activeElement, layout).toBe(part('viewport'))
+      unmount()
+    }
   })
 
   it('data-table/sort: the first press sorts down, the second one up, and only the sorted column tells its direction', async () => {
@@ -412,6 +449,26 @@ describe('DataTable', () => {
     expect(checkbox('Select INV-159').getAttribute('aria-checked')).toBe('false')
   })
 
+  it('data-table/columns: in a dialog, the menu has the layer of the dialog, and an area behind it closes only the menu', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<Invoices />)
+    await user.click(button('Columns'))
+    await screen.findAllByRole('menuitemcheckbox')
+    expect(part('backdrop')).toBeNull()
+    unmount()
+    render(
+      <div data-testid="surface" className="z-(--mono-layer-dialog)">
+        <Invoices />
+      </div>,
+    )
+    await user.click(button('Columns'))
+    await screen.findAllByRole('menuitemcheckbox')
+    expect(part('backdrop')?.className).toContain('z-(--mono-layer-dialog)')
+    await user.click(part('backdrop') as HTMLElement)
+    await waitFor(() => expect(screen.queryByRole('menuitemcheckbox')).toBeNull())
+    expect(screen.getByTestId('surface')).toBeTruthy()
+  })
+
   it('data-table/columns: the menu has only the optional columns, and the choice stays for the next visit', async () => {
     const user = userEvent.setup()
     const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent)
@@ -494,6 +551,60 @@ describe('DataTable', () => {
     expect(range()).toBe('1-25 of 26')
   })
 
+  it('data-table/pages: while a row is not on the page, the footer shows, also with a smaller number of rows on a page', async () => {
+    const user = userEvent.setup()
+    // The first number is the default, and the user selects a smaller one.
+    const { unmount } = render(<Invoices rows={invoices(90)} pageSizes={[50, 25, 100]} />)
+    await user.click(button('Rows per page: 50'))
+    await user.click(await screen.findByRole('menuitem', { name: '25' }))
+    await user.click(chip(/Paid/))
+    expect(range()).toBe('1-25 of 30')
+    await user.click(button('Next page'))
+    expect(range()).toBe('26-30 of 30')
+    unmount()
+    // The server gives fewer rows than the smallest page has.
+    const onLoadMore = vi.fn()
+    render(<Invoices rows={invoices(10)} layout="list" remote={{ total: 20 }} onLoadMore={onLoadMore} />)
+    expect(range()).toBe('1-10 of 20')
+    await user.click(button('Load more'))
+    expect(onLoadMore).toHaveBeenCalledOnce()
+  })
+
+  it('data-table/pages: with remote, a page after the last one shows as a load, and the table asks for the last page', () => {
+    const onViewChange = vi.fn()
+    const at = (rows: Invoice[], total: number, page = 2) => <Invoices rows={rows} remote={{ total }} defaultView={{ page }} onViewChange={onViewChange} />
+    const { rerender, unmount } = render(at(invoices(1), 26))
+    expect(range()).toBe('26-26 of 26')
+    expect(onViewChange).not.toHaveBeenCalled()
+    // The user removed the only row of the page.
+    rerender(at([], 25))
+    expect(onViewChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ page: 1 }))
+    expect([announced(), parts('skeleton').length]).toEqual(['Loading', 1])
+    rerender(at(invoices(25), 25))
+    expect([keys().length, announced()?.replace('\u2013', '-')]).toEqual([25, '1-25 of 25'])
+    expect(onViewChange).toHaveBeenCalledOnce()
+    unmount()
+    // An address can have each page. It stays while the app does not know the total.
+    onViewChange.mockClear()
+    const { rerender: answer } = render(at([], 0, 9))
+    expect(onViewChange).not.toHaveBeenCalled()
+    answer(at([], 60, 9))
+    expect(onViewChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ page: 3 }))
+  })
+
+  it('data-table/pages: with remote, an answer with a smaller total gives one more call, and a wrong page gives no more calls', () => {
+    const asked: number[] = []
+    const VIEW = { search: '', status: null, sort: null, pageSize: 25, hidden: [] }
+    // The page and the total of the app change together.
+    const at = (page: number, total: number) => <Invoices rows={[]} remote={{ total }} view={{ ...VIEW, page }} onViewChange={(view) => asked.push(view.page)} />
+    const { rerender } = render(at(9, 60))
+    expect(asked).toEqual([3])
+    rerender(at(3, 50))
+    expect(asked).toEqual([3, 2])
+    for (const page of [7, 8, 9]) rerender(at(page, 50))
+    expect(asked).toEqual([3, 2])
+  })
+
   it('data-table/pages: with remote, the server gives the rows of the page and the total', async () => {
     const user = userEvent.setup()
     const onViewChange = vi.fn()
@@ -539,7 +650,7 @@ describe('DataTable', () => {
     const onRetry = vi.fn()
     const kind = () => part('state')?.dataset.kind
     const { rerender } = render(<Invoices state="loading" />)
-    expect(parts('skeleton')).toHaveLength(10)
+    expect(parts('skeleton')).toHaveLength(11)
     expect(screen.getByRole('region', { name: 'Invoices' }).getAttribute('aria-busy')).toBe('true')
     expect(search()).toBeTruthy()
     expect(screen.getAllByRole('columnheader')).toHaveLength(6)
@@ -561,6 +672,20 @@ describe('DataTable', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(6)
     await user.click(button('Try again'))
     expect(onRetry).toHaveBeenCalledOnce()
+  })
+
+  it('data-table/states: a load shows as many skeleton rows as there were rows', () => {
+    const { rerender } = render(<Invoices rows={invoices(3)} />)
+    rerender(<Invoices rows={[]} state="loading" />)
+    expect(parts('skeleton')).toHaveLength(3)
+    rerender(<Invoices />)
+    rerender(<Invoices rows={[]} state="loading" />)
+    expect(parts('skeleton')).toHaveLength(25)
+  })
+
+  it('data-table/states: the first load does not show more skeleton rows than a page has', () => {
+    render(<Invoices rows={[]} state="loading" defaultView={{ pageSize: 5 }} pageSizes={[5, 25]} />)
+    expect(parts('skeleton')).toHaveLength(5)
   })
 
   it('data-table/stale: after an error, no row and no count shows, and the filters stay', async () => {
@@ -599,7 +724,9 @@ describe('DataTable', () => {
       </MomentProvider>,
     )
     await user.click(button('Sort'))
-    await user.click(await screen.findByRole('menuitem', { name: /^Date, desc/ }))
+    // The rows have the sort descending. An item with no change emits nothing from the table.
+    await user.click(await screen.findByRole('menuitem', { name: /^Date, asc/ }))
+    expect(keys()[0]).toBe('INV-100')
     expect(events.filter((e) => e.moment === 'select').map((e) => e.source)).toEqual(['menu'])
   })
 

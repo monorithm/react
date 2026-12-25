@@ -25,10 +25,30 @@ beforeAll(async () => {
       removes: wide(900),
       code: wide(900),
       list: 'data-density="touch"',
+      bulk: wide(460),
+      picture: wide(900),
+      space: wide(700),
+      heads: wide(440),
+      many: wide(480),
+      loads: wide(700),
+      late: wide(480),
+      picks: wide(900),
+      notes: wide(900),
+      fields: wide(600),
+      labels: wide(520),
+      refresh: wide(390),
+      name: wide(390),
+      state: wide(390),
+      detail: wide(390),
     },
     `
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Button } from '@monorithm/react/components/button/button'
 import { DataTable } from '@monorithm/react/components/data-table/data-table'
+import { Dialog } from '@monorithm/react/components/dialog/dialog'
+import { Menu } from '@monorithm/react/components/menu/menu'
+import { Popover } from '@monorithm/react/components/popover/popover'
+import { Switch } from '@monorithm/react/components/switch/switch'
 const rows = Array.from({ length: 60 }, (_, i) => ({ id: 'INV-' + (100 + i), client: ['Harbor Office', 'Garden Studio', 'Green Field School'][i % 3], date: Date.UTC(2026, 0, 1 + i), status: ['paid', 'late'][i % 2], total: { minor: 1000 + i * 950, currency: 'EUR' } }))
 const columns = [
   { id: 'number', header: 'Invoice', type: 'text', value: (r) => r.id, href: (r) => '#' + r.id },
@@ -49,12 +69,72 @@ const Removes = () => {
   const [left, setLeft] = useState(rows.slice(0, 6))
   return table({ rows: left, footer: true, rowActions: (r) => ({ items: [{ label: 'Remove', onSelect: () => setLeft(left.filter((o) => o !== r)) }, { label: 'Copy', onSelect() {} }] }) })
 }
+// The test starts and stops the load of each of these tables.
+const Loads = (props) => {
+  const [state, setState] = useState('ready')
+  useEffect(() => void window.addEventListener('load-state', (event) => setState(event.detail)), [])
+  return table({ ...props, state })
+}
+// A menu, a popover, and a dialog of the toolbar select two rows. The first button of the popover does not close it.
+const Picks = () => {
+  const [selected, setSelected] = useState([])
+  const two = () => setSelected(['INV-104', 'INV-105'])
+  const toolbar = (
+    <>
+      <Menu label="Pick" items={[{ label: 'Two rows', onSelect: two }]} />
+      <Popover trigger={<Button>Rule</Button>} title="Select by a rule">
+        {({ close }) => (
+          <>
+            <Button onClick={two}>Preview</Button>
+            <Button onClick={() => [two(), close()]}>Apply</Button>
+          </>
+        )}
+      </Popover>
+      <Dialog trigger={<Button>Ask</Button>} title="Select two rows?" description="The last two rows." confirmLabel="Confirm" cancelLabel="Cancel" onConfirm={two} />
+    </>
+  )
+  return table({ rows: rows.slice(0, 6), selected, onSelectedChange: setSelected, toolbar })
+}
+// The label of the first action changes while the export runs.
+const Labels = () => {
+  const [label, setLabel] = useState('Export 0 %')
+  useEffect(() => void Object.assign(window, { label: setLabel }), [])
+  return table({ defaultSelected: ['INV-159'], bulkActions: [{ label, onSelect() {} }, ...three.slice(1)] })
+}
+const custom = (id, cell) => ({ id, header: id, type: 'custom', cell })
+const fields = [
+  custom('On', (r) => <Switch label={'On ' + r.id} />),
+  custom('Note', (r) => <input aria-label={'Note ' + r.id} size={6} />),
+  custom('Text', (r) => <textarea aria-label={'Text ' + r.id} rows={1} cols={6} />),
+  custom('Type', (r) => <select aria-label={'Type ' + r.id}><option>One</option></select>),
+]
+const note = <span style={{ whiteSpace: 'normal' }}>The client asked for a new invoice with the correct address of the office, and the team sends it on Monday.</span>
+// The test shows the table, and it reads each frame.
+const Late = () => {
+  const [on, setOn] = useState(false)
+  useEffect(() => void Object.assign(window, { show: () => setOn(true) }), [])
+  return on && table({ rows: files })
+}
+const many = rows.slice(0, 25).map((r) => ({ ...r, id: r.id + ' of the regional office with the notes of the team' }))
+const named = [{ ...columns[0], header: 'Document number of the supplier', sortable: true }, ...columns.slice(1)]
 const coded = [{ ...columns[0], code: true }, ...columns.slice(1)]
-const three = ['Export selected', 'Change the status', 'Delete'].map((label) => ({ label, onSelect() {} }))
+const three = ['Export selected', 'Change the status', 'Delete'].map((label) => ({ label, destructive: label === 'Delete', onSelect: (ids) => Object.assign(window, { done: label + ' ' + ids.length }) }))
 const cells = {
   long: table({ rows: files }), removes: <Removes />, code: table({ rows: rows.slice(0, 3), columns: coded, footer: false }),
   pointer: table(), narrow: table(), rtl: table(), touch: table(), light: table(),
-  loading: table({ state: 'loading' }), reduced: table(), list: table({ bulkActions: three }),
+  loading: table({ state: 'loading' }), reduced: table(), list: table({ bulkActions: three }), bulk: table({ bulkActions: three }),
+  picture: table({ rows: rows.slice(0, 3), columns: [{ ...columns[0], cell: (r) => <span style={{ display: 'flex' }}><i style={{ width: 40, height: 40 }} />{r.id}</span> }, ...columns.slice(1)] }),
+  // The first row has no name.
+  space: table({
+    rows: [...files.map((r, i) => ({ ...r, id: i === 1 ? 'The plan of the regional office for the next year, with the notes.pdf' : r.id })), { ...rows[9], id: 'none' }],
+    columns: [{ ...columns[0], value: (r) => (r.id === 'none' ? null : r.id) }, columns[4]],
+  }),
+  heads: table({ rows: rows.slice(0, 3), columns: named }), loads: <Loads rows={files} maxHeight="none" footer />, late: <Late />,
+  many: table({ rows: many, bulkActions: three }),
+  picks: <Picks />, notes: table({ rows: files, columns: [columns[0], custom('Note', () => note), columns[4]] }),
+  fields: table({ rows: rows.slice(0, 25), columns: [columns[0], ...fields] }), labels: <Labels />,
+  refresh: <Loads layout="list" />, name: <Loads layout="list" rows={rows.slice(0, 3)} columns={[columns[0]]} rowActions={undefined} />,
+  state: <Loads layout="list" rows={rows.slice(0, 3)} columns={[columns[0], columns[3]]} />, detail: <Loads layout="list" rows={rows.slice(0, 3)} columns={[columns[0], columns[1]]} />,
 }
 `,
   )
@@ -79,10 +159,16 @@ const token = (page: Page, id: string, name: string) =>
     return color
   }, name)
 
+/** Starts or stops the load of the tables that have a state. */
+const load = (page: Page, state: 'loading' | 'ready') => page.evaluate((detail) => void window.dispatchEvent(new CustomEvent('load-state', { detail })), state)
+
+// A computer with much other work is slow. The usual limit of one second is then too short.
+const SLOW = { timeout: 10_000, interval: 50 }
+
 // Each test has its own page. Thus the tests run at the same time.
 describe.concurrent('DataTable in Chrome', () => {
   it('data-table/header: the header stays at the top, and the identifier stays at the start side with a line at its end', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['narrow'] })
     const view = await box(page, `#narrow ${VIEW}`)
     const cell = `#narrow [data-row="INV-155"] [data-part="identifier"]`
     const before = await box(page, cell)
@@ -100,7 +186,7 @@ describe.concurrent('DataTable in Chrome', () => {
   })
 
   it('data-table/header: a long identifier wraps, and the user can scroll to each other column', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['long'] })
     await page.locator('#long').scrollIntoViewIfNeeded()
     const look = (width: number) =>
       page.locator('#long').evaluate(async (cell, w) => {
@@ -122,20 +208,163 @@ describe.concurrent('DataTable in Chrome', () => {
         view.scrollLeft = 0
         const name = long!.cells[1]!
         const [column, text] = [name, name.querySelector('bdi')!].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect]
-        return { seen: seen.size, share: text.width / view.clientWidth, inside: text.left >= column.left && text.right <= column.right && text.height < column.height, short: short!.offsetHeight, long: long!.offsetHeight }
+        return { seen: seen.size, scrolls: view.scrollWidth > view.clientWidth, share: text.width / view.clientWidth, inside: text.left >= column.left && text.right <= column.right && text.height < column.height, short: short!.offsetHeight, long: long!.offsetHeight }
       }, width)
     const width = await page.locator('#long').evaluate((cell) => (cell as HTMLElement).offsetWidth)
-    for (const w of [width, 800, 1240]) {
+    for (const [w, scrolls] of [[width, true], [800, true], [1240, false]] as const) {
       const now = await look(w)
-      expect(now, `${w} px`).toMatchObject({ seen: 7, inside: true, short: 44 })
-      expect(now.share, `${w} px`).toBeLessThanOrEqual(0.4)
-      expect(now.long, `${w} px`).toBeGreaterThan(44)
+      expect(now, `${w} px`).toMatchObject({ seen: 7, inside: true, short: 44, scrolls })
+      expect(now.share <= 0.4, `${w} px`).toBe(scrolls)
+      expect(now.long > 44, `${w} px`).toBe(scrolls)
     }
+  })
+
+  it('data-table/header: in a table with free space, a long identifier uses it, and the header of the identifier wraps too', async () => {
+    const page = await client.open({ only: ['space', 'heads', 'late', 'notes'] })
+    const look = (id: string) =>
+      page.locator(`#${id}`).evaluate((cell) => {
+        const view = cell.querySelector('[data-part="viewport"]')!
+        return { rows: [...cell.querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.offsetHeight).sort((a, b) => a - b), scrolls: view.scrollWidth > view.clientWidth, share: cell.querySelector<HTMLElement>('th')!.offsetWidth / view.clientWidth }
+      })
+    const { rows, scrolls, share } = await look('space')
+    // Two names have one line: one of them is wider than 40 percent of the box. The others are longer than the space. The
+    // first row has no name, and that changes nothing.
+    expect([scrolls, share > 0.6, rows.map((height) => height > 44)]).toEqual([false, true, [false, false, false, true, true, true]])
+    // A text of the app that wraps gets its part of the space. Thus the rows do not become very high.
+    const notes = await look('notes')
+    expect([notes.scrolls, notes.share < 0.6, Math.max(...notes.rows) < 120]).toEqual([false, true, true])
+    const heads = await look('heads')
+    expect([heads.scrolls, heads.share <= 0.4, heads.rows]).toEqual([true, true, [44, 44, 44]])
+    // The first frame has the final height.
+    const frames = await page.evaluate(
+      () =>
+        new Promise<number[]>((done) => {
+          const heights: number[] = []
+          const read = () => {
+            const table = document.querySelector<HTMLElement>('#late [data-mono]')
+            if (table) heights.push(table.offsetHeight)
+            if (heights.length < 4) requestAnimationFrame(read)
+            else done(heights)
+          }
+          requestAnimationFrame(read)
+          ;(window as unknown as { show: () => void }).show()
+        }),
+    )
+    expect(new Set(frames).size).toBe(1)
+  })
+
+  it('data-table/states: the footer does not move while the next rows load, in the table and in the list', async ({ expect }) => {
+    const page = await client.open({ only: ['loads', 'refresh', 'name', 'state', 'detail'] })
+    /** The height of the table without its footer, the number of skeletons, and the height of a row or of a skeleton. */
+    const read = (id: string) => () =>
+      page.locator(`#${id}`).evaluate((cell) => {
+        const top = (part: string) => cell.querySelector(`[data-part="${part}"]`)?.getBoundingClientRect().top ?? 0
+        const row = cell.querySelector<HTMLElement>('[data-row], [data-part="skeleton"]')!
+        return { rows: (top('footer') || top('load-more') || cell.getBoundingClientRect().bottom) - cell.getBoundingClientRect().top, skeletons: cell.querySelectorAll('[data-part="skeleton"]').length, row: row.getBoundingClientRect().height }
+      })
+    // The list has two pages after Load more.
+    await page.locator('#refresh').getByRole('button', { name: 'Load more' }).click()
+    await page.waitForSelector('#refresh [data-row]:nth-child(50)')
+    // An item with only a name, or with a name and a status, has one line. An item with a detail has two lines. The menu of an
+    // item can be higher than one line. The first list has no menu.
+    const all = [['loads', 5], ['refresh', 50], ['name', 3], ['state', 3], ['detail', 3]] as const
+    const before = await Promise.all(all.map(([id]) => read(id)()))
+    await load(page, 'loading')
+    // In the table, a row with a long name is higher than a skeleton row. The box keeps its height.
+    for (const [i, [id, skeletons]] of all.entries()) await expect.poll(read(id), { ...SLOW, message: id }).toEqual({ ...before[i], skeletons, ...(id === 'loads' && { row: 44 }) })
+    await load(page, 'ready')
+    for (const [i, [id]] of all.entries()) await expect.poll(read(id), { ...SLOW, message: id }).toEqual({ ...before[i], skeletons: 0 })
+    // A new search, status, sort, or number of rows gives the first page.
+    await page.locator('#refresh').getByRole('button', { name: 'Load more' }).click()
+    await page.waitForSelector('#refresh [data-row]:nth-child(50)')
+    await load(page, 'loading')
+    await page.locator('#refresh').getByRole('button', { name: /^Paid/ }).click()
+    await expect.poll(async () => (await read('refresh')()).skeletons, SLOW).toBe(25)
+  })
+
+  /** Goes back through the controls with Shift+Tab. The result has the controls that are below something else. */
+  const walk = async (page: Page, steps: number) => {
+    const hidden: string[] = []
+    for (let i = 0; i < steps; i++) {
+      await page.keyboard.press('Shift+Tab')
+      const covered = await page.evaluate(() => {
+        const e = document.activeElement as HTMLElement
+        const place = 'td, th, li, [data-part="chips"] button, [data-part="load-more"]'
+        const r = e.getBoundingClientRect()
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return e.closest(place) && e.closest(place) !== top?.closest(place) ? e.outerHTML.slice(0, 90) : null
+      })
+      if (covered) hidden.push(covered)
+    }
+    return hidden
+  }
+
+  it('data-table/focus: a control that gets the focus is not under the header or the identifier', async () => {
+    const page = await client.open({ only: ['many'] })
+    const cell = page.locator('#many')
+    await cell.locator('[data-row]:nth-child(14) [data-part="actions"] button').focus()
+    expect(await walk(page, 40)).toEqual([])
+    // The box shows its last columns. The header of a column in the middle is then behind the identifier.
+    await cell.getByRole('button', { name: 'Total' }).focus()
+    await scroll(page, 'many', 9999, 0)
+    expect(await walk(page, 2)).toEqual([])
+    // The browser does not scroll to a control that shows a small part. The table does: the control shows in full.
+    for (const part of [2, 20, 40]) {
+      await cell.getByRole('button', { name: 'Total' }).focus()
+      /** The space between the identifier and the header Date. With a number, the box first scrolls: this part of Date shows. */
+      const space = (shows?: number) =>
+        cell.evaluate((c, px) => {
+          const edge = c.querySelector('thead th')!.getBoundingClientRect().right
+          const date = [...c.querySelectorAll('thead button')].find((b) => b.textContent === 'Date')!
+          if (px !== undefined) c.querySelector('[data-part="viewport"]')!.scrollLeft += date.getBoundingClientRect().right - edge - px
+          return date.getBoundingClientRect().left - edge
+        }, shows)
+      expect(await space(part), `${part} px`).toBeLessThan(0)
+      await page.keyboard.press('Shift+Tab')
+      expect(await page.evaluate(() => document.activeElement?.textContent), `${part} px`).toBe('Date')
+      expect(await space(), `${part} px`).toBeGreaterThanOrEqual(0)
+    }
+    // A control that is already in view does not scroll the box.
+    const at = (selector: string) =>
+      cell.evaluate((c, s) => {
+        const view = c.querySelector('[data-part="viewport"]')!
+        view.scrollTo(120, 300)
+        c.querySelector<HTMLElement>(s)!.focus()
+        return [view.scrollLeft, view.scrollTop]
+      }, selector)
+    expect(await at('thead [role="checkbox"]')).toEqual([120, 300])
+    expect(await at('thead th:nth-child(4) button')).toEqual([120, 300])
+    expect(await at('[data-row]:nth-child(10) a')).toEqual([120, 300])
+  })
+
+  it('data-table/focus: a control of the app in a cell is not under the header', async () => {
+    const page = await client.open({ only: ['fields'] })
+    // A row has six controls: the checkbox, the link, a switch, an input, a text area, and a select. A row of 11 is in view.
+    await page.locator('#fields [data-row]:nth-child(14) select').focus()
+    expect(await walk(page, 50)).toEqual([])
+  })
+
+  it('data-table/focus: in the list, a control that gets the focus is not under the bulk bar', async () => {
+    const page = await client.open({ width: 390, only: ['list', 'bulk'] })
+    const cell = page.locator('#list')
+    await cell.getByRole('button', { name: 'Select', exact: true }).click()
+    await cell.locator('[data-part="item"]').first().click()
+    // From an item to the chips.
+    await cell.locator('[data-part="item"]:nth-child(14) [role="checkbox"]').focus()
+    expect(await walk(page, 18)).toEqual([])
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-part="chips"]') !== null)).toBe(true)
+    // From the next part of the page to Load more. Only the end of the list is in the window.
+    await cell.evaluate((c) => {
+      window.scrollTo(0, c.getBoundingClientRect().bottom + window.scrollY - 60)
+      c.nextElementSibling!.querySelector('input')!.focus({ preventScroll: true })
+    })
+    expect(await walk(page, 1)).toEqual([])
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-part'))).toBe('load-more')
   })
 
   it('data-table/focus-stays: the menu of a row removes the row, and the rows have the focus, in the table and in the list', async () => {
     for (const width of [1280, 390]) {
-      const page = await client.open({ width })
+      const page = await client.open({ width, only: ['removes'] })
       const active = (s: string) => document.activeElement === document.querySelector(s)
       /** The focus goes to the table, and it is still there after the menu is away. */
       const focusArrives = async () => {
@@ -162,8 +391,39 @@ describe.concurrent('DataTable in Chrome', () => {
     }
   })
 
+  it('data-table/focus-stays: a popup of the toolbar selects rows, and the rows have the focus when it closes', async ({ expect }) => {
+    for (const width of [1280, 390]) {
+      const page = await client.open({ width, only: ['picks', 'notes'] })
+      const cell = page.locator('#picks')
+      const now = () =>
+        page.evaluate((view) => ({ rows: document.activeElement === document.querySelector(view), toolbar: getComputedStyle(document.querySelector('#picks [data-part="toolbar"]')!).visibility }), `#picks ${VIEW}`)
+      /** Opens the popup and presses its control, with the keyboard. */
+      const press = async (trigger: string, action: string) => {
+        await cell.getByRole('button', { name: trigger, exact: true }).focus()
+        await page.keyboard.press('Enter')
+        await page.getByRole('menuitem', { name: action }).or(page.getByRole('button', { name: action })).focus()
+        await page.keyboard.press('Enter')
+        await cell.locator('[data-part="bulk-bar"]').waitFor()
+      }
+      for (const [trigger, action] of [['Pick', 'Two rows'], ['Rule', 'Apply'], ['Ask', 'Confirm']] as const) {
+        await press(trigger, action)
+        await expect.poll(now, { ...SLOW, message: `${trigger}, ${width} px` }).toEqual({ rows: true, toolbar: 'hidden' })
+        // The focus is still there after the end of the exit.
+        await page.waitForTimeout(400)
+        expect(await now(), `${trigger}, ${width} px`).toEqual({ rows: true, toolbar: 'hidden' })
+        await cell.getByRole('button', { name: 'Clear selection' }).click()
+      }
+      if (width === 390) continue
+      // The popover can stay open, and then the focus stays in it. A press on a different part of the page closes it.
+      await press('Rule', 'Preview')
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Preview')
+      await page.locator('#picks + div input').first().click()
+      await expect.poll(now, SLOW).toEqual({ rows: false, toolbar: 'hidden' })
+    }
+  })
+
   it('data-table/values: text aligns to the start side, and amounts align to the end side with their header', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['pointer', 'code'] })
     const amounts = await page.locator(`#pointer ${ROW} td:nth-child(6) bdi`).evaluateAll((els) => els.slice(0, 5).map((e) => e.getBoundingClientRect().right))
     expect(new Set(amounts.map(Math.round)).size).toBe(1)
     // The label of the header is above the amounts. The arrow is at its other side.
@@ -193,7 +453,7 @@ describe.concurrent('DataTable in Chrome', () => {
   })
 
   it('data-table/row: a row is 44 px high, and a selected row has the accent tint in the two themes', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['pointer', 'light', 'loading'] })
     for (const id of ['pointer', 'light']) {
       const heights = await page.locator(`#${id} ${ROW}`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
       expect(new Set(heights)).toEqual(new Set([44]))
@@ -215,7 +475,7 @@ describe.concurrent('DataTable in Chrome', () => {
   })
 
   it('data-table/bulk: the rows do not move when the bulk bar replaces the toolbar', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['pointer'] })
     const before = await box(page, `#pointer ${VIEW}`)
     const toolbar = await box(page, '#pointer [data-part="toolbar"]')
     await page.click('#pointer [data-row="INV-159"] [role="checkbox"]')
@@ -223,29 +483,106 @@ describe.concurrent('DataTable in Chrome', () => {
     expect(bar).toEqual(toolbar)
     expect((await box(page, `#pointer ${VIEW}`)).y).toBe(before.y)
     expect(await style(page, '#pointer [data-part="toolbar"]', 'visibility')).toBe('hidden')
-    // In the list layout, the bar has one row and does not cover the chips. Only its actions scroll.
-    for (const width of [390, 320]) {
-      const phone = await client.open({ width, hasTouch: true })
-      await phone.locator('#list').getByRole('button', { name: 'Select', exact: true }).click()
-      await phone.locator('#list [data-part="item"]').first().click()
-      const [list, under, chips] = await Promise.all(['bulk-bar', 'toolbar', 'chips'].map((p) => box(phone, `#list [data-part="${p}"]`)))
-      expect(list?.height).toBeLessThanOrEqual(under?.height ?? 0)
-      expect((list?.y ?? 0) + (list?.height ?? 0)).toBeLessThanOrEqual(chips?.y ?? 0)
-      const inside = () =>
-        phone.locator('#list [data-part="bulk-bar"]').evaluate((b) => {
-          const edge = b.getBoundingClientRect()
-          const actions = b.querySelector('[data-part="bulk-actions"]') as HTMLElement
-          const last = actions.lastElementChild as HTMLElement
-          const shows = (e: Element) => {
-            const r = e.getBoundingClientRect()
-            return r.left >= edge.left && r.right <= edge.right && [r.left + 2, r.right - 2].every((x) => e.contains(document.elementFromPoint(x, r.top + r.height / 2)))
-          }
-          return { ends: [b.firstElementChild, b.lastElementChild].every((e) => e && shows(e)), last: shows(last), scrolls: actions.scrollWidth > actions.clientWidth }
+  })
+
+  it('data-table/bulk: the bar has one row, and the actions with no space in it go into one menu', async ({ expect }) => {
+    /** The parts of the bar that the user sees in full, and the place of the bar. */
+    const read = (page: Page, id: string) =>
+      page.locator(`#${id}`).evaluate((cell) => {
+        const at = (part: string) => cell.querySelector(`[data-part="${part}"]`)?.getBoundingClientRect()
+        const [bar, toolbar, chips] = ['bulk-bar', 'toolbar', 'chips'].map(at)
+        const seen = [...cell.querySelectorAll('[data-part="bulk-bar"] button')].filter((button) => {
+          const r = button.getBoundingClientRect()
+          return r.left >= bar!.left && r.right <= bar!.right && [r.left + 2, r.right - 2].every((x) => button.contains(document.elementFromPoint(x, r.top + r.height / 2)))
         })
-      expect(await inside()).toEqual({ ends: true, last: false, scrolls: true })
-      await phone.locator('#list [data-part="bulk-actions"] button').last().focus()
-      expect(await inside()).toEqual({ ends: true, last: true, scrolls: true })
+        return {
+          names: seen.map((button) => button.getAttribute('aria-label') ?? button.textContent),
+          covers: bar!.height > toolbar!.height || (chips !== undefined && bar!.bottom > chips.top),
+        }
+      })
+    for (const [width, first] of [[390, ['Export selected']], [320, []]] as const) {
+      const page = await client.open({ width, hasTouch: true, only: ['list', 'bulk'] })
+      await page.locator('#list').getByRole('button', { name: 'Select', exact: true }).click()
+      await page.locator('#list [data-part="item"]').first().click()
+      await expect.poll(() => read(page, 'list'), { ...SLOW, message: `${width} px` }).toEqual({ names: [...first, 'More actions', 'Clear selection'], covers: false })
+      await page.locator('#list').getByRole('button', { name: 'More actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete' }).or(page.getByRole('dialog').getByRole('button', { name: 'Delete' })).click()
+      expect(await page.evaluate(() => (window as unknown as { done: string }).done)).toBe('Delete 1')
     }
+    // The table layout: a wider box shows more actions, and all of them when they fit.
+    const page = await client.open({ only: ['list', 'bulk'] })
+    await page.locator('#bulk [role="checkbox"]').nth(1).click()
+    const resize = (width: number) => page.locator('#bulk').evaluate((cell, w) => void (cell.style.width = `${w}px`), width)
+    await expect.poll(() => read(page, 'bulk'), SLOW).toEqual({ names: ['Export selected', 'More actions', 'Clear selection'], covers: false })
+    await resize(760)
+    await expect.poll(() => read(page, 'bulk'), SLOW).toEqual({ names: ['Export selected', 'Change the status', 'Delete', 'Clear selection'], covers: false })
+    await resize(460)
+    await expect.poll(() => read(page, 'bulk'), SLOW).toEqual({ names: ['Export selected', 'More actions', 'Clear selection'], covers: false })
+    // New sizes, for example for touch, give a new measurement.
+    await resize(600)
+    await expect.poll(async () => (await read(page, 'bulk')).names, SLOW).toHaveLength(4)
+    // data-table/focus-stays: the action with the focus goes into the menu, and then the open menu goes away.
+    const active = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)
+    await page.locator('#bulk').getByRole('button', { name: 'Delete' }).focus()
+    await page.locator('#bulk').evaluate((cell) => void (cell.dataset.density = 'touch'))
+    await expect.poll(() => read(page, 'bulk'), SLOW).toEqual({ names: ['Export selected', 'More actions', 'Clear selection'], covers: false })
+    expect(await active()).toBe('More actions')
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Delete' }).waitFor()
+    await resize(760)
+    await expect.poll(async () => (await read(page, 'bulk')).names, SLOW).toHaveLength(4)
+    await expect.poll(active, SLOW).toBe('Delete')
+  })
+
+  it('data-table/bulk: a new label does not close the menu of the actions, and a smaller density shows more actions', async ({ expect }) => {
+    const page = await client.open({ only: ['labels', 'bulk'] })
+    const names = (id: string) =>
+      page.locator(`#${id} [data-part="bulk-bar"] button`).evaluateAll((all) => all.filter((b) => getComputedStyle(b).visibility === 'visible').map((b) => b.getAttribute('aria-label') ?? b.textContent))
+    await expect.poll(() => names('labels'), SLOW).toEqual(['Export 0 %', 'More actions', 'Clear selection'])
+    await page.locator('#labels').getByRole('button', { name: 'More actions' }).click()
+    const item = page.getByRole('menuitem', { name: 'Delete' })
+    await item.focus()
+    await page.evaluate(() => (window as unknown as { label: (text: string) => void }).label('Export 10 %'))
+    await expect.poll(() => names('labels'), SLOW).toEqual(['Export 10 %', 'More actions', 'Clear selection'])
+    expect(await item.evaluate((e) => e.isConnected && e === document.activeElement)).toBe(true)
+    await page.keyboard.press('Escape')
+    // In each width, the bar has the same actions before a change of the density and after it.
+    await page.locator('#bulk [role="checkbox"]').nth(1).click()
+    for (const width of [410, 420, 430, 440, 450]) {
+      const change = (set: { width?: string; density?: string }) =>
+        page.locator('#bulk').evaluate(async (cell, { width: w, density }) => {
+          if (w) cell.style.width = w
+          if (density) cell.dataset.density = density
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+        }, set)
+      await change({ width: `${width}px` })
+      const before = await names('bulk')
+      await change({ density: 'touch' })
+      await change({ density: 'pointer' })
+      expect(await names('bulk'), `${width} px`).toEqual(before)
+    }
+  })
+
+  it('data-table/bulk: with a text of two times the size, no part of the bar is cut or below another part', async ({ expect }) => {
+    const page = await client.open({ only: ['bulk'] })
+    await page.evaluate(() => void (document.documentElement.style.fontSize = '200%'))
+    await page.locator('#bulk [role="checkbox"]').nth(1).click()
+    const widths = Array.from({ length: 30 }, (_, i) => 320 + 15 * i)
+    const bad = await page.locator('#bulk').evaluate(async (cell, all) => {
+      const found: string[] = []
+      for (const width of all) {
+        cell.style.width = `${width}px`
+        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+        const bar = cell.querySelector('[data-part="bulk-bar"]')!
+        const outer = bar.getBoundingClientRect()
+        const parts = [bar.firstElementChild!, ...bar.querySelectorAll('button')].filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => e.getBoundingClientRect())
+        if (parts.length < 3) found.push(`${width} px: ${parts.length} parts`)
+        if (parts.some((r) => r.left < outer.left || r.right > outer.right + 0.5 || r.bottom > outer.bottom + 0.5)) found.push(`${width} px: cut`)
+        if (parts.some((a, i) => parts.some((b, j) => i < j && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5))) found.push(`${width} px: covers`)
+      }
+      return found
+    }, widths)
+    expect(bad).toEqual([])
   })
 
   it('data-table/list: less than 768 px wide, each row is an item, the page does not scroll horizontally, and the chips scroll', async () => {
@@ -260,12 +597,18 @@ describe.concurrent('DataTable in Chrome', () => {
     const item = await box(page, '#list [data-part="item"]')
     const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('a')?.textContent, [item.x + 20, item.y + item.height - 4])
     expect(hit).toBe('INV-159')
+    // data-table/states: a skeleton item has the height of a real item.
+    for (const density of ['pointer', 'touch']) {
+      await page.evaluate((d) => document.querySelectorAll('#loading, #removes').forEach((cell) => cell.setAttribute('data-density', d)), density)
+      const heights = await Promise.all(['#loading [data-part="skeleton"]', '#removes [data-part="item"]'].map(async (s) => (await box(page, s)).height))
+      expect(heights[0], density).toBeCloseTo(heights[1] ?? 0, 1)
+    }
     await page.setViewportSize({ width: 768, height: 720 })
     await page.waitForSelector('#list table')
   })
 
   it('data-table/long-press: a touch of 500 ms selects the item and does not open its record', async () => {
-    const page = await client.open({ width: 390, hasTouch: true })
+    const page = await client.open({ width: 390, hasTouch: true, only: ['list'] })
     const cdp = await page.context().newCDPSession(page)
     const item = page.locator('#list [data-row="INV-159"]')
     await item.scrollIntoViewIfNeeded()
@@ -283,7 +626,7 @@ describe.concurrent('DataTable in Chrome', () => {
   })
 
   it('data-table/pages: with no footer, the container has the only line below the last row', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['removes', 'code'] })
     const none = 'rgba(0, 0, 0, 0)'
     /** The color of the line of each row, in the cell of the date. */
     const lines = (id: string) => page.locator(`#${id} ${ROW} td:nth-child(4)`).evaluateAll((all) => all.map((e) => getComputedStyle(e).boxShadow.match(/rgba?\([^)]*\)/g)?.at(-1)))
@@ -299,7 +642,7 @@ describe.concurrent('DataTable in Chrome', () => {
   })
 
   it('data-table/direction: right-to-left, the first column stays at the right, amounts align left, and the arrows mirror', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['narrow', 'rtl'] })
     const cell = '#rtl [data-row="INV-159"] [data-part="identifier"]'
     const before = await box(page, cell)
     const view = await box(page, `#rtl ${VIEW}`)
@@ -319,7 +662,9 @@ describe.concurrent('DataTable in Chrome', () => {
   })
 
   it('data-table/density: a row is 44 px in the two densities, and a target is 24 px for pointer and 44 px for touch', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['pointer', 'touch', 'picture'] })
+    // A picture of 40 px in the first column does not make its row higher.
+    expect((await box(page, `#picture ${ROW}`)).height).toBe(44)
     for (const [id, min] of [['pointer', 24], ['touch', 44]] as const) {
       expect((await box(page, `#${id} ${ROW}`)).height).toBe(44)
       const small = await page.locator(`#${id} [data-mono="data-table"]`).evaluate((table, size) => {
@@ -349,8 +694,8 @@ describe.concurrent('DataTable in Chrome', () => {
     }
   })
 
-  it('data-table/focus: a control has a ring of 2 px at 2 px, and the box of the rows has its ring inside', async () => {
-    const page = await client.open()
+  it('data-table/focus: a control has a ring of 2 px at 2 px, and the box of the rows has its ring inside', async ({ expect }) => {
+    const page = await client.open({ only: ['pointer'] })
     await page.locator('#pointer input[type="search"]').focus()
     const rings: Record<string, string[]> = {}
     for (let i = 0; i < 14; i++) {
@@ -366,20 +711,24 @@ describe.concurrent('DataTable in Chrome', () => {
     expect(rings.sort).toEqual(['solid', '2px', '2px', ring])
     expect(rings.A).toEqual(['solid', '2px', '2px', ring])
     expect(rings.viewport).toEqual(['solid', '2px', '-2px', ring])
-    // The arrow keys scroll the box.
-    await page.locator(`#pointer ${VIEW}`).focus()
-    await page.keyboard.press('ArrowDown')
-    await page.waitForFunction((s) => (document.querySelector(s)?.scrollTop ?? 0) > 0, `#pointer ${VIEW}`)
+    // The arrow keys scroll the box. In WebKit, the first key after a call of focus has no effect, also on a plain box.
+    const view = page.locator(`#pointer ${VIEW}`)
+    await view.focus()
+    const down = async () => {
+      await page.keyboard.press('ArrowDown')
+      return view.evaluate((el) => el.scrollTop)
+    }
+    await expect.poll(down, SLOW).toBeGreaterThan(0)
   })
 
   it('data-table/motion: the fill and the arrow change in 150 ms, and with reduced motion the arrow does not turn', async () => {
-    const page = await client.open()
+    const page = await client.open({ only: ['pointer', 'reduced'] })
     const arrow = '[data-sorted] [data-part="arrow"]'
     expect([await style(page, `#pointer ${ROW}`, 'transition-property'), await style(page, `#pointer ${ROW}`, 'transition-duration')]).toEqual(['background-color', '0.15s'])
     expect([await style(page, `#pointer ${arrow}`, 'transition-property'), await style(page, `#pointer ${arrow}`, 'transition-duration')]).toEqual(['rotate', '0.15s'])
     expect(await style(page, `#reduced ${arrow}`, 'transition-property')).toBe('none')
     expect(await style(page, `#reduced ${ROW}`, 'transition-property')).toBe('background-color')
-    const system = await client.open({ reducedMotion: 'reduce' })
+    const system = await client.open({ reducedMotion: 'reduce', only: ['pointer', 'reduced'] })
     expect(await style(system, `#pointer ${arrow}`, 'transition-property')).toBe('none')
   })
 })

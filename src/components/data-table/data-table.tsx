@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type FocusEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -16,6 +17,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
@@ -137,14 +139,19 @@ const START: DataTableView = { search: '', status: null, sort: null, page: 1, pa
 const DIRECTIONS: readonly DataTableDirection[] = ['descending', 'ascending']
 /** The attributes data-* and aria-* of the app: they go to the root. */
 const attributesOf = (props: object) => Object.fromEntries(Object.entries(props).filter(([name]) => /^(data|aria)-/.test(name)))
-/** The largest number of skeleton rows: more rows are out of the box. */
-const SKELETONS = 10
+/** The skeleton rows of the first load: they fill the box. */
+const SKELETONS = 11
 
 export function DataTable<Row>(props: DataTableProps<Row>) {
-  const { label, rows, rowId, columns, state = 'ready', locale, remote, bulkActions = [], rowActions, pageSizes = PAGE_SIZES, storageKey } = props
+  const { label, rows, rowId, columns, locale, remote, bulkActions = [], rowActions, pageSizes = PAGE_SIZES, storageKey } = props
+  // With remote, the server can tell that there are rows, and the rows of this page are not there: they load.
+  const isWaiting = props.state !== 'loading' && props.state !== 'error' && rows.length === 0 && remote !== undefined && remote.total > 0
+  const state = isWaiting ? 'loading' : (props.state ?? 'ready')
   const emit = useMoment('data-table')
   const captionId = useId()
   const box = useRef<HTMLDivElement>(null)
+  // After Load more, the focus goes to the first new row, when the row is there.
+  const newRow = useRef<number | null>(null)
   const narrow = useMediaQuery(media.belowTablet)
   const layout = props.layout ?? (narrow ? 'list' : 'table')
   const format = (value: number) => formatNumber(value, locale)
@@ -157,6 +164,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   /** data-table/first-page: a change of what the rows are gives the first page. */
   const changeRows = (next: Partial<DataTableView>) => {
     if (box.current) box.current.scrollTop = 0
+    newRow.current = null
     change({ page: 1, ...next })
   }
   const restore = useEffectEvent((key: string) => {
@@ -180,6 +188,15 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   const pages = pageCount(total, view.pageSize)
   const page = Math.min(view.page, pages)
   const from = (page - 1) * view.pageSize
+  // The page of the view does not exist, for example after the removal of the only row of the last page. With remote, the
+  // table then asks for the last page. With a total of 0, the app can have no answer yet, and the page of the address stays.
+  const isAfterLast = remote !== undefined && remote.total > 0 && (state === 'ready' || isWaiting) && view.page > pages
+  const showLast = useEffectEvent(() => change({ page: pages }))
+  useEffect(() => {
+    if (isAfterLast) showLast()
+    // The answer can have a smaller total, and its page is then also after the last one. The page of the view is not in the
+    // list: an app that always answers with a wrong page gets one call only.
+  }, [isAfterLast, pages])
   // With remote, the rows are the current page. In the list layout, they are all the pages that the app added.
   const shown =
     state !== 'ready'
@@ -191,6 +208,11 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         : remote && matched.length <= view.pageSize
           ? matched
           : matched.slice(from, from + view.pageSize)
+  // data-table/states: a load shows as many skeleton rows as there were rows. Thus the footer does not move. In the list
+  // layout, the rows can be more than one page. After a change of what the rows are, the first page loads.
+  const what = JSON.stringify([view.search, view.status, view.sort?.column, view.sort?.direction, view.pageSize])
+  const [last, setLast] = useState({ count: Math.min(view.pageSize, SKELETONS), what })
+  if (shown.length > 0 && (shown.length !== last.count || what !== last.what)) setLast({ count: shown.length, what })
   // data-table/stale: after an error, the counts are not current. While the first rows load, there are no counts.
   const counts = state === 'error' || (state === 'loading' && rows.length === 0 && !remote?.counts) ? undefined : remote ? remote.counts : countRows(found, status)
   const filtered = view.search.trim() !== '' || view.status !== null || props.filtered === true
@@ -222,20 +244,43 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   const focused = useRef<Element | null>(null)
   // The last control of the table that had the focus: the trigger of a popup of the app.
   const control = useRef<Element | null>(null)
-  // After Load more, the focus goes to the first new row, when the row is there.
-  const newRow = useRef<number | null>(null)
   useEffect(() => {
     const rowsBox = box.current
     if (!rowsBox) return
     const element = newRow.current === null ? undefined : rowsBox.querySelectorAll<HTMLElement>('[data-row]')[newRow.current]
     if (element) {
       newRow.current = null
-      ;(element.querySelector<HTMLElement>('a[href], [role="checkbox"]') ?? element).focus({ preventScroll: true })
+      // The user can go to a different control while the rows load. The focus then stays there.
+      const active = document.activeElement
+      const isAtButton = active?.matches('[data-part="load-more"]') && rowsBox.parentElement?.contains(active)
+      if (!active || active === document.body || isAtButton) (element.querySelector<HTMLElement>('a[href], [role="checkbox"]') ?? element).focus({ preventScroll: true })
     } else if (focused.current && !focused.current.isConnected) {
       focused.current = null
       if (document.activeElement === null || document.activeElement === document.body) rowsBox.focus({ preventScroll: true })
     }
   })
+
+  // The bulk bar covers the toolbar. A control of the toolbar can select rows: it goes away with its own action too. When a
+  // popup of the toolbar selects them, for example a menu, its button gets the focus after the popup, and gives it to the rows.
+  const toolbarBox = useRef<HTMLDivElement>(null)
+  const [popup, setPopup] = useState(false)
+  const leaveToolbar = () => {
+    if (toolbarBox.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true })
+  }
+  useLayoutEffect(() => {
+    if (bulk) leaveToolbar()
+  }, [bulk])
+  // A press out of the popup can move the focus to a different part of the page. The popup is then closed too. React gives the
+  // table each event of its popups before the document gets it.
+  const seen = useRef<Event | null>(null)
+  useEffect(() => {
+    if (!popup) return
+    const leave = (event: Event) => {
+      if (event !== seen.current) setPopup(false)
+    }
+    document.addEventListener('focusin', leave)
+    return () => document.removeEventListener('focusin', leave)
+  }, [popup])
 
   const clear = () => {
     anchor.current = null
@@ -264,7 +309,9 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   })()
 
   const start = layout === 'list' ? 0 : from
-  const single = total <= (pageSizes[0] ?? 0)
+  // The user can select each of the numbers of rows. Thus only the smallest one tells that there is one page.
+  const single = total <= Math.min(view.pageSize, ...pageSizes)
+  const more = state === 'ready' && shown.length < total
   const range = state === 'loading' ? text.loading : text.range(total === 0 ? 0 : start + 1, start + shown.length, total)
   // data-table/announce: one region tells all of it. Thus a new text replaces the old one.
   const announced = [message ? message.message.title : range, bulk ? text.selected(selected.length) : ''].filter(Boolean).join('. ')
@@ -348,7 +395,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     locale,
     text,
     sort: view.sort,
-    skeletons: state === 'loading' ? Math.min(view.pageSize, SKELETONS) : 0,
+    skeletons: state !== 'loading' ? 0 : what === last.what ? last.count : Math.min(view.pageSize, last.count),
     selectable,
     isSelected,
     onSelect: select,
@@ -358,7 +405,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
 
   // The footer stays while the data loads: the user can press Next two times, and the button keeps the focus.
   const unknown = state === 'loading' && total === 0
-  const hasFooter = !message && (!single || (props.footer ?? unknown))
+  const hasFooter = !message && (!single || more || (props.footer ?? unknown))
 
   return (
     <div
@@ -372,9 +419,18 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
       // A menu is in a portal, but its events come here too. While it has the focus, its trigger counts: the menu of a row
       // goes away with the row that it removes (data-table/focus-stays).
       onFocus={(event: FocusEvent) => {
+        seen.current = event.nativeEvent
         const inside = event.currentTarget.contains(event.target)
         if (inside) control.current = event.target
         focused.current = inside ? event.target : (triggerOf(event.target) ?? control.current)
+        const ofToolbar = toolbarBox.current?.contains(focused.current) === true
+        setPopup(!inside && ofToolbar)
+        // The popup can examine the focus after it gives it to its button. Thus the focus moves after that.
+        if (bulk && inside && ofToolbar) queueMicrotask(leaveToolbar)
+      }}
+      // Safari does not move the focus to a button at a press.
+      onPointerDown={(event: PointerEvent) => {
+        if (event.currentTarget.contains(event.target as Element)) control.current = event.target as Element
       }}
       onBlur={() => {
         focused.current = null
@@ -384,7 +440,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     >
       {empty ? null : (
         // data-table/bulk: the toolbar keeps its place under the bulk bar. Thus the rows do not move.
-        <div data-part="toolbar" data-covered={bulk ? '' : undefined} className={toolbar}>
+        <div ref={toolbarBox} data-part="toolbar" data-covered={bulk ? (popup ? 'popup' : '') : undefined} className={toolbar}>
           {controls}
         </div>
       )}
@@ -452,7 +508,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         <LoadMore
           text={text}
           range={range}
-          more={state === 'ready' && shown.length < total}
+          more={more}
           loading={props.loadingMore === true}
           onLoad={() => {
             newRow.current = shown.length
@@ -496,6 +552,7 @@ interface BoxProps {
  */
 function Box({ box, label, layout, busy, maxHeight, children }: BoxProps) {
   const scrolls = useScrolls(box, layout === 'table')
+  const afterPress = useAfterPress()
   return (
     <div
       ref={box}
@@ -507,6 +564,12 @@ function Box({ box, label, layout, busy, maxHeight, children }: BoxProps) {
       style={layout === 'table' ? ({ maxHeight: maxHeight ?? 'var(--mono-data-table-viewport-max-height)' } as CSSProperties) : undefined}
       // data-table/header: a line at the end of the identifier shows that the other columns are under it.
       onScroll={(event) => event.currentTarget.toggleAttribute('data-scrolled', Math.abs(event.currentTarget.scrollLeft) > 0)}
+      // data-table/focus: when a small part of a control is in view, the browser does not scroll to it. A press of a pointer on
+      // a text field ends first, thus the field does not move away from the pointer.
+      onFocus={({ target, currentTarget }) => {
+        if (target === currentTarget || !currentTarget.contains(target) || !target.matches(':focus-visible')) return
+        afterPress(() => target.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' }))
+      }}
       className={viewport[layout]}
     >
       {children}
