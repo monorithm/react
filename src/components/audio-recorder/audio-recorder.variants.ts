@@ -96,7 +96,7 @@ export const slideArmed = 'min-w-0 text-mono-danger-text'
 export const message = 'min-w-0 text-mono-small text-[color:var(--recorder-text,var(--mono-color-role-fg-muted))] wrap-anywhere'
 export const messageInRow = 'flex-1'
 /** audio-recorder/error: with a field, the text is on its own line above the row. */
-export const messageAbove = 'basis-full rounded-mono-md bg-[color:var(--recorder-fill)] p-(--mono-space-2)'
+export const messageAbove = `basis-full rounded-mono-md bg-[color:var(--recorder-fill)] p-(--mono-space-2) ${EDGE}`
 /** The text of a recording that stopped. In a small space, the controls go below it. */
 export const stoppedText = 'min-w-0 text-mono-small text-mono-fg-muted wrap-anywhere'
 /** The two controls stay together at the end side. In a narrow row with a large text, they are one below the other. */

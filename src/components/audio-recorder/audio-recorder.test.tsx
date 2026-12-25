@@ -4,8 +4,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -299,11 +302,13 @@ describe('AudioRecorder', () => {
   })
 
   it('audio-recorder/keyboard: in the hold form, a key starts the two controls, and the focus goes there and back', async () => {
-    const { onSend } = setup({ mode: 'hold' })
+    const { onSend, moments } = setup({ mode: 'hold' })
     act(() => mic().focus())
     // The click of a key, a screen reader, or a switch has no press of a pointer.
     fireEvent.click(mic(), { detail: 0 })
     await advance(1000)
+    // audio-recorder/moment: a key gives the same moment as a finger.
+    expect(moments()).toEqual(['press'])
     expect(screen.queryByRole('button', { name: 'Record audio' })).toBeNull()
     expect(document.activeElement).toBe(button('Stop and send'))
     fireEvent.click(button('Stop and send'), { detail: 0 })
@@ -441,6 +446,8 @@ describe('AudioRecorder', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Message' }).value).toBe('Hello, my draft')
     // The text has its own line and its own fill. The field has no problem, thus the row has no fill.
     expect([part('message')?.className.includes('basis-full'), part('message')?.className.includes('bg-[color:var(--recorder-fill)]')]).toEqual([true, true])
+    // audio-recorder/forced-colors: an edge shows the text, because its fill goes away.
+    expect(part('message')?.className).toContain(EDGE)
     expect(root().className).toContain('data-[state=error]:[--recorder-row:transparent]')
   })
 
@@ -456,11 +463,42 @@ describe('AudioRecorder', () => {
     expect([root().dataset.state, screen.getByRole<HTMLInputElement>('textbox').value]).toEqual(['idle', 'Hello'])
   })
 
+  it('audio-recorder/hold: the app can remove the message field at the start, and the microphone gets the focus', async () => {
+    const App = () => {
+      const [recording, setRecording] = useState(false)
+      return <AudioRecorder mode="hold" onSend={() => {}} onStart={() => setRecording(true)} field={recording ? null : <input aria-label="Message" />} />
+    }
+    render(<App />)
+    act(() => screen.getByRole('textbox').focus())
+    await press()
+    expect([root().dataset.state, document.activeElement]).toEqual(['recording', mic()])
+  })
+
   it('audio-recorder/keyboard: a key that repeats in the message field writes text, and on the microphone it does nothing', () => {
-    setup({ mode: 'toggle', field: <textarea aria-label="Message" /> })
+    // React gives the keys of a popup to the recorder too, although the popup is not in the row.
+    const field = (
+      <>
+        <textarea aria-label="Message" />
+        {createPortal(<textarea aria-label="Popup" />, document.body)}
+      </>
+    )
+    setup({ mode: 'toggle', field })
     const repeated = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Enter', repeat: true })
     // The result is false when the recorder stops the key.
-    expect([repeated(screen.getByRole('textbox')), repeated(mic())]).toEqual([true, false])
+    expect([...screen.getAllByRole('textbox').map(repeated), repeated(mic())]).toEqual([true, true, false])
+  })
+
+  it('audio-recorder/keyboard: an Escape for the input method of the message field does not cancel', async () => {
+    // The browser asks for the microphone, and the user writes.
+    ask.mockReturnValueOnce(new Promise(() => {}))
+    const { onCancel } = setup({ mode: 'toggle', field: <input aria-label="Message" /> })
+    await startToggle()
+    const escape = (fields: object) => {
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape', ...fields })
+      return root().dataset.state
+    }
+    // Safari gives the key code 229 in place of isComposing.
+    expect([escape({ isComposing: true }), escape({ keyCode: 229 }), escape({}), onCancel.mock.calls.length]).toEqual(['asking', 'asking', 'idle', 0])
   })
 
   it('audio-recorder/role: a field that is empty is no part of the row, and a translation that is missing keeps the English text', () => {

@@ -138,11 +138,15 @@ export function AudioRecorder({
     shown.current = withControls
   }, [withControls])
 
-  // The field goes away with the start of a recording. A finger does not move the focus from it, thus the recorder does. The
-  // user did not use the keyboard for this, thus the microphone shows no focus ring.
+  // The field goes away with the start of a recording, or the app removes it. A finger does not move the focus from it, thus
+  // the recorder does. The user did not use the keyboard for this, thus the microphone shows no focus ring.
+  const typing = useRef(false)
   useLayoutEffect(() => {
-    if (recording && fieldRef.current?.contains(document.activeElement)) microphoneRef.current?.focus({ preventScroll: true, focusVisible: false })
-  }, [recording])
+    const { activeElement, body } = document
+    const inField = fieldRef.current?.contains(activeElement) ?? false
+    if (recording && (inField || (typing.current && activeElement === body))) microphoneRef.current?.focus({ preventScroll: true, focusVisible: false })
+    typing.current = inField
+  }, [phase, recording])
 
   // audio-recorder/density: the field goes away during a recording, and the row keeps the height that the field gave it. The
   // field still shows while the browser asks for the microphone.
