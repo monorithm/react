@@ -3,7 +3,7 @@
 import { Button as Base } from '@base-ui/react/button'
 import { type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type Ref, useId } from 'react'
 import { ButtonSpinner } from './button.spinner'
-import { buttonBase, buttonHeights, buttonIcon, buttonLayer, buttonPaddings, buttonVariants, type Size } from './button.variants'
+import { buttonBase, buttonHeights, buttonIcon, buttonLabel, buttonLayer, buttonPaddings, buttonVariants, type Size } from './button.variants'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 
@@ -86,6 +86,7 @@ export function Button(props: ButtonProps) {
       data-variant={variant}
       data-size={size}
       data-loading={loading || undefined}
+      aria-busy={loading || undefined}
       type={type}
       // button/disabled and button/loading: the button stays in the focus order and keeps the focus. Base UI stops the press.
       disabled={disabled || loading}
@@ -105,19 +106,21 @@ export function Button(props: ButtonProps) {
         variant !== 'link' && '[--btn-press:var(--mono-scale-press)]',
         'rounded-mono-md [--btn-border-width:var(--mono-button-border)]',
         size === 'sm' ? 'text-mono-small' : 'text-mono-body',
-        block ? 'flex w-full' : 'inline-flex',
+        block ? 'flex w-full' : 'inline-flex max-w-full',
         className,
       )}
     >
       {/* button/loading: the two layers share one cell of a grid. Thus the button keeps the width of the wider layer. */}
-      <span className="grid">
+      <span className="grid min-w-0">
         <span className={cx(buttonLayer, loading && 'invisible')} aria-hidden={loading || undefined}>
           {startIcon ? (
             <span aria-hidden="true" data-part="start-icon" className={buttonIcon}>
               {startIcon}
             </span>
           ) : null}
-          <span data-part="label">{children}</span>
+          <span data-part="label" className={buttonLabel}>
+            {children}
+          </span>
           {endIcon ? (
             <span aria-hidden="true" data-part="end-icon" className={buttonIcon}>
               {endIcon}
@@ -127,7 +130,7 @@ export function Button(props: ButtonProps) {
         {props.loadingLabel !== undefined ? (
           <span className={cx(buttonLayer, !loading && 'invisible')} aria-hidden={!loading || undefined} data-part="activity">
             <ButtonSpinner />
-            <span>{props.loadingLabel}</span>
+            <span className={buttonLabel}>{props.loadingLabel}</span>
           </span>
         ) : null}
       </span>
