@@ -30,6 +30,8 @@ export const chipStates = {
     '[--btn-border:var(--mono-color-role-line)] [--btn-label:var(--mono-color-role-fg-2)]',
     // chip/hover: the hover fill and the label in the body text color. Tailwind puts hover: in @media (hover: hover).
     '[--btn-fill-hover:var(--mono-color-role-hover)] not-data-[disabled]:hover:[--btn-label:var(--mono-color-role-fg)]',
+    // menu/trigger and popover/trigger-look: a chip keeps this look while its menu or its popover is open.
+    'aria-expanded:[--btn-label:var(--mono-color-role-fg)]',
     // chip/press: the chip has no pressed fill. At pointer down the fill stays: no fill on a phone, the hover fill on a
     // device with hover.
     '[--btn-fill-pressed:transparent] not-data-[disabled]:hover:[--btn-fill-pressed:var(--mono-color-role-hover)]',
