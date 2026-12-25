@@ -1,6 +1,6 @@
 // @vitest-environment node
-// The browser test of the Navigation rail in a real Chrome, with the component live: the sizes, the marks, the count, the
-// press, the focus ring, the scroll, the direction, the themes, and the forced colors. Each test name starts with the id
+// The browser test of the Navigation rail in a real Chrome, with the component live. It examines the sizes, the marks, the count,
+// the press, the focus ring, the scroll, the direction, the themes, and the forced colors. Each test name starts with the id
 // of a clause of ir/contracts/navigation-rail.json.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -13,11 +13,11 @@ import { NavigationRail } from '@monorithm/react/components/navigation-rail'
 import { IconBox } from '@monorithm/react/icons'
 
 const icon = <IconBox />
-const at = (count = 12) => (
+const at = (count = 12, current = 'home') => (
   <>
     <NavigationRail
       label="Main"
-      current="home"
+      current={current}
       primary="create"
       destinations={[
         { value: 'home', label: 'Home', icon, href: '#a' },
@@ -30,7 +30,7 @@ const at = (count = 12) => (
     <div className="content" style={{ flex: 1 }} />
   </>
 )
-const cells = { pointer: at(), touch: at(), rtl: at(), light: at(), dark: at(), reduced: at(), many: at(1200), 'many-rtl': at(1200), low: at() }
+const cells = { pointer: at(), touch: at(), rtl: at(), light: at(), dark: at(), reduced: at(), many: at(1200), 'many-rtl': at(1200), create: at(12, 'create'), news: at(12, 'long'), off: at(12, 'off'), orders: at(12, 'orders'), low: at() }
 `
 const attrs = (more: string, height = 480) => `${more} style="display:flex;height:${height}px;width:400px"`
 let client: Client
@@ -48,6 +48,11 @@ beforeAll(async () => {
       low: attrs('', 150),
       many: attrs(''),
       'many-rtl': attrs('dir="rtl"'),
+      // The current destination is the primary one, it has a dot or a count, or it is disabled.
+      create: attrs(''),
+      news: attrs(''),
+      off: attrs(''),
+      orders: attrs(''),
     },
     sample,
   )
@@ -94,11 +99,14 @@ describe('Navigation rail in Chrome', () => {
 
   it('navigation-rail/current: the selected fill in a shape of 44 by 28 px, and the strong weight', async () => {
     const mark = await box(page, inside('dark', 1, 'mark'))
-    expect([mark.width, mark.height]).toEqual([44, 28])
+    expect([mark.width, mark.height, await style(page, inside('dark', 1, 'mark'), 'border-top-left-radius')]).toEqual([44, 28, '999px'])
     expect(await style(page, inside('dark', 1, 'mark'), 'background-color')).toBe('rgb(37, 37, 37)')
     expect(await style(page, inside('light', 1, 'mark'), 'background-color')).toBe('rgb(235, 235, 235)')
     expect(await style(page, item('light', 1), 'color')).toBe('rgb(10, 10, 10)')
     expect([await style(page, `${inside('dark', 1, 'label')} > :first-child`, 'font-weight'), await style(page, `${inside('dark', 3, 'label')} > :first-child`, 'font-weight')]).toEqual(['500', '400'])
+    // A disabled destination can be the current page. Its content has the disabled opacity.
+    const [off, own] = [inside('off', 5, 'mark'), item('off', 5)]
+    expect(await styles(page, [off, 'background-color'], [off, 'opacity'], [own, 'color'])).toEqual(['rgb(37, 37, 37)', '0.4', 'rgb(245, 245, 245)'])
   })
 
   it('navigation-rail/primary: the primary fill in the same shape; each icon has 24 px and the color of its label', async () => {
@@ -107,6 +115,9 @@ describe('Navigation rail in Chrome', () => {
     expect(await style(page, inside('dark', 2, 'mark'), 'background-color')).toBe('rgb(245, 245, 245)')
     expect(await style(page, inside('dark', 2, 'icon'), 'color')).toBe('rgb(20, 20, 20)')
     expect((await box(page, inside('dark', 2, 'mark'))).width).toBe(44)
+    // It keeps the primary fill when it is the current one. Its label then shows the state.
+    const [mark, label] = [inside('create', 2, 'mark'), `${inside('create', 2, 'label')} > :first-child`]
+    expect(await styles(page, [mark, 'background-color'], [label, 'color'], [label, 'font-weight'])).toEqual(['rgb(245, 245, 245)', 'rgb(245, 245, 245)', '500'])
   })
 
   it('navigation-rail/target: 60 px wide and 44 px high or more in each density', async () => {
@@ -146,9 +157,16 @@ describe('Navigation rail in Chrome', () => {
   it('navigation-rail/forced-colors: system colors show the current destination, the dot, and the focus ring', async () => {
     const own = await client.open()
     const system = await forceColors(own)
-    await expect
-      .poll(() => styles(own, [inside('dark', 1, 'mark'), 'background-color'], [inside('dark', 1, 'icon'), 'color'], [inside('dark', 4, 'dot'), 'background-color']))
-      .toEqual([system.Highlight, system.HighlightText, system.LinkText])
+    /** Each color changes in 150 ms. */
+    const shows = (...pairs: Parameters<typeof styles>[1][]) => expect.poll(() => styles(own, ...pairs), { timeout: 10_000 })
+    await shows([inside('dark', 1, 'mark'), 'background-color'], [inside('dark', 1, 'icon'), 'color'], [inside('dark', 4, 'dot'), 'background-color']).toEqual([system.Highlight, system.HighlightText, system.LinkText])
+    // The primary destination is the current one, or the current one has a dot or a count.
+    await shows([inside('create', 2, 'mark'), 'background-color'], [inside('create', 2, 'icon'), 'color']).toEqual([system.Highlight, system.HighlightText])
+    const [dot, count] = [inside('news', 4, 'dot'), inside('orders', 3, 'count')]
+    await shows([dot, 'background-color'], [count, 'background-color'], [count, 'color']).toEqual([system.HighlightText, system.HighlightText, system.Highlight])
+    // Their ring has the color of the mark.
+    for (const sign of [dot, count]) expect(await style(own, sign, 'box-shadow')).toContain(system.Highlight)
+    expect(await style(own, inside('dark', 2, 'mark'), 'background-color')).not.toBe(system.Highlight)
     expect(await style(own, inside('dark', 3, 'mark'), 'background-color')).not.toBe(system.Highlight)
     await own.locator(item('dark', 2)).focus()
     await own.keyboard.press('Shift+Tab')
@@ -157,19 +175,26 @@ describe('Navigation rail in Chrome', () => {
     expect(await style(own, item('dark', 1), 'outline-color')).not.toBe('rgb(92, 163, 255)')
   })
 
-  it('navigation-rail/hover: the mark has the hover fill, in 150 ms', async () => {
+  it('navigation-rail/hover: the mark has the hover fill in 150 ms, and the current and the primary destination keep their fill', async () => {
     await page.locator(item('dark', 3)).hover()
     await page.waitForTimeout(200)
     expect(await style(page, inside('dark', 3, 'mark'), 'background-color')).toBe('rgb(30, 30, 30)')
-    expect(await style(page, item('dark', 3), 'color')).toBe('rgb(245, 245, 245)')
+    expect(await styles(page, [item('dark', 3), 'color'], [inside('dark', 3, 'mark'), 'transition-duration'])).toEqual(['rgb(245, 245, 245)', '0.15s'])
+    for (const [n, fill] of [[1, 'rgb(37, 37, 37)'], [2, 'rgb(245, 245, 245)']] as const) {
+      await page.locator(item('dark', n)).hover()
+      await page.waitForTimeout(200)
+      expect([n, await style(page, inside('dark', n, 'mark'), 'background-color')]).toEqual([n, fill])
+    }
   })
 
-  it('navigation-rail/press: the scale goes to 0.97, and reduced motion has no scale', async () => {
-    for (const [id, scale] of [['dark', '0.97'], ['reduced', '1']] as const) {
+  it('navigation-rail/press: the scale goes to 0.97 in 100 ms, and reduced motion has no scale', async () => {
+    const system = await client.open({ reducedMotion: 'reduce' })
+    for (const [page, id, scale] of [[await client.open(), 'dark', '0.97'], [system, 'dark', '1'], [await client.open(), 'reduced', '1']] as const) {
       await page.locator(item(id, 3)).hover()
       await page.mouse.down()
       await page.waitForTimeout(200)
-      expect(await style(page, item(id, 3), 'scale')).toBe(scale)
+      // The color, then the scale.
+      expect(await styles(page, [item(id, 3), 'scale'], [item(id, 3), 'transition-duration'])).toEqual([scale, '0.15s, 0.1s'])
       await page.mouse.move(0, 0)
       await page.mouse.up()
     }

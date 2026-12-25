@@ -24,12 +24,14 @@ export const destination = [
   '[transition-property:color,scale] [transition-duration:var(--mono-duration-fast),var(--mono-duration-press)] ease-(--mono-easing-standard)',
 ].join(' ')
 
+// navigation-rail/disabled: the content has the disabled opacity. The focus ring stays visible.
+const disabled = 'cursor-not-allowed *:opacity-(--mono-opacity-disabled)'
 /** The state of a destination. The component picks one of them, thus two classes never set the same property. */
 export const destinations = {
   default: 'cursor-pointer text-mono-fg-2 hover:text-mono-fg-strong',
   current: 'cursor-pointer text-mono-fg-strong',
-  // navigation-rail/disabled: the content has the disabled opacity. The focus ring stays visible.
-  disabled: 'cursor-not-allowed text-mono-fg-2 *:opacity-(--mono-opacity-disabled)',
+  disabled: `${disabled} text-mono-fg-2`,
+  disabledCurrent: `${disabled} text-mono-fg-strong`,
 } as const
 
 /** The mark: a round shape of 44 by 28 px behind the icon (navigation-rail/current). */
@@ -37,14 +39,21 @@ export const mark = [
   'relative inline-flex h-(--mono-navigation-rail-mark-height) w-(--mono-navigation-rail-mark-width) shrink-0 items-center justify-center rounded-mono-full',
   'transition-[background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
 ].join(' ')
+// With forced colors, the browser removes the fill. The system colors then show the current destination.
+const system = [
+  'forced-colors:forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]',
+  // The ring of a count or of a dot has the color that is behind it.
+  'forced-colors:[--rail-ring:Highlight]',
+].join(' ')
 export const marks = {
   default: 'group-hover/rail:bg-mono-hover',
-  // With forced colors, the browser removes the fill. The system colors then show the current destination.
-  current: 'bg-mono-selected forced-colors:forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]',
+  current: `bg-mono-selected ${system}`,
   disabled: '',
-  // navigation-rail/primary: the primary fill in the same shape.
-  primary: 'bg-mono-primary text-mono-primary-fg',
+  disabledCurrent: `bg-mono-selected ${system}`,
 } as const
+/** navigation-rail/primary: the primary fill in the same shape, also when the primary destination is the current one. */
+const primary = 'bg-mono-primary text-mono-primary-fg'
+export const primaryMarks = { default: primary, current: `${primary} ${system}` } as const
 
 export const glyph = 'inline-flex size-(--mono-size-icon-nav) items-center justify-center [&>svg]:size-full'
 /** An icon that points forward or back mirrors in right-to-left. An icon of a real object keeps its form. */
@@ -57,7 +66,7 @@ export const labelLayer = 'col-start-1 row-start-1'
 
 /** navigation-rail/count: at the top of the icon, on the end side, with a ring of 2 px in the background color. */
 const place = 'pointer-events-none absolute top-(--mono-navigation-rail-count-offset-top) start-[calc(50%+var(--mono-navigation-rail-count-offset-start))]'
-const ring = 'shadow-[0_0_0_var(--mono-navigation-rail-count-ring)_var(--mono-color-role-bg)]'
+const ring = 'shadow-[0_0_0_var(--mono-navigation-rail-count-ring)_var(--rail-ring,var(--mono-color-role-bg))]'
 /**
  * The space of the count ends before the line of the rail. A short count is at the start of this space. A long count, for
  * example 99+, is wider. Then it goes out at the start side, and the rail does not cut it.
@@ -67,4 +76,9 @@ export const countPlace = [
   'end-[calc(var(--mono-navigation-rail-count-ring)-(var(--mono-size-rail)-var(--mono-navigation-rail-line)-var(--mono-navigation-rail-mark-width))/2)]',
 ].join(' ')
 export const countBadge = `me-auto ${ring}`
-export const dot = `${place} ${ring} size-(--mono-navigation-rail-dot-size) rounded-mono-full bg-mono-accent forced-colors:bg-[LinkText]`
+const dot = `${place} ${ring} size-(--mono-navigation-rail-dot-size) rounded-mono-full bg-mono-accent`
+/** navigation-rail/forced-colors: the dot has the color of the icon that it is on. */
+export const dots = {
+  default: `${dot} forced-colors:bg-[LinkText]`,
+  current: `${dot} forced-colors:bg-[HighlightText]`,
+} as const
