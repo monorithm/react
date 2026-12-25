@@ -39,6 +39,27 @@ const set = (
     <Chip className="b">B</Chip>
   </ChipGroup>
 )
+const LONG = 'A filter with a very long name that does not go on one line or on two lines of a narrow window'
+const long = (
+  <ChipGroup label="Filters">
+    <Chip className="filter" defaultPressed>
+      {LONG}
+    </Chip>
+    <Chip className="menu" variant="menu" value={LONG.replaceAll(' ', '_')}>
+      Size
+    </Chip>
+  </ChipGroup>
+)
+// Two rows of input chips in a narrow field. The remove buttons are almost in one column.
+const rows = (
+  <ChipGroup label="Colors">
+    {['Dark green', 'Light blue', 'Dark brown'].map((name) => (
+      <Chip key={name} variant="input" onRemove={() => undefined}>
+        {name}
+      </Chip>
+    ))}
+  </ChipGroup>
+)
 const input = (
   <>
     <Chip className="short" variant="input" onRemove={() => undefined}>
@@ -65,6 +86,8 @@ beforeAll(async () => {
     cell('reduced', 'data-density="pointer" data-motion="reduced"', html(states)),
     ...(['pointer', 'touch'] as const).map((d) => cell(`input-${d}`, `data-density="${d}" data-theme="${d === 'pointer' ? 'dark' : 'light'}"`, html(input))),
     cell('input-rtl', 'data-density="pointer" dir="rtl"', html(input)),
+    ...(['pointer', 'touch'] as const).map((d) => cell(`long-${d}`, `data-density="${d}"`, `<div style="width:288px">${html(long)}</div>`)),
+    ...(['pointer', 'touch'] as const).map((d) => cell(`rows-${d}`, `data-density="${d}"`, `<div style="width:130px">${html(rows)}</div>`)),
   ].join('')
   ;({ browser, page } = await openPage(body))
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -336,6 +359,48 @@ describe('Chip in Chrome', () => {
     expect(await style(page, '#dir-ltr [data-part="set"]', 'column-gap')).toBe('8px')
   })
 
+  it('chip/long-label: a long label goes to a second line, and the chip stays in its container', async () => {
+    for (const [d, height] of [['pointer', 32], ['touch', 44]] as const) {
+      const container = await box(page, `#long-${d} [data-part="set"]`)
+      for (const name of ['filter', 'menu']) {
+        const chip = `#long-${d} .${name}`
+        const [outer, label] = [await box(page, chip), await box(page, part(chip, 'label'))]
+        expect([outer.height > height, outer.width <= container.width]).toEqual([true, true])
+        // The label is in the chip, and it does not truncate.
+        expect([label.x > outer.x, label.x + label.width < outer.x + outer.width]).toEqual([true, true])
+        expect(await page.locator(part(chip, 'label')).evaluate((el) => [el.scrollWidth <= el.clientWidth || el.clientWidth === 0, getComputedStyle(el).textAlign])).toEqual([true, 'start'])
+        const icon = await box(page, part(chip, name === 'filter' ? 'check' : 'chevron'))
+        expect([icon.x >= outer.x, icon.x + icon.width <= outer.x + outer.width]).toEqual([true, true])
+      }
+    }
+  })
+
+  it('chip/gap: rows of input chips have a gap of 8 px for pointer and 14 px for touch', async () => {
+    for (const [d, gap] of [['pointer', 8], ['touch', 14]] as const) {
+      const [first, second] = await page.locator(`#rows-${d} [data-variant="input"]`).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
+      expect((second as DOMRect).top - (first as DOMRect).bottom).toBeCloseTo(gap, 1)
+      // The gap between two chips of one row does not change.
+      expect(await style(page, `#rows-${d} [data-part="set"]`, 'column-gap')).toBe('8px')
+    }
+    expect(await style(page, '#dir-ltr [data-part="set"]', 'row-gap')).toBe('8px')
+  })
+
+  it('chip/input-target: a tap 21 px above or below the center of a remove button is on that button', async () => {
+    const hits = await phone.locator('#rows-touch [data-part="remove"]').evaluateAll((buttons) =>
+      buttons.flatMap((button) => {
+        button.scrollIntoView({ block: 'center' })
+        const { left, top, width, height } = button.getBoundingClientRect()
+        return [-21, 21].map((y) => document.elementFromPoint(left + width / 2, top + height / 2 + y) === button)
+      }),
+    )
+    expect(hits).toEqual([true, true, true, true, true, true])
+  })
+
+  it('chip/clear: the action is a small link, in the accent text color', async () => {
+    const action = '#dir-ltr [data-part="set"] [data-mono="button"]'
+    expect([(await box(page, action)).height, await style(page, action, 'color')]).toEqual([28, 'rgb(92, 163, 255)'])
+  })
+
   it('chip/menu: the geometry gives the menu offset of 4 px from the chip', async () => {
     // The Menu comes later in the build order. It reads this offset.
     expect(await style(page, '#theme-dark .menu-on', '--mono-chip-menu-offset')).toBe('4px')
@@ -368,5 +433,7 @@ describe('Chip in Chrome', () => {
     expect(chip.x + chip.width - (remove.x + remove.width)).toBeCloseTo(2, 0)
     const rtl = await box(page, '#input-rtl .short')
     expect((await box(page, part('#input-rtl .short', 'remove'))).x - rtl.x).toBeCloseTo(2, 0)
+    // A value such as "30 cm" keeps the order of its characters.
+    expect(await style(page, `${part('#input-rtl .short', 'label')} > bdi`, 'unicode-bidi')).toBe('isolate')
   })
 })

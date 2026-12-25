@@ -1,13 +1,17 @@
 // The tests of the Chip. Each name starts with the id of a clause of ir/contracts/chip.json. The browser test
 // (test/browser/chip.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, type ReactElement, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { expectTrigger, triggerProps } from '@monorithm/react/test/trigger'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { Popover } from '../popover'
+import { Tooltip } from '../tooltip'
 import { Chip } from './chip'
 import { ChipGroup } from './chip.group'
 
@@ -47,7 +51,7 @@ describe('Chip', () => {
       'chip/press', 'chip/focus', 'chip/disabled', 'chip/direction', 'chip/chevron-direction', 'chip/motion', 'chip/moment',
       'chip/menu-moment', 'chip/no-direct-feedback', 'chip/gap', 'chip/clear', 'chip/tv', 'chip/tv-keys', 'chip/xr',
       'chip/input-role', 'chip/input-look', 'chip/input-remove', 'chip/input-target', 'chip/input-keyboard', 'chip/input-focus',
-      'chip/input-disabled', 'chip/input-moment',
+      'chip/input-disabled', 'chip/input-moment', 'chip/trigger', 'chip/long-label', 'chip/set-focus',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -100,6 +104,53 @@ describe('Chip', () => {
     expect(color.getAttribute('aria-haspopup')).toBe('menu')
   })
 
+  it('chip/trigger: each attribute, each handler, and the ref arrive at the chip', () => {
+    for (const [name, chip] of [
+      ['New', (props) => <Chip {...props} defaultPressed children="New" />],
+      ['Size: Red', (props) => <Chip {...props} variant="menu" value="Red" children="Size" />],
+    ] as [string, (props: ReturnType<typeof triggerProps> & { disabled?: boolean }) => ReactElement][]) {
+      const props = triggerProps()
+      const { unmount } = render(chip(props))
+      expectTrigger(screen.getByRole('button', { name }), props)
+      unmount()
+      // A disabled chip gets the hover and the focus, but not the press.
+      const off = triggerProps()
+      const disabled = render(chip({ ...off, disabled: true }))
+      expectTrigger(screen.getByRole('button', { name }), off, { disabled: true })
+      disabled.unmount()
+    }
+  })
+
+  it('chip/trigger: a tooltip shows at the hover and at the focus of a chip', async () => {
+    const user = userEvent.setup()
+    for (const chip of [<Chip>On sale</Chip>, <Chip variant="menu">Size</Chip>]) {
+      const { unmount } = render(<Tooltip label="Only today">{chip}</Tooltip>)
+      await user.tab()
+      expect(document.activeElement).toBe(screen.getByRole('button'))
+      expect(await screen.findByText('Only today')).toBeTruthy()
+      act(() => screen.getByRole('button').blur())
+      await waitFor(() => expect(screen.queryByText('Only today')).toBeNull())
+      await user.hover(screen.getByRole('button'))
+      expect(await screen.findByText('Only today', {}, { timeout: 2000 })).toBeTruthy()
+      unmount()
+    }
+  })
+
+  it('chip/trigger and chip/menu-role: as the trigger of a popover, the chip tells the state and the type of the popover', async () => {
+    const user = userEvent.setup()
+    render(
+      <Popover title="Price" trigger={<Chip variant="menu">Price</Chip>}>
+        <button type="button">Apply</button>
+      </Popover>,
+    )
+    const chip = screen.getByRole('button', { name: 'Price' })
+    const state = () => ['aria-haspopup', 'aria-expanded'].map((name) => chip.getAttribute(name))
+    expect(state()).toEqual(['dialog', 'false'])
+    await user.click(chip)
+    expect(await screen.findByRole('dialog', { name: 'Price' })).toBeTruthy()
+    expect(state()).toEqual(['dialog', 'true'])
+  })
+
   it('chip/name: the label that the user can see is the name; a menu chip names the filter and the value', () => {
     render(
       <div>
@@ -144,7 +195,7 @@ describe('Chip', () => {
   })
 
   it('chip/menu: a press calls onClick to open the menu, and expanded follows the open state (the menu offset in Chrome)', async () => {
-    // The Menu comes later in the build order. The menu, the bottom sheet, Escape, and the focus return are its clauses.
+    // The menu, the bottom sheet, Escape, and the focus return are clauses of the Menu.
     function Menu() {
       const [open, setOpen] = useState(false)
       return (
@@ -162,8 +213,16 @@ describe('Chip', () => {
   it('chip/density: the height token and the label size token of the density (measured in Chrome)', () => {
     render(<Chip>On sale</Chip>)
     const c = screen.getByRole('button').className
-    expect(c).toContain('h-(--mono-size-control-md)')
+    expect(c).toContain('min-h-(--mono-size-control-md)')
     expect(c).toContain('text-mono-small')
+  })
+
+  it('chip/long-label: the label can go to a second line, and the chip is not wider than its container (measured in Chrome)', () => {
+    render(<Chip>On sale</Chip>)
+    const chip = screen.getByRole('button')
+    expect(chip.className).toContain('max-w-full')
+    expect(chip.className).not.toMatch(/(^| )h-/)
+    expect(chip.querySelector('[data-part="label"]')?.className).toBe('min-w-0 whitespace-normal text-start wrap-anywhere')
   })
 
   it('chip/shape: the full radius, the border, and the padding come from the geometry (measured in Chrome)', () => {
@@ -358,29 +417,36 @@ describe('Chip', () => {
     expect(onMoment.mock.calls.filter(([e]) => e.source === 'chip')).toEqual([])
   })
 
-  it('chip/no-direct-feedback: a press calls no vibration API', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  it('chip/no-direct-feedback: a press and a removal start no haptic and no sound', async () => {
+    const feedback = watchFeedback()
+    const onRemove = vi.fn()
     render(
       <div>
         <Chip>On sale</Chip>
         <Chip variant="menu">Size</Chip>
+        <Chip variant="input" onRemove={onRemove}>
+          Blue
+        </Chip>
       </div>,
     )
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'On sale' }))
     await user.click(screen.getByRole('button', { name: 'Size' }))
-    expect(vibrate).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Remove Blue' }))
+    expect(onRemove).toHaveBeenCalledOnce()
+    feedback.expectNone()
   })
 
   it('chip/gap: a set of chips is a named group with the gap of the geometry (measured in Chrome)', () => {
+    const ref = createRef<HTMLDivElement>()
     render(
-      <ChipGroup label="Filters">
+      <ChipGroup label="Filters" ref={ref} id="filters" data-testid="set" aria-describedby="note">
         <Chip>On sale</Chip>
       </ChipGroup>,
     )
     const set = screen.getByRole('group', { name: 'Filters' })
-    expect(set.className).toContain('gap-(--mono-chip-set-gap)')
+    expect([ref.current, screen.getByTestId('set'), set.id, set.getAttribute('aria-describedby')]).toEqual([set, set, 'filters', 'note'])
+    expect(set.className).toContain('gap-x-(--mono-chip-set-gap)')
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
   })
 
@@ -391,6 +457,41 @@ describe('Chip', () => {
     expect(screen.queryAllByRole('button', { pressed: true })).toEqual([])
     expect(screen.getByRole('button', { name: 'Size', pressed: false })).toBeTruthy()
     expect(screen.getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual(['On sale', 'New', 'Size'])
+  })
+
+  it('chip/clear: the action has the look of a small link', () => {
+    render(<Filters />)
+    const action = screen.getByRole('button', { name: 'Clear filters' })
+    expect([action.dataset.variant, action.dataset.size]).toEqual(['link', 'sm'])
+  })
+
+  it('chip/set-focus: when the chip or the action with the focus goes away, the focus goes to the set', async () => {
+    const user = userEvent.setup()
+    // The app shows a chip only while its filter applies, and the action only while a filter applies.
+    function Applied() {
+      const [filters, setFilters] = useState(['On sale', 'New'])
+      const clear = filters.length ? { clearLabel: 'Clear filters', onClear: () => setFilters([]) } : {}
+      return (
+        <ChipGroup label="Filters" {...clear}>
+          {filters.map((name) => (
+            <Chip key={name} pressed onPressedChange={() => setFilters((all) => all.filter((n) => n !== name))}>
+              {name}
+            </Chip>
+          ))}
+        </ChipGroup>
+      )
+    }
+    render(<Applied />)
+    const set = screen.getByRole('group', { name: 'Filters' })
+    await user.tab()
+    await user.keyboard('{Enter}')
+    expect([screen.queryByText('On sale'), document.activeElement]).toEqual([null, set])
+    // The next Tab goes to the first control of the set.
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New' }))
+    await user.tab()
+    await user.keyboard('{Enter}')
+    expect([screen.queryAllByRole('button'), document.activeElement]).toEqual([[], set])
   })
 
   it('chip/clear: after Clear filters, a filter chip with no pressed prop turns on again at a press', async () => {
@@ -448,13 +549,26 @@ describe('Chip', () => {
       expect(await violations(container)).toEqual([])
     })
 
-    it('chip/input-role: the app can give the full name for its language', () => {
+    it('chip/input-role: the app gives the name for its language, with the words in their own sequence', () => {
       render(
-        <Chip variant="input" onRemove={() => undefined} removeLabel="Blau entfernen">
+        <Chip variant="input" onRemove={() => undefined} removeLabel={(name) => `${name} entfernen`}>
           Blau
         </Chip>,
       )
       expect(screen.getByRole('button', { name: 'Blau entfernen' })).toBeTruthy()
+    })
+
+    it('chip/input-role: the ref and the description arrive at the button, and the other attributes at the chip', () => {
+      const ref = createRef<HTMLButtonElement>()
+      render(
+        <Chip variant="input" onRemove={() => undefined} ref={ref} id="blue" className="own" data-testid="chip" aria-describedby="note">
+          Blue
+        </Chip>,
+      )
+      const button = remove('Blue') as HTMLElement
+      expect([ref.current, button.getAttribute('aria-describedby')]).toEqual([button, 'note'])
+      const chip = screen.getByTestId('chip')
+      expect([chip.id, chip.classList.contains('own'), chip.contains(button)]).toEqual(['blue', true, true])
     })
 
     it('chip/input-remove and chip/input-target: a press on the button removes the value, and a press on the label does not', async () => {
@@ -491,6 +605,27 @@ describe('Chip', () => {
       expect(document.activeElement).toBe(remove('Blue'))
       await user.keyboard('{Delete}')
       expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Colors' }))
+    })
+
+    it('chip/input-focus: with no chip and no set, the focus goes to the nearest control of the page', async () => {
+      const user = userEvent.setup()
+      function Tag() {
+        const [on, setOn] = useState(true)
+        return (
+          <>
+            {on ? (
+              <Chip variant="input" onRemove={() => setOn(false)}>
+                Blue
+              </Chip>
+            ) : null}
+            <button type="button">Add</button>
+          </>
+        )
+      }
+      render(<Tag />)
+      await user.tab()
+      await user.keyboard('{Delete}')
+      expect([remove('Blue'), document.activeElement]).toEqual([null, screen.getByRole('button', { name: 'Add' })])
     })
 
     it('chip/input-disabled: a disabled chip stays, its button is in the focus order, and its description tells why', async () => {
