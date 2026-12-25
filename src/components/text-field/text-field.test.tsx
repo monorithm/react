@@ -35,11 +35,11 @@ describe('TextField', () => {
       'text-field/role', 'text-field/name', 'text-field/label', 'text-field/placeholder', 'text-field/help',
       'text-field/help-text', 'text-field/optional', 'text-field/necessary-mark', 'text-field/spacing', 'text-field/keyboard',
       'text-field/target', 'text-field/density', 'text-field/no-zoom', 'text-field/border', 'text-field/hover',
-      'text-field/focus', 'text-field/focus-group', 'text-field/error-timing', 'text-field/error-sign', 'text-field/error-link',
+      'text-field/focus', 'text-field/forced-colors', 'text-field/inset', 'text-field/focus-group', 'text-field/error-timing', 'text-field/error-sign', 'text-field/error-link',
       'text-field/error-focus', 'text-field/error-text', 'text-field/warning-sign', 'text-field/send-errors',
       'text-field/composition', 'text-field/input-type', 'text-field/keyboards', 'text-field/keyboards-2', 'text-field/autofill',
       'text-field/autofill-group', 'text-field/paste', 'text-field/server-check', 'text-field/digits', 'text-field/amount',
-      'text-field/amount-store', 'text-field/prefix', 'text-field/search', 'text-field/hint', 'text-field/other-fields',
+      'text-field/amount-store', 'text-field/prefix', 'text-field/search', 'text-field/hint-look', 'text-field/hint', 'text-field/other-fields',
       'text-field/multi-line', 'text-field/counter', 'text-field/counter-count', 'text-field/disabled', 'text-field/read-only',
       'text-field/direction', 'text-field/direction-end', 'text-field/motion', 'text-field/reduced-motion',
       'text-field/moment-error', 'text-field/moment-warning', 'text-field/moment-success', 'text-field/no-key-moment',
@@ -118,7 +118,7 @@ describe('TextField', () => {
         <TextField label="Website" prefix="https://" placeholder="example.com" />
       </div>,
     )
-    expect(input('Price GH₵')).toBeTruthy()
+    expect(input('Price GH\u20b5')).toBeTruthy()
     expect(input('Website https://')).toBeTruthy()
   })
 
@@ -197,11 +197,11 @@ describe('TextField', () => {
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search products' }))
     await user.tab()
-    expect(document.activeElement).toBe(input('Price GH₵'))
+    expect(document.activeElement).toBe(input('Price GH\u20b5'))
     await user.tab()
     expect(document.activeElement).toBe(input('Description'))
     await user.tab({ shift: true })
-    expect(document.activeElement).toBe(input('Price GH₵'))
+    expect(document.activeElement).toBe(input('Price GH\u20b5'))
   })
 
   it('text-field/target: a press on the label or on an add-on moves the focus to the input', async () => {
@@ -239,7 +239,7 @@ describe('TextField', () => {
     const { container } = render(<TextField label="Price" type="amount" currency="GHS" locale="en-GH" error="Write an amount, for example 25.00." />)
     const box = container.querySelector('[data-part="input"]') as HTMLElement
     expect(box.querySelector('[data-part="prefix"]')).toBeTruthy()
-    expect(box.contains(input('Price GH₵'))).toBe(true)
+    expect(box.contains(input('Price GH\u20b5'))).toBe(true)
     expect(box.hasAttribute('data-invalid')).toBe(true)
   })
 
@@ -468,9 +468,9 @@ describe('TextField', () => {
   it('text-field/digits: the input accepts the Latin digits and the digits of the locale', async () => {
     render(<TextField label="Quantity" type="code" />)
     const user = userEvent.setup()
-    await user.type(input('Quantity'), '45 ٤٥')
-    expect(input('Quantity').value).toBe('45 ٤٥')
-    expect(parseAmount('٤٥', 'GHS', 'ar')).toEqual({ minor: 4500, currency: 'GHS' })
+    await user.type(input('Quantity'), '45 \u0664\u0665')
+    expect(input('Quantity').value).toBe('45 \u0664\u0665')
+    expect(parseAmount('\u0664\u0665', 'GHS', 'ar')).toEqual({ minor: 4500, currency: 'GHS' })
   })
 
   it('text-field/amount: the field shows the currency of the price; the locale sets the side and the decimal sign', () => {
@@ -481,17 +481,17 @@ describe('TextField', () => {
       </div>,
     )
     const [ghs, eur] = container.querySelectorAll('[data-part="input"]')
-    expect(ghs?.querySelector('[data-part="prefix"]')?.textContent).toBe('GH₵')
-    expect(eur?.querySelector('[data-part="suffix"]')?.textContent).toBe('€')
-    expect(input('Price GH₵').placeholder).toBe('0.00')
-    expect(input('Preis €').placeholder).toBe('0,00')
+    expect(ghs?.querySelector('[data-part="prefix"]')?.textContent).toBe('GH\u20b5')
+    expect(eur?.querySelector('[data-part="suffix"]')?.textContent).toBe('\u20ac')
+    expect(input('Price GH\u20b5').placeholder).toBe('0.00')
+    expect(input('Preis \u20ac').placeholder).toBe('0,00')
     expect(currencyAffix('USD', 'en-GH').symbol).toBe('US$')
   })
 
   it('text-field/amount-store: parseAmount gives the integer of the minor unit with the ISO 4217 code', () => {
     expect(parseAmount('25.50', 'GHS', 'en-GH')).toEqual({ minor: 2550, currency: 'GHS' })
     expect(parseAmount('1.234,5', 'EUR', 'de-DE')).toEqual({ minor: 123450, currency: 'EUR' })
-    expect(parseAmount('١٢٫٥', 'EGP', 'ar-EG')).toEqual({ minor: 1250, currency: 'EGP' })
+    expect(parseAmount('\u0661\u0662\u066b\u0665', 'EGP', 'ar-EG')).toEqual({ minor: 1250, currency: 'EGP' })
     expect(parseAmount('1500', 'JPY', 'ja-JP')).toEqual({ minor: 1500, currency: 'JPY' })
     expect(parseAmount('2.555', 'GHS', 'en-GH')).toBeNull()
     expect(parseAmount('abc', 'GHS', 'en-GH')).toBeNull()
@@ -553,12 +553,12 @@ describe('TextField', () => {
     const area = input('Description')
     // One family emoji: 7 code points and 11 code units, but one grapheme cluster.
     fireEvent.compositionStart(area)
-    fireEvent.change(area, { target: { value: `${'a'.repeat(1929)}👨‍👩‍👧` } })
+    fireEvent.change(area, { target: { value: `${'a'.repeat(1929)}\u{1f468}\u200d\u{1f469}\u200d\u{1f467}` } })
     expect(container.querySelector('[data-part="counter"]')?.textContent).toBe('1,929 / 2,000')
     fireEvent.compositionEnd(area)
     expect(container.querySelector('[data-part="counter"]')?.textContent).toBe('1,930 / 2,000')
     rerender(<TextField label="Description" variant="multi-line" limit={2000} defaultValue={'a'.repeat(1929)} locale="ar-EG" />)
-    expect(container.querySelector('[data-part="counter"]')?.textContent).toBe('١٬٩٣٠ / ٢٬٠٠٠')
+    expect(container.querySelector('[data-part="counter"]')?.textContent).toBe('\u0661\u066c\u0669\u0663\u0660 / \u0662\u066c\u0660\u0660\u0660')
   })
 
   it('text-field/disabled: a disabled input does not change, has the disabled state, and its help tells why', async () => {
