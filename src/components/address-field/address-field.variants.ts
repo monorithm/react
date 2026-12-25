@@ -1,5 +1,6 @@
 // The look of the address field (contract: ir/contracts/address-field.json). Each part has the look of its own component.
 // Each size comes from --mono-address-field-* (components.css).
+import { CONTROL_EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 import type { AddressFieldWidth } from './address-field.format'
 
@@ -33,12 +34,14 @@ export const addressShare: Record<AddressFieldWidth, string> = {
 export const addressSuggestions = 'flex flex-wrap gap-(--mono-address-field-suggestion-gap)'
 /** A suggestion: a small button with the full radius. Its target is the minimum target of the density (address-field/density). */
 export const addressSuggestion = [
-  'relative inline-flex h-(--mono-address-field-suggestion-height) min-w-(--mono-size-target-min) items-center justify-center rounded-mono-full',
+  'relative inline-flex min-h-(--mono-address-field-suggestion-height) min-w-(--mono-size-target-min) items-center justify-center rounded-mono-full',
   'px-(--mono-address-field-suggestion-padding) text-mono-small text-mono-fg bg-mono-selected not-disabled:cursor-pointer not-disabled:hover:bg-mono-pressed',
   'my-[max(0px,calc((var(--mono-size-target-min)-var(--mono-address-field-suggestion-height))/2))]',
   "after:absolute after:inset-x-0 after:top-1/2 after:h-(--mono-size-target-min) after:-translate-y-1/2 after:content-['']",
   'transition-[background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   FOCUS,
+  // address-field/forced-colors: the browser removes the fill. An edge then shows the button.
+  CONTROL_EDGE,
 ].join(' ')
 
 /** The location: the choice between an area and a pin, then its content (address-field/location). */

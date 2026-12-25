@@ -17,7 +17,7 @@ const SHORT_LIST = 12
 
 export interface AddressChoiceProps extends Pick<ComboboxControlProps, 'onFocus' | 'onBlur'> {
   label: string
-  options: readonly { value: string; label: string }[]
+  options: readonly { value: string; label: string; keywords?: string }[]
   value: string
   onChange: (value: string) => void
   help?: string

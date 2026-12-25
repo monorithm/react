@@ -112,7 +112,15 @@ function Delivery() {
         Continue
       </Button>
       <p className="text-mono-small text-mono-fg-2">{sent ? 'The address is complete.' : 'The address in its format:'}</p>
-      <address className="text-mono-small whitespace-pre-line not-italic text-mono-fg">{format ? addressLines(format, value.values, 'en-GH').join('\n') : ''}</address>
+      <address className="text-mono-small not-italic text-mono-fg">
+        {format
+          ? addressLines(format, value.values, 'en-GH').map((line, index) => (
+              <div key={index} dir="auto">
+                {line}
+              </div>
+            ))
+          : null}
+      </address>
     </form>
   )
 }
