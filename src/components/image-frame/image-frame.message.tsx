@@ -4,9 +4,14 @@ import type { Ref } from 'react'
 import { IconImage, IconRetry } from '@monorithm/react/icons'
 import { Button } from '../button/button'
 import { Spinner } from '../progress/progress.spinner'
+import { useIconTip } from '../tooltip/tooltip.tip'
 import { frameActionIcon, frameActionLabel, frameMessage, frameSign, frameSpinner, frameWide } from './image-frame.variants'
 
+/** In a small frame, the label of the action is not in view (image-frame/failed). A tip then shows it (tooltip/icon-only). */
+const showsOnlyIcon = (button: HTMLElement) => (button.querySelector<HTMLElement>('[data-part="action"]')?.offsetWidth ?? 0) <= 1
+
 export function FailedMessage({ text, action, onRetry, actionRef }: { text: string; action: string; onRetry: () => void; actionRef: Ref<HTMLButtonElement> }) {
+  const { native, tip } = useIconTip(action, {}, showsOnlyIcon)
   return (
     <span data-part="message" className={frameMessage}>
       <span aria-hidden="true" data-part="sign" className={frameSign}>
@@ -19,10 +24,13 @@ export function FailedMessage({ text, action, onRetry, actionRef }: { text: stri
         {text}
       </span>
       {/* image-frame/retry: the action loads the image again. */}
-      <Button ref={actionRef} size="sm" onClick={onRetry}>
+      <Button {...native} ref={actionRef} size="sm" onClick={onRetry}>
         <IconRetry className={frameActionIcon} />
-        <span className={frameActionLabel}>{action}</span>
+        <span data-part="action" className={frameActionLabel}>
+          {action}
+        </span>
       </Button>
+      {tip}
     </span>
   )
 }

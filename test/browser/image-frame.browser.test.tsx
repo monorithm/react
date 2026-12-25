@@ -203,7 +203,7 @@ describe('ImageFrame in Chrome', () => {
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-mono'))).toBe('image-frame')
   })
 
-  it('image-frame/failed: a frame of 64 px shows only the action, with its name', async () => {
+  it('image-frame/failed and tooltip/icon-only: a frame of 64 px shows only the action, with its name in a tip', async () => {
     page = await env.open({}, {})
     await mount([
       ['small', {}, { src: '/none.svg', ratio: 'square', radius: 'md' }, 64],
@@ -221,6 +221,15 @@ describe('ImageFrame in Chrome', () => {
     const [frame, button] = [await box(page, '#small [data-mono="image-frame"]'), await box(page, '#small button')]
     expect(button.x).toBeGreaterThanOrEqual(frame.x)
     expect(button.x + button.width).toBeLessThanOrEqual(frame.x + frame.width)
+    // The tip: only while the label is not in view.
+    const tips = () => page.locator('[role="tooltip"]').allTextContents()
+    await page.hover('#small button')
+    await expect.poll(tips).toEqual(['Try again'])
+    await page.mouse.move(0, 0)
+    await expect.poll(tips).toEqual([])
+    await page.hover('#wide button')
+    await page.waitForTimeout(700)
+    expect(await tips()).toEqual([])
   })
 
   it('image-frame/density: the text is 12 px for pointer and 13 px for touch', async () => {
