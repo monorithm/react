@@ -1,0 +1,129 @@
+// The format of an address (contract: ir/contracts/address-field.json): the types that the app fills for each country, the
+// check of the values, and the lines of an address. The package has no country and no address data of its own.
+import { formatPhone } from '../phone-field'
+import { localeCountry } from '../phone-field/phone-field.number'
+import type { AutoComplete, InputMode } from '../text-field/text-field.types'
+
+/** The values of an address: one text for each part. */
+export type AddressFieldTexts = Readonly<Record<string, string>>
+
+/** The part of the width of the form. With less than 480 px, each part has its own row (address-field/layout). */
+export type AddressFieldWidth = 'full' | 'two-thirds' | 'half' | 'third'
+
+/** One option of a part with a list, for example a state. */
+export interface AddressFieldOption {
+  value: string
+  label: string
+}
+
+/** One part of the format of a country. */
+export interface AddressFieldPart {
+  /**
+   * The key of the value. These keys have an autofill value and a keyboard: name, phone, address, line1, line2, line3, city,
+   * region, postalCode, and instructions. Each other key is permitted, but not the keys of the field itself: country,
+   * location, area, latitude, and longitude.
+   */
+  part: string
+  /** The label of the country: "ZIP code" (address-field/labels). */
+  label: string
+  /** The form accepts the address with no value of this part. The label ends with the word optional. */
+  optional?: boolean
+  width?: AddressFieldWidth
+  /** A list, for example the states. With no list, the part is a text. */
+  options?: readonly AddressFieldOption[] | ((values: AddressFieldTexts) => readonly AddressFieldOption[])
+  /** Texts that fill the part, for example the cities of the region. The part accepts each other text. */
+  suggestions?: readonly string[] | ((values: AddressFieldTexts) => readonly string[])
+  /** The parts that lose their value when this part changes: the region removes the city (address-field/dependent). */
+  clears?: readonly string[]
+  /** The error of an empty part: "Type the city or the town." */
+  missing?: string
+  /** The error of a value that is not correct, for example a postal code with an incorrect length. */
+  validate?: (value: string, values: AddressFieldTexts) => string | null | undefined
+  /** Finds the values of other parts from a correct value, for example the city of a postal code (address-field/fill). */
+  fill?: (value: string, signal: AbortSignal) => Promise<AddressFieldTexts | null | undefined>
+  help?: string
+  placeholder?: string
+  /** A text with more than one line. The default is true for the part address. */
+  multiLine?: boolean
+  autoComplete?: AutoComplete
+  inputMode?: InputMode
+}
+
+/** The format of a country (address-field/formats). */
+export interface AddressFieldFormat {
+  /** The region code: "DE". */
+  country: string
+  /** The name of the country. The default comes from the locale. */
+  name?: string
+  /** One line of help below the country. */
+  note?: string
+  /** The parts in the sequence of the country. */
+  parts: readonly AddressFieldPart[]
+  /** The lines of the address, with the parts in braces: ["{name}", "{line1}", "{postalCode} {city}"] (address-field/lines). */
+  lines: readonly string[]
+}
+
+/** The autofill value and the keyboard of the usual parts (address-field/autofill). */
+export const usualParts: Record<string, Pick<AddressFieldPart, 'autoComplete' | 'inputMode' | 'multiLine'>> = {
+  name: { autoComplete: 'name' },
+  address: { autoComplete: 'street-address', multiLine: true },
+  line1: { autoComplete: 'address-line1' },
+  line2: { autoComplete: 'address-line2' },
+  line3: { autoComplete: 'address-line3' },
+  city: { autoComplete: 'address-level2' },
+  region: { autoComplete: 'address-level1' },
+  postalCode: { autoComplete: 'postal-code' },
+  instructions: { autoComplete: 'off' },
+}
+/** The parts that a different country keeps (address-field/keep). */
+const PERSONAL = ['name', 'phone', 'instructions']
+export const isPersonal = (part: string): boolean => PERSONAL.includes(part)
+export const personalValues = (values: AddressFieldTexts): AddressFieldTexts => Object.fromEntries(Object.entries(values).filter(([part]) => isPersonal(part)))
+
+/** A list that can come from the other values. */
+export const listOf = <Item,>(list: readonly Item[] | ((values: AddressFieldTexts) => readonly Item[]) | undefined, values: AddressFieldTexts): readonly Item[] =>
+  (typeof list === 'function' ? list(values) : list) ?? []
+
+export interface PartErrors {
+  /** The error of an empty text, and of an empty list. */
+  missingText: string
+  missingOption: string
+}
+
+/** The error of a part, or undefined (address-field/error-timing). */
+export function partError(part: AddressFieldPart, text: string, values: AddressFieldTexts, errors: PartErrors): string | undefined {
+  const value = text.trim()
+  if (value === '') return part.optional ? undefined : (part.missing ?? (part.options ? errors.missingOption : errors.missingText))
+  return part.validate?.(value, values) ?? undefined
+}
+
+/** The name of a country in a language. */
+export const countryName = (format: AddressFieldFormat, locale?: Intl.LocalesArgument): string =>
+  format.name ?? new Intl.DisplayNames(locale, { type: 'region' }).of(format.country) ?? format.country
+
+const SIGNS = '[\\s,;/-]'
+/**
+ * The lines of an address in the format of its country (address-field/lines). An empty part leaves no sign. The name of the
+ * country is the last line for a reader in a different country.
+ */
+export function addressLines(format: AddressFieldFormat, values: AddressFieldTexts, locale?: Intl.LocalesArgument): readonly string[] {
+  const lines = format.lines.map((line) => {
+    // An empty part takes the signs before it. At the start of the line, it takes the signs after it.
+    const parts = line.split(/(\{\w+\})/)
+    let text = ''
+    let signs = ''
+    for (const piece of parts) {
+      const key = /^\{(\w+)\}$/.exec(piece)?.[1]
+      if (key === undefined) {
+        signs = piece
+        continue
+      }
+      const value = values[key]?.trim() ?? ''
+      if (value !== '') text += (text === '' ? signs.replace(new RegExp(`^${SIGNS}+$`), '') : signs) + (key === 'phone' ? formatPhone(value, locale) : value)
+      signs = ''
+    }
+    return text === '' ? '' : text + signs
+  })
+  if (format.country !== localeCountry(locale)) lines.push(countryName(format, locale))
+  return lines.filter((line) => line !== '')
+}

@@ -1,0 +1,975 @@
+// The tests of the Address field. Each name starts with the id of a clause of ir/contracts/address-field.json. The browser
+// test (test/browser/address-field.browser.test.tsx) measures the clauses that jsdom cannot compute.
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { type FormEvent, useReducer, useState } from 'react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { violations } from '@monorithm/react/test/axe'
+import { contract as loadContract } from '@monorithm/react/test/contract'
+import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import type { MomentEvent } from '@monorithm/react/lib/moments'
+import { Form as LanguageForm } from '../form'
+import { PhoneField } from '../phone-field'
+import { AddressField, type AddressFieldProps, type AddressFieldFormat, addressLines, type AddressFieldValue, type AddressFieldTexts } from '.'
+
+const contract = loadContract('address-field')
+const option = (value: string) => ({ value, label: value })
+const formats: AddressFieldFormat[] = [
+  {
+    country: 'DE',
+    parts: [
+      { part: 'name', label: 'Full name' },
+      { part: 'line1', label: 'Street and house number' },
+      { part: 'line2', label: 'Address line 2', optional: true },
+      { part: 'postalCode', label: 'Postal code', inputMode: 'numeric', validate: (value) => (/^\d{5}$/.test(value) ? null : 'Type 5 digits.') },
+      { part: 'city', label: 'City' },
+    ],
+    lines: ['{name}', '{line1}, {line2}', '{postalCode} {city}', '{phone}'],
+  },
+  {
+    country: 'GH',
+    note: 'The region sets the cities.',
+    parts: [
+      { part: 'name', label: 'Contact name' },
+      { part: 'region', label: 'Region', options: ['North', 'South'].map(option), clears: ['city'] },
+      { part: 'city', label: 'City or town', missing: 'Type the city or the town.', suggestions: ({ region }) => (region === 'South' ? ['Accra', 'Tema'] : region === 'North' ? ['Tamale'] : []) },
+      { part: 'address', label: 'Address' },
+      { part: 'phone', label: 'Phone number' },
+    ],
+    lines: ['{name}', '{address}', '{city}, {region}'],
+  },
+]
+const full: AddressFieldValue = { country: 'DE', values: { name: 'Sam Lee', line1: '12 Long Street', postalCode: '10115', city: 'Berlin' } }
+const Address = (props: Partial<AddressFieldProps>) => <AddressField label="Delivery address" formats={formats} locale="en-DE" name="delivery" {...props} />
+
+const field = (name: string | RegExp) => screen.getByRole<HTMLInputElement>('textbox', { name })
+const labels = () => [...document.querySelectorAll('[data-part="part"] label')].map((label) => label.textContent)
+const parts = () => [...document.querySelectorAll('[data-part="part"]')].map((part) => part.getAttribute('data-name'))
+const errors = () => [...document.querySelectorAll('[data-part="error"]')].map((error) => error.textContent)
+const status = () => document.querySelector('[data-part="location-status"]')?.textContent
+async function choose(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, value: string) {
+  await user.click(screen.getByRole('combobox', { name }))
+  await user.click(await screen.findByRole('option', { name: value }))
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+}
+/** A form that gives its data to onSend. */
+function Form({ onSend, onReset, ...props }: Partial<AddressFieldProps> & { onSend?: (data: Record<string, unknown>) => void; onReset?: () => void }) {
+  return (
+    <form
+      onReset={onReset}
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        onSend?.(Object.fromEntries(new FormData(event.currentTarget)))
+        event.preventDefault()
+      }}
+    >
+      <Address {...props} />
+      <button type="submit">Continue</button>
+      <button type="reset">Reset</button>
+    </form>
+  )
+}
+/** The value is in the state of the app, with a new object at each render. The app also renders at a reset. */
+function Controlled({ start, onValueChange, ...props }: Partial<AddressFieldProps> & { start: AddressFieldValue }) {
+  const [value, setValue] = useState(start)
+  const [, renderAgain] = useReducer((count: number) => count + 1, 0)
+  return (
+    <Form
+      {...props}
+      onReset={renderAgain}
+      value={{ ...value, values: { ...value.values } }}
+      onValueChange={(next, details) => {
+        setValue(next)
+        onValueChange?.(next, details)
+      }}
+    />
+  )
+}
+const send = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Continue' }))
+/** The reset of the form, and the tasks after it. */
+async function reset(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Reset' }))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+}
+/** The German format with a search for the city of the postal code. The test gives each answer. */
+function withFill() {
+  const answers: { text: string; signal: AbortSignal; give: (values: AddressFieldTexts) => void; fail: (cause: Error) => void }[] = []
+  const fill = vi.fn((text: string, signal: AbortSignal) => new Promise<AddressFieldTexts>((give, fail) => answers.push({ text, signal, give, fail })))
+  const [german, ...others] = formats as [AddressFieldFormat, AddressFieldFormat]
+  const answer = (index: number, values: AddressFieldTexts) => act(async () => answers[index]?.give(values))
+  return { formats: [{ ...german, parts: german.parts.map((part) => (part.part === 'postalCode' ? { ...part, fill } : part)) }, ...others], fill, answers, answer }
+}
+const ghana = (values: AddressFieldTexts, location?: AddressFieldValue['location']): AddressFieldValue => ({ country: 'GH', values, location })
+/** An address of Ghana with a correct value in each part. */
+const correct = { name: 'Sam Lee', region: 'South', city: 'Accra', address: 'House 12', phone: '+233241234567' }
+/** The formats with an optional phone number for Ghana. */
+const optionalPhone = formats.map((format) => ({ ...format, parts: format.parts.map((part) => (part.part === 'phone' ? { ...part, optional: true } : part)) }))
+const active = () => document.activeElement?.closest('[data-name]')?.getAttribute('data-name')
+function geolocation(answer: (ok: PositionCallback, no: PositionErrorCallback) => void) {
+  const getCurrentPosition = vi.fn(answer)
+  vi.stubGlobal('navigator', Object.create(navigator, { geolocation: { value: { getCurrentPosition } } }))
+  return getCurrentPosition
+}
+const position = { coords: { latitude: 52.52, longitude: 13.4, accuracy: 20.4 } } as GeolocationPosition
+
+beforeAll(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('AddressField', () => {
+  it('the tests cover each clause of the contract', () => {
+    const tested = [
+      'country', 'formats', 'labels', 'keep', 'free-text', 'dependent', 'fill', 'error-timing', 'summary', 'phone', 'autofill', 'location',
+      'permission', 'refused', 'lines', 'privacy', 'layout', 'role', 'density', 'direction', 'no-direct-feedback', 'disabled', 'field-focus',
+      'focus-stays', 'reset', 'required', 'tv', 'car', 'watch',
+    ].map((id) => `address-field/${id}`)
+    expect(contract.clauses.map((clause) => clause.id).filter((id) => !tested.includes(id))).toEqual([])
+  })
+
+  it('address-field/country, address-field/labels: the country sets the parts, the labels, and the sequence', async () => {
+    const user = userEvent.setup()
+    render(<Address />)
+    expect(labels()).toEqual(['Full name', 'Street and house number', 'Address line 2 (optional)', 'Postal code', 'City'])
+    const country = screen.getByRole('combobox', { name: 'Country or region' })
+    expect(country.compareDocumentPosition(field('Full name')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await choose(user, 'Country or region', 'Ghana')
+    expect(parts()).toEqual(['name', 'region', 'city', 'address', 'phone'])
+    expect(screen.queryByRole('textbox', { name: 'Postal code' })).toBeNull()
+    expect(screen.getByText('The region sets the cities.')).not.toBeNull()
+  })
+
+  it('address-field/country: the default is the region of the locale, also of an Intl.Locale and of a list', () => {
+    const { rerender } = render(<Address locale={new Intl.Locale('en-GH')} />)
+    expect(parts()).toContain('region')
+    rerender(<Address key="2" locale={['fr-GH', 'de-DE']} />)
+    const country = () => screen.getByRole('combobox', { name: 'Country or region' }).textContent
+    expect(country()).toBe('Ghana')
+    // The names follow the locale of the page.
+    rerender(<Address key="3" locale="en-DE" />)
+    expect(country()).toBe('Germany')
+    rerender(<Address key="3" locale="de-DE" />)
+    expect(country()).toBe('Deutschland')
+  })
+
+  it('address-field/formats: only the countries of the app, and the first one when the locale has no format', async () => {
+    const user = userEvent.setup()
+    render(<Address locale="ja-JP" formats={formats} />)
+    expect(parts()).toContain('postalCode')
+    await user.click(screen.getByRole('combobox', { name: 'Country or region' }))
+    expect((await screen.findAllByRole('option')).length).toBe(2)
+  })
+
+  it('address-field/formats: a long list of countries has a search', () => {
+    const many = ['AT', 'BE', 'CH', 'CZ', 'DK', 'ES', 'FI', 'FR', 'GB', 'IE', 'IT', 'NL', 'PL'].map((country) => ({ ...(formats[0] as AddressFieldFormat), country }))
+    render(<Address formats={many} locale="en-AT" />)
+    expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Country or region' }).value).toBe('Austria')
+    expect(document.querySelector('input[autocomplete="country"]')).not.toBeNull()
+  })
+
+  it('address-field/keep: the name stays, and the values of the first country come back', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    render(<Address defaultValue={full} onValueChange={change} />)
+    await choose(user, 'Country or region', 'Ghana')
+    expect(change).toHaveBeenLastCalledWith({ country: 'GH', values: { name: 'Sam Lee' } }, { complete: false })
+    expect([field('Contact name').value, field('City or town').value]).toEqual(['Sam Lee', ''])
+    await user.clear(field('Contact name'))
+    await user.type(field('Contact name'), 'Kim Ray')
+    await choose(user, 'Country or region', 'Germany')
+    expect(change).toHaveBeenLastCalledWith({ country: 'DE', values: { ...full.values, name: 'Kim Ray' } }, { complete: true })
+  })
+
+  it('address-field/keep: the location of the first country comes back', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    render(<Address defaultValue={ghana(correct, { type: 'area', area: 'Harbor' })} onValueChange={change} location={{ label: 'Location', areas: [option('Harbor')] }} />)
+    await choose(user, 'Country or region', 'Germany')
+    expect(change.mock.lastCall?.[0].location).toBeUndefined()
+    await choose(user, 'Country or region', 'Ghana')
+    expect(change).toHaveBeenLastCalledWith(ghana(correct, { type: 'area', area: 'Harbor' }), { complete: true })
+    expect(screen.getByRole('radio', { name: 'Harbor' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('address-field/free-text, address-field/dependent: suggestions of the region, each other text, and a new region', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    render(<Address defaultValue={{ country: 'GH', values: { region: 'South' } }} onValueChange={change} />)
+    const suggestions = screen.getByRole('group', { name: 'City or town' })
+    await user.click(within(suggestions).getByRole('button', { name: 'Tema' }))
+    expect(field('City or town').value).toBe('Tema')
+    await user.clear(field('City or town'))
+    await user.type(field('City or town'), 'A small village')
+    await user.type(field('Address'), 'Blue house{Enter}near the old bridge')
+    expect(change.mock.lastCall?.[0].values).toMatchObject({ city: 'A small village', address: 'Blue house\nnear the old bridge' })
+    await choose(user, 'Region', 'North')
+    expect(field('City or town').value).toBe('')
+    expect(within(screen.getByRole('group', { name: 'City or town' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tamale'])
+  })
+
+  it('address-field/dependent: the error of the old city goes away with its text', async () => {
+    const user = userEvent.setup()
+    const checked = formats.map((format) => ({ ...format, parts: format.parts.map((part) => (part.part === 'city' ? { ...part, validate: (text: string) => (text.length > 2 ? null : 'Type the full name.') } : part)) }))
+    const { rerender } = render(<Address formats={checked} defaultValue={ghana({ region: 'South' })} />)
+    await user.type(field('City or town'), 'Ac')
+    await user.tab({ shift: true })
+    expect(errors()).toEqual(['Type the full name.'])
+    await choose(user, 'Region', 'North')
+    expect([field('City or town').value, errors()]).toEqual(['', []])
+    // After the form was sent, the part is in the summary. It shows that it has no value now.
+    rerender(<Form formats={checked} defaultValue={ghana({ ...correct, city: 'Ac' })} />)
+    await send(user)
+    expect(errors()).toEqual(['Type the full name.'])
+    await choose(user, 'Region', 'North')
+    expect(errors()).toEqual(['Type the city or the town.'])
+    expect(screen.getByRole('alert').textContent).toContain('City or town')
+  })
+
+  it('address-field/fill: a correct postal code fills the other parts, and a late answer changes nothing', async () => {
+    const user = userEvent.setup()
+    const { formats: list, fill, answers, answer } = withFill()
+    render(<Form formats={list} />)
+    await user.type(field('Postal code'), '101')
+    await user.tab()
+    expect(fill).not.toHaveBeenCalled()
+    // The city shows an error, and the answer removes it.
+    await send(user)
+    expect(errors()).toHaveLength(4)
+    await user.type(field('Postal code'), '15')
+    await user.tab()
+    await user.type(field('Postal code'), '{Backspace}9')
+    await user.tab()
+    expect(answers.map(({ text, signal }) => [text, signal.aborted])).toEqual([['10115', true], ['10119', false]])
+    await answer(1, { city: 'Berlin' })
+    await answer(0, { city: 'An old answer' })
+    expect(field('City').value).toBe('Berlin')
+    expect(errors()).toHaveLength(2)
+  })
+
+  it('address-field/fill: a postal code that the user did not change starts no search', async () => {
+    const user = userEvent.setup()
+    const { formats: list, fill, answer } = withFill()
+    const { rerender } = render(<Address formats={list} value={{ country: 'DE', values: {} }} />)
+    // The app gives the saved address later.
+    rerender(<Address formats={list} value={full} />)
+    await user.click(field('Postal code'))
+    await user.tab()
+    expect(fill).not.toHaveBeenCalled()
+    rerender(<Address key="2" formats={list} defaultValue={full} />)
+    await user.type(field('Postal code'), '{Backspace}9')
+    await user.tab()
+    await answer(0, { city: 'Berlin Mitte' })
+    // The user corrects the answer, and looks at the postal code again.
+    await user.clear(field('City'))
+    await user.type(field('City'), 'My city')
+    await user.click(field('Postal code'))
+    await user.tab()
+    expect(fill).toHaveBeenCalledTimes(1)
+    expect(field('City').value).toBe('My city')
+  })
+
+  it('address-field/fill: the text that the user types during the search stays', async () => {
+    const user = userEvent.setup()
+    const { formats: list, answer } = withFill()
+    const [old, change] = [vi.fn(), vi.fn()]
+    const { rerender } = render(<Address formats={list} onValueChange={old} />)
+    await user.type(field('Postal code'), '10115')
+    await user.tab()
+    await user.keyboard('Typed')
+    old.mockClear()
+    rerender(<Address formats={list} onValueChange={change} />)
+    await answer(0, { city: 'Berlin', line1: '12 Long Street' })
+    expect([field('City').value, field('Street and house number').value]).toEqual(['Typed', '12 Long Street'])
+    expect(document.activeElement).toBe(field('City'))
+    // The handler of the last render gets the answer.
+    expect([old.mock.calls.length, change.mock.calls.length]).toEqual([0, 1])
+  })
+
+  it('address-field/fill: a suggestion starts the search, and a look at the suggestions is not the end of the text', async () => {
+    const user = userEvent.setup()
+    const { formats: list, answers } = withFill()
+    const codes = list.map((format) => ({ ...format, parts: format.parts.map((part) => (part.part === 'postalCode' ? { ...part, suggestions: ['10115'] } : part)) }))
+    render(<Address formats={codes} />)
+    await user.click(screen.getByRole('button', { name: '10115' }))
+    expect(answers.map(({ text }) => text)).toEqual(['10115'])
+    await user.type(field('Postal code'), '{Backspace}9')
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '10115' }))
+    await user.tab({ shift: true })
+    expect(answers).toHaveLength(1)
+    await user.tab()
+    await user.tab()
+    expect(answers.map(({ text }) => text)).toEqual(['10115', '10119'])
+  })
+
+  it('address-field/fill: an answer for a text that the user changed again changes nothing', async () => {
+    const user = userEvent.setup()
+    const { formats: list, fill, answer } = withFill()
+    render(<Address formats={list} />)
+    await user.type(field('Postal code'), '10115')
+    await user.tab()
+    await user.type(field('Postal code'), '{Backspace}')
+    await answer(0, { city: 'Berlin' })
+    expect(field('City').value).toBe('')
+    // The user types the same code again: its answer was lost.
+    await user.keyboard('5')
+    await user.tab()
+    expect(fill).toHaveBeenCalledTimes(2)
+  })
+
+  it('address-field/fill: a search that fails or stops starts again at the next blur', async () => {
+    const user = userEvent.setup()
+    const { formats: list, fill, answers, answer } = withFill()
+    render(<Address formats={list} />)
+    const look = async () => {
+      await user.click(field('Postal code'))
+      await user.tab()
+    }
+    await user.type(field('Postal code'), '10115')
+    await user.tab()
+    await look()
+    expect(fill).toHaveBeenCalledTimes(1)
+    await act(async () => answers[0]?.fail(new Error('No connection')))
+    expect(errors()).not.toContain('No connection')
+    await look()
+    expect(fill).toHaveBeenCalledTimes(2)
+    // A different country stops the search.
+    await choose(user, 'Country or region', 'Ghana')
+    expect(answers[1]?.signal.aborted).toBe(true)
+    await answer(1, { city: 'Berlin' })
+    expect(field('City or town').value).toBe('')
+    await choose(user, 'Country or region', 'Germany')
+    await look()
+    expect(fill).toHaveBeenCalledTimes(3)
+    await answer(2, { city: 'Berlin' })
+    expect(field('City').value).toBe('Berlin')
+  })
+
+  it('address-field/error-timing: at the blur, not at a key', async () => {
+    const user = userEvent.setup()
+    render(<Address />)
+    await user.type(field('Postal code'), '12')
+    expect(errors()).toEqual([])
+    await user.tab()
+    expect(errors()).toEqual(['Type 5 digits.'])
+    await user.type(field('Postal code'), '345')
+    // The focus was in the empty city for a moment: only its error shows.
+    expect(errors()).toEqual(['Type a value.'])
+    await user.click(field(/Address line 2/))
+    await user.tab()
+    expect(errors()).toEqual(['Type a value.'])
+  })
+
+  it('address-field/error-timing: a list and a phone number show their error at the blur, and a different country shows none', async () => {
+    const user = userEvent.setup()
+    render(<Address defaultValue={ghana({})} />)
+    await user.click(field('Contact name'))
+    for (const seen of [['Type a value.'], ['Type a value.', 'Select an option.']]) {
+      await user.tab()
+      expect(errors()).toEqual(seen)
+    }
+    await user.click(field('Phone number'))
+    await user.tab()
+    expect(errors()).toEqual(['Type a value.', 'Select an option.', 'Type the city or the town.', 'Type a value.'])
+    expect(field('Phone number').getAttribute('aria-invalid')).toBe('true')
+    await choose(user, 'Country or region', 'Germany')
+    expect(errors()).toEqual([])
+  })
+
+  it('address-field/error-timing: the text and its suggestions are one part, and the error waits for the end of a press', async () => {
+    const user = userEvent.setup()
+    render(<Address defaultValue={ghana({ region: 'South' })} />)
+    // The press on a label gives the focus back to the control of the part.
+    await user.click(field('Phone number'))
+    await user.click(screen.getByText('Phone number'))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+    expect(document.activeElement).toBe(field('Phone number'))
+    expect(errors()).toEqual([])
+    await user.keyboard('241234567')
+    await user.click(field('City or town'))
+    await user.tab()
+    expect(document.activeElement?.textContent).toBe('Accra')
+    expect(errors()).toEqual([])
+    await user.tab({ shift: true })
+    // A press on a suggestion keeps the focus in the text.
+    await user.click(screen.getByRole('button', { name: 'Tema' }))
+    expect(document.activeElement).toBe(field('City or town'))
+    await user.clear(field('City or town'))
+    await user.pointer({ target: field('Address'), keys: '[MouseLeft>]' })
+    expect(errors()).toEqual([])
+    await user.pointer({ target: field('Address'), keys: '[/MouseLeft]' })
+    await waitFor(() => expect(errors()).toEqual(['Type the city or the town.']))
+  })
+
+  it('address-field/error-timing: a part that a different part corrects has no error', async () => {
+    const user = userEvent.setup()
+    const linked = formats.map((format) => ({
+      ...format,
+      parts: format.parts.map((part) => (part.part === 'postalCode' ? { ...part, validate: (code: string, { city }: AddressFieldTexts) => (city === 'Berlin' || code === '' ? null : 'Not a code of this city.') } : part)),
+    }))
+    render(<Address formats={linked} />)
+    await user.type(field('Postal code'), '10115')
+    await user.tab()
+    expect(errors()).toEqual(['Not a code of this city.'])
+    await user.type(field('City'), 'Berlin')
+    expect(errors()).toEqual([])
+  })
+
+  it('address-field/error-timing: after the errors are corrected, the summary does not come back at a key', async () => {
+    const user = userEvent.setup()
+    render(<Form defaultValue={{ ...full, values: { ...full.values, city: '' } }} />)
+    await send(user)
+    expect(screen.getByRole('alert').textContent).toContain('City')
+    await user.type(field('City'), 'Berlin')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await user.clear(field('City'))
+    await user.clear(field('Full name'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(errors()).toEqual(['Type a value.'])
+    expect(field('City').getAttribute('aria-invalid')).toBe('true')
+    expect(field('Full name').getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it('address-field/summary: the number and the names of the fields, the focus on the first one, and no submit', async () => {
+    const user = userEvent.setup()
+    const sent = vi.fn()
+    render(<Form defaultValue={ghana({ name: 'Sam Lee', address: 'House 12' })} onSend={sent} />)
+    await send(user)
+    expect(sent).not.toHaveBeenCalled()
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('Correct 3 fields to continue.')
+    expect(alert.textContent).toContain('Region, City or town and Phone number')
+    expect(screen.getByRole('group', { name: 'Delivery address' }).getAttribute('aria-describedby')).toBe(alert.closest('[data-mono="alert"]')?.id)
+    expect(errors()).toEqual(['Select an option.', 'Type the city or the town.', 'Type a value.'])
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Region' }))
+    await choose(user, 'Region', 'South')
+    await user.click(screen.getByRole('button', { name: 'Accra' }))
+    expect(screen.getByRole('alert').textContent).toContain('Correct 1 field to continue.')
+    await user.type(field('Phone number'), '0241234567')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await send(user)
+    expect(sent.mock.calls).toEqual([
+      [{ 'delivery.country': 'GH', 'delivery.name': 'Sam Lee', 'delivery.region': 'South', 'delivery.city': 'Accra', 'delivery.address': 'House 12', 'delivery.phone': '+233241234567' }],
+    ])
+  })
+
+  it('address-field/summary: an optional phone number that is not complete stops the form', async () => {
+    const user = userEvent.setup()
+    const [sent, change] = [vi.fn(), vi.fn()]
+    render(<Form formats={optionalPhone} defaultValue={ghana({ ...correct, phone: '' })} onSend={sent} onValueChange={change} />)
+    await user.type(field(/^Phone number/), '24 12')
+    expect(change).toHaveBeenLastCalledWith(ghana({ ...correct, phone: '' }), { complete: false })
+    await send(user)
+    expect(sent).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('Phone number')
+    expect(errors()).toEqual([expect.stringMatching(/^Enter .* digits after \+233/)])
+    await user.clear(field(/^Phone number/))
+    expect(change.mock.lastCall?.[1]).toEqual({ complete: true })
+    expect([screen.queryByRole('alert'), errors()]).toEqual([null, []])
+    await send(user)
+    expect(sent).toHaveBeenCalledTimes(1)
+    // A country with no phone number removes the text.
+    await user.type(field(/^Phone number/), '24 12')
+    await choose(user, 'Country or region', 'Germany')
+    await choose(user, 'Country or region', 'Ghana')
+    expect(field(/^Phone number/).value).toBe('')
+    expect(change).toHaveBeenLastCalledWith(ghana({ ...correct, phone: '' }), { complete: true })
+    await send(user)
+    expect(sent).toHaveBeenCalledTimes(2)
+  })
+
+  it('address-field/summary: the focus goes to the input of the phone number, not to its country', async () => {
+    const user = userEvent.setup()
+    render(<Form defaultValue={ghana({ ...correct, phone: '' })} />)
+    await send(user)
+    expect(document.activeElement).toBe(field('Phone number'))
+    expect(errors()).toEqual(['Type a value.'])
+    await user.keyboard('24')
+    expect(errors()).toEqual([])
+  })
+
+  it('address-field/summary: the focus goes to the first part with an error, but not before a field above the address', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Form defaultValue={ghana({ ...correct, city: '', phone: '' })} />)
+    await user.type(field('Phone number'), '24')
+    await send(user)
+    expect(errors()).toHaveLength(2)
+    expect(active()).toBe('city')
+    rerender(
+      <form key="2" onSubmit={(event) => event.preventDefault()}>
+        <PhoneField label="Phone number of the sender" defaultCountry="DE" />
+        <Address defaultValue={ghana({})} />
+        <button type="submit">Continue</button>
+      </form>,
+    )
+    await user.type(field('Phone number of the sender'), '30')
+    await send(user)
+    expect(document.activeElement).toBe(field('Phone number of the sender'))
+    expect(screen.getByRole('alert').textContent).toContain('Correct 5 fields to continue.')
+  })
+
+  it('address-field/summary: an address outside its form also stops it, and a button with no check sends it', async () => {
+    const user = userEvent.setup()
+    const sent = vi.fn((event: FormEvent) => event.preventDefault())
+    render(
+      <>
+        <form id="order" onSubmit={sent}>
+          <button type="submit">Continue</button>
+          <button type="submit" formNoValidate>Save the draft</button>
+        </form>
+        <Address form="order" defaultValue={{ country: 'DE', values: { name: 'Sam Lee' } }} />
+      </>,
+    )
+    await send(user)
+    expect(sent).not.toHaveBeenCalled()
+    expect(active()).toBe('line1')
+    await user.click(screen.getByRole('button', { name: 'Save the draft' }))
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(Object.fromEntries(new FormData(document.querySelector('form') as HTMLFormElement))).toMatchObject({ 'delivery.country': 'DE', 'delivery.name': 'Sam Lee' })
+  })
+
+  it('address-field/summary: in the form of the language, the form shows the summary', async () => {
+    const user = userEvent.setup()
+    const [sent, focus] = [vi.fn(), vi.fn()]
+    render(
+      <LanguageForm onSubmit={sent}>
+        <Address defaultValue={ghana({ ...correct, city: '', phone: '' })} onFocus={focus} />
+      </LanguageForm>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    const rows = () => [...document.querySelectorAll('[data-part="errors"] > li')].map((row) => row.textContent)
+    await waitFor(() => expect(rows()).toEqual([expect.stringMatching(/^City or town.*Type the city or the town\.$/), expect.stringMatching(/^Phone number.*Type a value\.$/)]))
+    expect(document.querySelector('[data-mono="address-field"] [data-part="summary"]')).toBeNull()
+    // The summary of the form has the focus. The focus does not go to a part before that.
+    expect(document.querySelector('[data-mono="address-field"]')?.contains(document.activeElement)).toBe(false)
+    expect([sent.mock.calls.length, focus.mock.calls.length]).toEqual([0, 0])
+  })
+
+  it('address-field/phone: the number has its own country, and its error tells the count of digits', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    render(<Form defaultValue={{ country: 'GH', values: {} }} onValueChange={change} />)
+    await user.click(field('Phone number'))
+    await user.paste('+4930123456')
+    expect(change.mock.lastCall?.[0]).toMatchObject({ country: 'GH', values: { phone: '+4930123456' } })
+    expect(screen.getByRole('combobox', { name: /Germany, \+49/ })).not.toBeNull()
+    // A new country of the address keeps the number and its country.
+    await choose(user, 'Country or region', 'Germany')
+    await choose(user, 'Country or region', 'Ghana')
+    expect(screen.getByRole('combobox', { name: /Germany, \+49/ })).not.toBeNull()
+    await user.clear(field('Phone number'))
+    await user.type(field('Phone number'), '3')
+    await send(user)
+    expect(errors().at(-1)).toMatch(/^Enter 4 to 13 digits after \+49/)
+  })
+
+  it('address-field/phone: an empty phone number starts with the country of the address, and a typed text stays', async () => {
+    const user = userEvent.setup()
+    const phones = formats.map((format) => ({ ...format, parts: [{ part: 'phone', label: 'Phone' }, ...format.parts.filter(({ part }) => part !== 'phone')] }))
+    render(<Address formats={phones} />)
+    expect(screen.getByRole('combobox', { name: /Germany, \+49/ })).not.toBeNull()
+    await choose(user, 'Country or region', 'Ghana')
+    expect(screen.getByRole('combobox', { name: /Ghana, \+233/ })).not.toBeNull()
+    await user.type(field('Phone'), '24 12')
+    await choose(user, 'Country or region', 'Germany')
+    expect(screen.getByRole('combobox', { name: /Ghana, \+233/ })).not.toBeNull()
+    expect(field('Phone').value).toBe('24 12')
+  })
+
+  it('address-field/autofill: the autofill value and the keyboard of each part', () => {
+    const { rerender } = render(<Address />)
+    expect([...document.querySelectorAll('[data-part="part"] input')].map((input) => input.getAttribute('autocomplete'))).toEqual(['name', 'address-line1', 'address-line2', 'postal-code', 'address-level2'])
+    expect(field('Postal code').inputMode).toBe('numeric')
+    expect(document.querySelector('[data-part="country"] [autocomplete="country"]')).not.toBeNull()
+    rerender(<Address key="2" defaultValue={{ country: 'GH' }} />)
+    expect(document.querySelector('[data-name="region"] [autocomplete="address-level1"]')).not.toBeNull()
+    expect(field('Address').getAttribute('autocomplete')).toBe('street-address')
+    expect(field('Phone number').getAttribute('autocomplete')).toBe('tel-national')
+  })
+
+  it('address-field/location, address-field/permission: an area needs no permission, and only the button asks for it', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    const ask = geolocation((ok) => ok(position))
+    render(<Form onValueChange={change} location={{ label: 'Location for the courier', pin: true, areas: ['Harbor', 'Old town'].map(option), pinHelp: 'Only the courier sees the pin.' }} />)
+    await user.click(screen.getByRole('radio', { name: 'Old town' }))
+    expect(change.mock.lastCall?.[0].location).toEqual({ type: 'area', area: 'Old town' })
+    expect(document.querySelector<HTMLInputElement>('input[name="delivery.area"]')?.value).toBe('Old town')
+    await user.click(screen.getByRole('radio', { name: 'Map pin' }))
+    expect(change.mock.lastCall?.[0].location).toBeUndefined()
+    expect(screen.getByText('Only the courier sees the pin.')).not.toBeNull()
+    expect(status()).toBe('No pin')
+    expect(ask).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Use the current location' }))
+    expect(ask).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(status()).toBe('The pin is set. Accuracy: 20 m.'))
+    expect(change.mock.lastCall?.[0].location).toEqual({ type: 'pin', latitude: 52.52, longitude: 13.4, accuracy: 20.4 })
+  })
+
+  it('address-field/location: a necessary location has an error, and the map of the app can set the pin', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    render(
+      <Form
+        defaultValue={full}
+        onValueChange={change}
+        location={{ label: 'Location', required: true, map: (pin, setPin) => <button type="button" onClick={() => setPin({ latitude: 1, longitude: 2 })}>{pin ? 'Map with a pin' : 'Map'}</button> }}
+      />,
+    )
+    await send(user)
+    expect(errors()).toEqual(['Select a location.'])
+    expect(screen.getByRole('alert').textContent).toContain('Correct 1 field to continue.')
+    // The first control of the location: the map of the app.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Map' }))
+    expect(screen.getByRole('button', { name: 'Use the current location' }).getAttribute('aria-describedby')).toBe(document.querySelector('[data-part="error"]')?.id)
+    await user.click(screen.getByRole('button', { name: 'Map' }))
+    expect(change.mock.lastCall).toEqual([{ ...full, location: { type: 'pin', latitude: 1, longitude: 2 } }, { complete: true }])
+    expect(screen.getByRole('button', { name: 'Map with a pin' })).not.toBeNull()
+    expect(errors()).toEqual([])
+  })
+
+  it('address-field/location: an area comes first when the region gives its areas', async () => {
+    const user = userEvent.setup()
+    render(<Address defaultValue={{ country: 'GH' }} location={{ label: 'Location', pin: true, areas: ({ region }) => (region ? [option(`${region} harbor`)] : []) }} />)
+    expect(status()).toBe('No pin')
+    await choose(user, 'Region', 'South')
+    await user.click(screen.getByRole('radio', { name: 'South harbor' }))
+    expect(status()).toBeUndefined()
+    // An area of the old region goes away.
+    await choose(user, 'Region', 'North')
+    expect(screen.getByRole<HTMLElement>('radio', { name: 'North harbor' }).getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('address-field/dependent: an area that the new region does not have goes away, also when the region clears no part', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    const free = formats.map((format) => ({ ...format, parts: format.parts.map(({ clears, ...part }) => part) }))
+    render(<Address formats={free} onValueChange={change} defaultValue={ghana({ region: 'South' }, { type: 'area', area: 'South harbor' })} location={{ label: 'Location', areas: ({ region }) => [option(`${region} harbor`)] }} />)
+    await user.type(field('City or town'), 'A')
+    expect(change.mock.lastCall?.[0].location).toEqual({ type: 'area', area: 'South harbor' })
+    await choose(user, 'Region', 'North')
+    expect(change.mock.lastCall?.[0].location).toBeUndefined()
+  })
+
+  it('address-field/dependent: a region with a city removes the area, and an area stays while the app loads its list', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    const start = ghana({ region: 'South' }, { type: 'area', area: 'Harbor' })
+    const { rerender } = render(<Address onValueChange={change} defaultValue={start} location={{ label: 'Location', areas: [] }} />)
+    await user.type(field('Contact name'), 'S')
+    expect(change.mock.lastCall?.[0].location).toEqual({ type: 'area', area: 'Harbor' })
+    // The app gives the areas of the selected region as a list.
+    rerender(<Address onValueChange={change} defaultValue={start} location={{ label: 'Location', areas: [option('Harbor')] }} />)
+    await choose(user, 'Region', 'North')
+    expect(change.mock.lastCall?.[0].location).toBeUndefined()
+  })
+
+  it('address-field/error-timing: a necessary location shows its error at the blur of its last control', async () => {
+    const user = userEvent.setup()
+    const moments: MomentEvent[] = []
+    let refuse = () => {}
+    const spec: AddressFieldProps['location'] = {
+      label: 'Location', required: true, pin: true, areas: [option('Harbor')],
+      locate: () => new Promise((_, no) => { refuse = () => no({ code: 1 }) }),
+    }
+    render(
+      <MomentProvider onMoment={(event: MomentEvent) => moments.push(event)}>
+        <Address defaultValue={full} location={spec} />
+        <button type="button">Next</button>
+      </MomentProvider>,
+    )
+    await user.click(screen.getByRole('radio', { name: 'Map pin' }))
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Use the current location' }))
+    expect(errors()).toEqual([])
+    await user.tab()
+    expect(errors()).toEqual(['Select a location.'])
+    const place = document.querySelector('[data-part="location"]')
+    expect([place?.getAttribute('aria-invalid'), place?.getAttribute('aria-describedby')]).toEqual(['true', document.querySelector('[data-part="error"]')?.id])
+    const own = () => moments.filter((event) => event.source === 'address-field').map((event) => event.moment)
+    expect(own()).toEqual(['error'])
+    // The error waits for the answer of the device.
+    await user.click(screen.getByRole('button', { name: 'Use the current location' }))
+    expect(errors()).toEqual([])
+    await act(async () => refuse())
+    expect(errors()).toEqual(['Select a location.'])
+    expect(own()).toEqual(['error', 'error'])
+  })
+
+  it('address-field/refused: a text gives a different way, and the button stays available', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    let code = 1
+    const ask = geolocation((_, no) => no({ code } as GeolocationPositionError))
+    render(<Address onValueChange={change} location={{ label: 'Location' }} />)
+    const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Use the current location' })
+    await user.click(button())
+    await waitFor(() => expect(status()).toBe('No permission for the location. Continue with the address, or try again.'))
+    code = 2
+    await user.click(button())
+    await waitFor(() => expect(status()).toBe('The location is not available. Continue with the address, or try again.'))
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(change).not.toHaveBeenCalled()
+  })
+
+  it('address-field/lines: the format of the country, no empty line, and the country for a reader in a different country', () => {
+    const [german, ghana] = formats as [AddressFieldFormat, AddressFieldFormat]
+    expect(addressLines(german, full.values, 'de-DE')).toEqual(['Sam Lee', '12 Long Street', '10115 Berlin'])
+    expect(addressLines(german, { ...full.values, line2: 'Floor 3', phone: '+4930123456' }, 'en-GH')).toEqual(['Sam Lee', '12 Long Street, Floor 3', '10115 Berlin', '+49 30 123456', 'Germany'])
+    expect(addressLines(ghana, { region: 'South' }, 'en-GH')).toEqual(['South'])
+    expect(addressLines({ ...german, lines: ['\u3012{postalCode}', '({line2})'] }, { postalCode: '150-0001' }, 'de-DE')).toEqual(['\u3012150-0001'])
+  })
+
+  it('address-field/privacy, address-field/no-direct-feedback: a moment has no data of the address', async () => {
+    const user = userEvent.setup()
+    const vibrate = vi.fn()
+    const log = vi.spyOn(console, 'log')
+    vi.stubGlobal('navigator', Object.create(navigator, { vibrate: { value: vibrate }, geolocation: { value: { getCurrentPosition: (ok: PositionCallback) => ok(position) } } }))
+    const moments: MomentEvent[] = []
+    render(
+      <MomentProvider onMoment={(event: MomentEvent) => moments.push(event)}>
+        <Address location={{ label: 'Location' }} />
+      </MomentProvider>,
+    )
+    await user.type(field('City'), 'Berlin')
+    await user.click(screen.getByRole('button', { name: 'Use the current location' }))
+    await waitFor(() => expect(moments.filter((event) => event.source === 'address-field').map((event) => event.moment)).toEqual(['success']))
+    expect(JSON.stringify(moments)).not.toMatch(/Berlin|52\.5/)
+    expect(location.href).not.toMatch(/Berlin|52\.5/)
+    expect(log).not.toHaveBeenCalled()
+    expect(vibrate).not.toHaveBeenCalled()
+  })
+
+  it('address-field/role: one group with its name, and axe finds no violation at rest and with errors', async () => {
+    const user = userEvent.setup()
+    render(<Form defaultValue={{ country: 'GH', values: { region: 'South' } }} location={{ label: 'Location', required: true, pin: true, areas: ['Harbor', 'Old town'].map(option) }} />)
+    expect(screen.getByRole('group', { name: 'Delivery address' })).not.toBeNull()
+    expect(await violations(document.body)).toEqual([])
+    await send(user)
+    expect(await violations(document.body)).toEqual([])
+  })
+
+  it('address-field/disabled: no part accepts a change, the form sends nothing, and the cause shows', () => {
+    render(<form data-testid="form"><Address defaultValue={full} disabled disabledReason="The order is on its way." location={{ label: 'Location' }} /></form>)
+    for (const input of screen.getAllByRole<HTMLInputElement>('textbox')) expect(input.disabled).toBe(true)
+    const country = screen.getByRole('combobox', { name: 'Country or region' })
+    expect(country.matches(':disabled, [data-disabled], [aria-disabled="true"]')).toBe(true)
+    expect(country.closest('[data-part="country"]')?.textContent).toContain('The order is on its way.')
+    expect([...new FormData(screen.getByTestId<HTMLFormElement>('form')).keys()]).toEqual([])
+  })
+
+  it('address-field/disabled: a late answer changes nothing, and no error shows or stops the form', async () => {
+    const user = userEvent.setup()
+    const [change, sent] = [vi.fn(), vi.fn()]
+    const { formats: list, answer } = withFill()
+    let place = (_: { latitude: number; longitude: number }) => {}
+    const spec: AddressFieldProps['location'] = {
+      label: 'Location',
+      locate: () => new Promise((ok) => { place = ok }),
+      map: (_, setPin) => <button type="button" onClick={() => setPin({ latitude: 1, longitude: 2 })}>Map</button>,
+    }
+    const { rerender } = render(<Form formats={list} onSend={sent} onValueChange={change} location={spec} />)
+    await user.type(field('Postal code'), '10115')
+    await user.click(screen.getByRole('button', { name: 'Use the current location' }))
+    await send(user)
+    expect(errors()).toHaveLength(3)
+    change.mockClear()
+    rerender(<Form formats={list} onSend={sent} onValueChange={change} location={spec} disabled />)
+    await answer(0, { city: 'Berlin' })
+    await act(async () => place({ latitude: 1, longitude: 2 }))
+    await user.click(screen.getByRole('button', { name: 'Map' }))
+    expect(change).not.toHaveBeenCalled()
+    expect([status(), errors(), screen.queryByRole('alert')]).toEqual(['No pin', [], null])
+    await send(user)
+    expect(sent).toHaveBeenCalledWith({})
+  })
+
+  it('address-field/field-focus: one message when the focus comes in, and one when it goes out', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    render(
+      <>
+        <Address defaultValue={ghana({ region: 'South' })} location={{ label: 'Location', pin: true, areas: [option('Harbor')] }} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+        <button type="button">Next</button>
+      </>,
+    )
+    await user.click(screen.getByRole('combobox', { name: 'Country or region' }))
+    await waitFor(() => expect(screen.getByRole('listbox').contains(document.activeElement)).toBe(true))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(active()).toBe('country'))
+    // Each part, the suggestions, the country of the phone number, and the controls of the location.
+    const next = screen.getByRole('button', { name: 'Next' })
+    const seen = new Set<string | null | undefined>()
+    for (let i = 0; i < 20 && document.activeElement !== next; i += 1) {
+      seen.add(active())
+      await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+      expect(calls).toEqual(['focus'])
+      await user.tab()
+    }
+    expect([...seen]).toEqual(['country', 'name', 'region', 'city', 'address', 'phone', 'location'])
+    await waitFor(() => expect(calls).toEqual(['focus', 'blur']))
+  })
+
+  it('address-field/focus-stays: a suggestion keeps the focus, and the text gets it when the suggestion goes away', async () => {
+    const user = userEvent.setup()
+    const found = formats.map((format) => ({
+      ...format,
+      parts: format.parts.map((part) => (part.part === 'city' ? { ...part, suggestions: ({ city }: AddressFieldTexts) => ['Accra', 'Tema'].filter((name) => part.missing === undefined || city !== name) } : part)),
+    }))
+    const { rerender } = render(<Address defaultValue={ghana({ region: 'South' })} />)
+    act(() => screen.getByRole('button', { name: 'Accra' }).focus())
+    await user.keyboard('{Enter}')
+    expect(field('City or town').value).toBe('Accra')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Accra' }))
+    rerender(<Address key="2" formats={found} defaultValue={ghana({ region: 'South' })} />)
+    act(() => screen.getByRole('button', { name: 'Accra' }).focus())
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('button', { name: 'Accra' })).toBeNull()
+    expect(document.activeElement).toBe(field('City or town'))
+  })
+
+  it('address-field/focus-stays: after a reset the same part has the focus, and the country when the part is not there', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Form defaultValue={full} />)
+    await user.type(field('Postal code'), '9')
+    const form = document.querySelector('form') as HTMLFormElement
+    await act(async () => {
+      form.reset()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(document.activeElement).toBe(field('Postal code'))
+    expect(field('Postal code').value).toBe('10115')
+    // The app selects a different country.
+    rerender(<Form value={full} />)
+    await user.click(field('Postal code'))
+    rerender(<Form value={ghana({})} />)
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Country or region' }))
+  })
+
+  it('address-field/reset: the first address comes back with no error, no moment, and no value that a country kept', async () => {
+    const user = userEvent.setup()
+    const moments: MomentEvent[] = []
+    const change = vi.fn()
+    const first = ghana({ ...correct, phone: '' }, { type: 'area', area: 'Harbor' })
+    render(
+      <MomentProvider onMoment={(event: MomentEvent) => moments.push(event)}>
+        <Form formats={optionalPhone} defaultValue={first} onValueChange={change} location={{ label: 'Location', pin: true, areas: [option('Harbor'), option('Old town')] }} />
+      </MomentProvider>,
+    )
+    await user.clear(field('Contact name'))
+    await user.type(field(/^Phone number/), '24 12')
+    await user.click(screen.getByRole('radio', { name: 'Old town' }))
+    await send(user)
+    expect(errors()).toHaveLength(2)
+    await choose(user, 'Country or region', 'Germany')
+    await user.type(field('City'), 'Berlin')
+    moments.length = 0
+    change.mockClear()
+    await reset(user)
+    expect(change.mock.calls).toEqual([[first, { complete: true }]])
+    expect([field('Contact name').value, field(/^Phone number/).value, errors(), screen.queryByRole('alert')]).toEqual(['Sam Lee', '', [], null])
+    expect(screen.getByRole('radio', { name: 'Harbor' }).getAttribute('aria-checked')).toBe('true')
+    expect(moments).toEqual([])
+    // A value that a country kept does not come back.
+    await choose(user, 'Country or region', 'Germany')
+    expect(field('City').value).toBe('')
+    await user.type(field('City'), 'Berlin')
+    await choose(user, 'Country or region', 'Ghana')
+    await user.type(field(/^Phone number/), '24 12')
+    change.mockClear()
+    await reset(user)
+    expect(change.mock.calls).toEqual([[first, { complete: true }]])
+    await choose(user, 'Country or region', 'Germany')
+    expect(field('City').value).toBe('')
+    await reset(user)
+    // A reset with no change tells nothing.
+    change.mockClear()
+    await reset(user)
+    expect(change).not.toHaveBeenCalled()
+  })
+
+  it('address-field/reset: a phone number that is not complete goes away, and the app gets one message', async () => {
+    const user = userEvent.setup()
+    const [change, first] = [vi.fn(), ghana({ ...correct, phone: '' })]
+    render(<Form formats={optionalPhone} defaultValue={first} onValueChange={change} />)
+    await user.type(field('Address'), 'a')
+    await user.type(field(/^Phone number/), '24 12')
+    change.mockClear()
+    await reset(user)
+    expect([field('Address').value, field(/^Phone number/).value]).toEqual(['House 12', ''])
+    expect(change.mock.calls).toEqual([[first, { complete: true }]])
+    // The address is the same, but it is complete again.
+    await user.type(field(/^Phone number/), '24 12')
+    change.mockClear()
+    await reset(user)
+    expect(change.mock.calls).toEqual([[first, { complete: true }]])
+  })
+
+  it('address-field/reset: the errors and the refused location go away, also when the first address is not complete', async () => {
+    const user = userEvent.setup()
+    render(<Form location={{ label: 'Location', required: true, locate: () => Promise.reject({ code: 1 }) }} />)
+    await user.click(screen.getByRole('button', { name: 'Use the current location' }))
+    await waitFor(() => expect(status()).toMatch(/^No permission/))
+    await send(user)
+    expect(errors()).toHaveLength(5)
+    await reset(user)
+    expect([status(), errors(), screen.queryByRole('alert')]).toEqual(['No pin', [], null])
+  })
+
+  it('address-field/reset: a search stops, and a part that was new since the start also goes back', async () => {
+    const user = userEvent.setup()
+    const { formats: list, answers, answer } = withFill()
+    const phones = list.map((format) => ({ ...format, parts: [{ part: 'phone', label: 'Phone' }, ...format.parts.filter(({ part }) => part !== 'phone')] }))
+    render(<Form formats={phones} defaultValue={{ ...full, values: { ...full.values, phone: '+4930123456' } }} location={{ label: 'Location', pin: true, areas: [option('Harbor')] }} />)
+    await user.clear(field('Phone'))
+    // The new country makes the empty phone field again, and the user types the first number.
+    await choose(user, 'Country or region', 'Ghana')
+    await choose(user, 'Country or region', 'Germany')
+    await user.type(field('Phone'), '30 123456')
+    await user.click(screen.getByRole('radio', { name: 'Map pin' }))
+    await user.type(field('Postal code'), '{Backspace}9')
+    await user.tab()
+    expect(answers.map(({ signal }) => signal.aborted)).toEqual([false])
+    await reset(user)
+    expect(answers.map(({ signal }) => signal.aborted)).toEqual([true])
+    await answer(0, { city: 'A late answer' })
+    expect([field('Phone').value, field('Postal code').value, field('City').value]).toEqual(['30 123456', '10115', 'Berlin'])
+    expect(screen.getByRole('radio', { name: 'Area' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('address-field/reset: an address of the app goes back to its first value, also with a new object at each render', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    render(<Controlled start={ghana(correct)} onValueChange={change} />)
+    await user.clear(field('City or town'))
+    await user.type(field('City or town'), 'Kumasi')
+    await user.type(field('Contact name'), 's')
+    await reset(user)
+    expect(change).toHaveBeenLastCalledWith(ghana(correct), { complete: true })
+    expect([field('City or town').value, field('Contact name').value, field('Phone number').value]).toEqual(['Accra', 'Sam Lee', '24 123 4567'])
+  })
+
+  it('address-field/reset: an address that the app gives in its own reset stays', async () => {
+    const user = userEvent.setup()
+    function App() {
+      const [value, setValue] = useState(full)
+      return <Form value={value} onValueChange={setValue} onReset={() => setValue(ghana(correct))} />
+    }
+    render(<App />)
+    await user.type(field('City'), ' Mitte')
+    await reset(user)
+    expect(field('City or town').value).toBe('Accra')
+    // It is the first address for the next reset.
+    await user.type(field('City or town'), 'x')
+    await reset(user)
+    expect(field('City or town').value).toBe('Accra')
+  })
+
+  it('address-field/required: assistive technology tells the necessary parts, and the browser does no check', () => {
+    render(<Address formats={optionalPhone} defaultValue={ghana({})} location={{ label: 'Location', required: true, areas: [option('Harbor')] }} />)
+    const necessary = [...document.querySelectorAll('[aria-required="true"]')].map((control) => control.closest('[data-name]')?.getAttribute('data-name'))
+    expect([...new Set(necessary)]).toEqual(['country', 'name', 'region', 'city', 'address', 'location'])
+    expect(document.querySelectorAll(':required')).toHaveLength(0)
+  })
+})
