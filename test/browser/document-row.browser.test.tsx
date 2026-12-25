@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DocumentList, DocumentRow } from '@monorithm/react/components/document-row'
 import { box, openPage, style } from './harness'
-import { axeFindings } from './media.live'
+import { misfits } from './fits'
+import { axeFindings, textSize } from './media.live'
 
 const LONG = 'payout-statement-october-2026.pdf'
 let browser: Browser
@@ -88,6 +89,17 @@ describe('DocumentRow in Chrome', () => {
     }
   })
 
+  it('document-row/name-cut and document-row/size: with a text of 200 %, each text wraps and the actions go below it', async () => {
+    await textSize(page, 200)
+    for (const id of ['narrow', 'wide', 'rtl', 'touch', 'up', 'small-long', 'small-rtl', 'list', ...[0, 1, 2, 3, 4].map((i) => `phone-288-${i}`)]) expect([id, await misfits(page, `#${id}`)]).toEqual([id, []])
+    const [text, actions, name] = await Promise.all(['text', 'actions', 'name'].map((part) => box(page, `#small-long [data-part="${part}"]`)))
+    expect([(actions?.y ?? 0) >= (text?.y ?? 0) + (text?.height ?? 0), (name?.height ?? 0) > 100, text?.width]).toEqual([true, true, 212])
+    // With room next to the text, the actions stay there.
+    expect((await box(page, '#wide [data-part="actions"]')).y).toBeLessThan((await box(page, '#wide [data-part="details"]')).y)
+    await textSize(page, 100)
+    expect((await box(page, '#wide [data-mono]')).height).toBe(68)
+  })
+
   it('document-row/target: the targets of View and Download have 12 px between them', async () => {
     const [view, download] = [await box(page, '#touch button'), await box(page, '#touch button:last-of-type')]
     expect(download.x - view.x - view.width).toBe(12)
@@ -130,14 +142,11 @@ describe('DocumentRow in Chrome', () => {
     expect(await style(page, '#touch [data-part="name"]', 'font-size')).toBe('16px')
   })
 
-  it('document-row/uploading: the bar is 160 x 4 px, and the fill grows from the start side', async () => {
+  it('document-row/uploading: the bar is 160 x 4 px, the fill grows from the start side, and with reduced motion it jumps to each value', async () => {
     const [bar, fill] = [await box(page, '#up [data-part="bar"]'), await box(page, '#up [data-part="bar"] > *')]
     expect([bar.width, bar.height, Math.round(fill.width), fill.x]).toEqual([160, 4, 64, bar.x])
     const [barRtl, fillRtl] = [await box(page, '#up-rtl [data-part="bar"]'), await box(page, '#up-rtl [data-part="bar"] > *')]
     expect(Math.round(fillRtl.x + fillRtl.width)).toBe(Math.round(barRtl.x + barRtl.width))
-  })
-
-  it('document-row/uploading: with reduced motion, the bar jumps to each value', async () => {
     expect(await style(page, '#up [data-part="bar"] > *', 'transition-duration')).toBe('0.248s')
     await page.emulateMedia({ reducedMotion: 'reduce' })
     expect(await style(page, '#up [data-part="bar"] > *', 'transition-property')).toBe('none')
