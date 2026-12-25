@@ -16,7 +16,7 @@ const action = { label: 'Send' }
 const set = renderToStaticMarkup(
   <>
     <DeadlineNotice className="neutral" now={now} deadline={day(26)} title={title} action={action} />
-    <DeadlineNotice className="warning" now={now} deadline={day(22)} title={title} action={action} />
+    <DeadlineNotice className="warning" now={now} deadline={day(21)} title={title} action={action} />
     <DeadlineNotice className="danger" now={now} deadline={day(18)} title={title} action={action} />
   </>,
 )

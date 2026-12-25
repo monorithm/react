@@ -1,2 +1,2 @@
-export { DeadlineNotice, type DeadlineAction, type DeadlineNoticeProps } from './deadline-notice'
-export type { DeadlineRemaining, DeadlineTone } from './deadline-notice.time'
+export { DeadlineNotice, type DeadlineNoticeAction, type DeadlineNoticeProps } from './deadline-notice'
+export type { DeadlineNoticeRemaining, DeadlineNoticeTone } from './deadline-notice.time'
