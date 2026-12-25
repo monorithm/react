@@ -1,7 +1,8 @@
 // An item of the Menu (contract: ir/contracts/menu.json): the data of an item and of a group, and the content of an
 // item. The menu and the action sheet show the same content (menu/surfaces, menu/action-sheet-items).
 import type { ReactNode } from 'react'
-import { menuItemIcon, menuItemLabel, menuShortcut } from './menu.variants'
+import { IconCheck } from '@monorithm/react/icons'
+import { menuCheck, menuItemIcon, menuItemLabel, menuShortcut } from './menu.variants'
 
 /** One action of the menu. */
 export interface MenuItem {
@@ -32,8 +33,47 @@ export interface MenuGroup {
   items: readonly MenuItem[]
 }
 
+/** One value of a group that selects (menu/choice). */
+export interface MenuChoice extends Omit<MenuItem, 'shortcut' | 'onSelect'> {
+  /** The value, for example the id of a category. */
+  value: string
+}
+
+/**
+ * Items that select one value, for example the values of a filter chip (menu/choice). The item of the value that applies
+ * shows a check. For one value in a form, use a Select.
+ */
+export interface MenuChoiceGroup {
+  /** The name of the group, at its top (menu/group). */
+  label?: string
+  items: readonly MenuChoice[]
+  /** The value that applies. null: no value applies, and no item shows a check. */
+  value: string | null
+  /** Called when the user selects a different value. The moment select comes first, then the menu closes. */
+  onValueChange: (value: string) => void
+}
+
+export const isChoice = (group: MenuGroup | MenuChoiceGroup): group is MenuChoiceGroup => 'onValueChange' in group
+
+/** An item with its action, for the two containers. An item of a choice also has its value and its state. */
+export interface MenuEntry extends MenuItem {
+  value?: string
+  checked?: boolean
+}
+
+/** An action. The object of the app can have more fields, for example its own `value`: they do not make a choice of it. */
+export const actionOf = (item: MenuItem): MenuEntry => ({ ...item, value: undefined, checked: undefined })
+
+export const entriesOf = (group: MenuGroup | MenuChoiceGroup): readonly MenuEntry[] =>
+  isChoice(group)
+    ? group.items.map((item) => {
+        const checked = item.value === group.value
+        return { ...item, checked, onSelect: () => (checked ? undefined : group.onValueChange(item.value)) }
+      })
+    : group.items.map(actionOf)
+
 interface ContentProps {
-  item: MenuItem
+  item: MenuEntry
   /** The id of the label: the label is the accessible name of the item (menu/role). */
   labelId: string
   destructive: boolean
@@ -58,6 +98,12 @@ export function MenuItemContent({ item, labelId, destructive, shortcut }: Conten
         <kbd aria-hidden="true" data-part="shortcut" className={menuShortcut}>
           {item.shortcut}
         </kbd>
+      ) : null}
+      {/* menu/choice: the check at the end side. The role or the pressed state of the item tells it to assistive technology. */}
+      {item.checked ? (
+        <span aria-hidden="true" data-part="check" className={menuCheck}>
+          <IconCheck />
+        </span>
       ) : null}
     </>
   )

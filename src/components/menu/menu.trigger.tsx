@@ -1,13 +1,15 @@
 // The trigger of the Menu (contract: ir/contracts/menu.json): a button or an icon button. The menu gives these props to
 // the trigger of Base UI Menu, and the action sheet gives them to the trigger of Base UI Dialog. Base UI adds the
 // popup attributes: aria-haspopup, aria-expanded, and aria-controls (menu/role).
-import type { ReactNode, RefCallback } from 'react'
+import type { ReactElement, ReactNode, RefCallback } from 'react'
 import type { ButtonNativeProps, ButtonProps } from '../button/button'
 import type { Size } from '../button/button.variants'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { menuTrigger, menuTriggerIcon, type MenuTriggerVariant } from './menu.variants'
 
 export interface MenuTriggerOptions {
+  /** The control of the app that opens the menu, in place of the button of the menu (menu/trigger-element). */
+  element?: ReactElement
   /** The other attributes and the handlers of the app, for example of a tooltip around the menu. */
   native: ButtonNativeProps & Pick<ButtonProps, 'onClick'>
   ref: RefCallback<HTMLButtonElement>
@@ -24,11 +26,13 @@ export interface MenuTriggerOptions {
 }
 
 /** The props of the trigger element. */
-export function menuTriggerProps({ native, ref, id, label, icon, variant, size, disabled, reasonId, className, ...rest }: MenuTriggerOptions) {
+export function menuTriggerProps({ element, native, ref, id, label, icon, variant, size, disabled, reasonId, className, ...rest }: MenuTriggerOptions) {
   const iconOnly = icon !== undefined && icon !== null
   // menu/trigger: a tooltip around the menu sets data-popup-open while the tip shows. On the trigger, this attribute tells
   // that the menu is open, thus only Base UI Menu sets it.
   const { onClick, 'data-popup-open': _tip, ...others } = native as typeof native & { 'data-popup-open'?: string }
+  // menu/trigger-element: the element keeps its look and its name. Base UI adds the ref, the handlers, and the popup attributes.
+  if (element) return { ...others, onClick, ref, id, className, 'aria-describedby': describedBy(rest.describedBy, reasonId), render: element }
   return {
     ...others,
     // menu/disabled-trigger: a press on a disabled trigger does nothing.

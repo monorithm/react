@@ -5,6 +5,7 @@
 import { buttonBase, buttonHeights, buttonPaddings, buttonVariants, type Size } from '../button/button.variants'
 import { iconButtonWidths } from '../icon-button/icon-button.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { ACTIVE_ROW, EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 export type MenuTriggerVariant = 'ghost' | 'outline' | 'secondary'
@@ -60,6 +61,8 @@ export const menuBackdrop = 'fixed inset-0 data-[closed]:pointer-events-none'
 /** The menu: the raised surface (menu/surface, menu/density). It has no scrim. */
 export const menuPopup = [
   'relative flex flex-col p-(--mono-menu-menu-padding) rounded-mono-lg bg-mono-raised shadow-mono-overlay outline-none',
+  // menu/forced-colors: an outline shows the edge of the menu and the active item.
+  EDGE,
   'text-mono-body text-mono-fg',
   // menu/surface and menu/wrap: 236 px wide or more. A long label makes the menu wider, until the edge of the window.
   'w-max min-w-(--mono-menu-menu-min-width) max-w-(--available-width)',
@@ -96,6 +99,7 @@ const itemBase = [
   'transition-[background-color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   // menu/focus: with the keyboard, the item also shows the focus ring of the language.
   FOCUS,
+  ACTIVE_ROW,
   // menu/disabled: the content has the disabled opacity. The fill and the ring of the focus stay visible.
   'data-[disabled]:cursor-not-allowed data-[disabled]:*:opacity-(--mono-opacity-disabled)',
 ].join(' ')
@@ -120,7 +124,17 @@ export function menuItemIcon(destructive: boolean): string {
 }
 
 /** The label: it goes to a second line, and it does not truncate (menu/wrap, menu/no-truncate). */
-export const menuItemLabel = 'min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]'
+export const menuItemLabel = [
+  'min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]',
+  // menu/choice: the label of the value that applies.
+  'in-data-[checked]:font-mono-strong in-data-[checked]:text-mono-fg-strong',
+].join(' ')
+
+/** The check of the value that applies: the icon size, in the accent color, at the end side (menu/choice). */
+export const menuCheck = [
+  'inline-flex size-(--mono-size-icon) shrink-0 items-center justify-center ms-(--mono-menu-shortcut-gap) text-mono-accent',
+  '[&>svg]:size-full',
+].join(' ')
 
 /**
  * The key cap of the shortcut, at the end side, 8 px or more from the label (menu/shortcut, menu/shortcut-look). It
@@ -128,7 +142,7 @@ export const menuItemLabel = 'min-w-0 flex-1 whitespace-normal [overflow-wrap:an
  */
 export const menuShortcut = [
   'hidden mono-desktop:inline-flex shrink-0 items-center justify-center ms-(--mono-menu-shortcut-gap)',
-  'h-(--mono-menu-shortcut-height) min-w-(--mono-menu-shortcut-min-width) px-(--mono-menu-shortcut-padding)',
+  'min-h-(--mono-menu-shortcut-height) min-w-(--mono-menu-shortcut-min-width) px-(--mono-menu-shortcut-padding)',
   'rounded-(--mono-menu-shortcut-radius) bg-mono-selected border-b-(length:--mono-menu-shortcut-line) border-mono-line-strong',
   // The language has no token for the mono font. The font-mono stack of Tailwind is the mono font.
   'font-mono text-(length:--mono-menu-shortcut-text) leading-none tracking-(--mono-letter-spacing-code) text-mono-fg-2',
@@ -164,6 +178,7 @@ const sheetMotion = [
 export const sheetScrim = cx(
   'fixed inset-0 z-(--mono-layer-dialog) bg-mono-scrim transition-opacity [&[data-starting-style],&[data-ending-style]]:opacity-0',
   sheetMotion,
+  'data-[moving]:transition-none',
 )
 
 /** The action sheet: a modal panel at the bottom edge (menu/action-sheet, menu/action-sheet-look). */
@@ -171,6 +186,7 @@ export const sheetPopup = cx(
   'fixed inset-x-0 bottom-0 z-(--mono-layer-dialog) flex max-h-dvh flex-col overflow-y-auto overscroll-contain outline-none',
   // menu/action-sheet-look: the raised fill, the overlay shadow, and a radius of 16 px at the top corners.
   'rounded-t-mono-xl bg-mono-raised shadow-mono-overlay text-mono-body text-mono-fg',
+  EDGE,
   // menu/action-sheet-rows: a padding of 8 px. The last item is above the bottom safe area.
   'pt-(--mono-menu-sheet-handle-top) px-(--mono-menu-sheet-padding)',
   'pb-[calc(var(--mono-menu-sheet-padding)+env(safe-area-inset-bottom,0px))]',
@@ -181,12 +197,14 @@ export const sheetPopup = cx(
   '[&[data-starting-style],&[data-ending-style]]:opacity-[var(--ms-fade,1)]',
   'motion-reduce:[--ms-slide:0px] motion-reduce:[--ms-fade:0] [[data-motion=reduced]_&]:[--ms-slide:0px] [[data-motion=reduced]_&]:[--ms-fade:0]',
   sheetMotion,
+  // menu/action-sheet-close: a drag down moves the sheet with no transition. The engine of the drag gets each vertical pan.
+  'touch-pan-x touch-pinch-zoom data-[moving]:transition-none data-[moving]:select-none',
 )
 
 /** The handle: 36 px wide, 4 px high, in the strong line color, 8 px from the top edge (menu/action-sheet-look). */
 export const sheetHandle = [
   'mx-auto mb-(--mono-menu-sheet-handle-gap) shrink-0 h-(--mono-menu-sheet-handle-height) w-(--mono-menu-sheet-handle-width)',
-  'rounded-mono-full bg-mono-line-strong',
+  'rounded-mono-full bg-mono-line-strong forced-colors:bg-[CanvasText]',
 ].join(' ')
 
 /** The items of the action sheet, and the items of one group: a gap of 2 px (menu/action-sheet-rows). */
