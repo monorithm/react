@@ -47,7 +47,9 @@ import {
 } from './text-field.variants'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
+import { graphemes } from '@monorithm/react/lib/graphemes'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
+import { useEarlyText } from '@monorithm/react/hooks/use-early-text'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
 import { useHydrating } from '@monorithm/react/hooks/use-hydrating'
@@ -183,18 +185,6 @@ const same = (a: Shown, b: Shown) => a?.kind === b?.kind && a?.text === b?.text 
 const fromValidation = (r: TextFieldValidation): Messages =>
   typeof r === 'string' ? { error: r || undefined } : { error: r?.error || undefined, warning: r?.warning || undefined }
 
-const segmenters = new Map<string, Intl.Segmenter>()
-/** The count of grapheme clusters, not of code units (text-field/counter-count). */
-function graphemes(text: string, locale?: Intl.LocalesArgument): number {
-  const key = String(locale ?? '')
-  let segmenter = segmenters.get(key)
-  if (!segmenter) {
-    segmenter = new Intl.Segmenter(locale, { granularity: 'grapheme' })
-    segmenters.set(key, segmenter)
-  }
-  return Array.from(segmenter.segment(text)).length
-}
-
 /** The data attributes of the app. They go to the input. */
 const dataOf = (props: object) => Object.fromEntries(Object.entries(props).filter(([name]) => name.startsWith('data-')))
 
@@ -278,7 +268,7 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
   const counted = frozen ?? text
   const afterPress = useAfterPress()
   // text-field/disabled-focus: a field that becomes disabled while it has the focus is read-only until the blur.
-  const { held, follow } = useHeldFocus(Boolean(disabled))
+  const { held, follow } = useHeldFocus(Boolean(disabled), inputRef)
 
   const setRef = useCallback<RefCallback<HTMLElement>>(
     (element) => {
@@ -397,6 +387,8 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
   // text-field/early-text: before the page runs, the user can type in the HTML of the server. React keeps this text only until
   // the next render, thus the field reads it as a change of the user.
   const hydrating = useHydrating()
+  // At the end of the hydration, a textarea has the text of the server again.
+  const early = useEarlyText(() => (multi ? document.getElementById(labelId)?.closest('[data-mono]')?.querySelector('textarea') : null))
   const onHydrated = useEffectEvent(() => {
     const input = inputRef.current
     if (!input || !hydrating || typed.current !== null) return
@@ -404,6 +396,7 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
     // The browser can write a text in a different form, for example with one type of new line.
     const server = input.cloneNode() as HTMLInputElement | HTMLTextAreaElement
     server.value = text
+    if (early !== null) input.value = early
     if (input.value !== server.value) change(input.value)
   })
   useLayoutEffect(() => {
@@ -454,6 +447,7 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
 
   const limit = multi ? props.limit : undefined
   const numbers = useMemo(() => new Intl.NumberFormat(locale), [locale])
+  // text-field/counter-count: the characters that the reader sees, not the code units.
   const count = limit === undefined ? 0 : graphemes(counted, locale)
   // text-field/counter: the counter shows only when the limit is near.
   const showCounter = limit !== undefined && count >= (multi && props.counterFrom !== undefined ? props.counterFrom : Math.ceil(limit * 0.9))
