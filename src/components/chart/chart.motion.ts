@@ -2,6 +2,7 @@
 // When the data changes, each mark moves from its previous position to its new position. A path has no CSS transition in
 // each browser. Thus one clock moves the lines, the markers, the bars, and the names of the series together.
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { highest } from './chart.data'
 import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
 import { transitionTime } from '@monorithm/react/lib/timing'
 import { tokens } from '@monorithm/react/tokens/values'
@@ -49,8 +50,8 @@ const mix = (a: Positions, b: Positions, part: number): Positions => ({
 })
 
 /** The travel of the mark that moves the most, in percent of the plot. */
-const travelOf = (a: Positions, b: Positions): number =>
-  Math.max(Math.abs(a.base - b.base), ...b.series.flatMap((s, j) => s.map((y, i) => (y === null ? 0 : Math.abs(y - a.series[j]![i]!)))))
+export const travelOf = (a: Positions, b: Positions): number =>
+  highest([Math.abs(a.base - b.base), ...b.series.flatMap((s, j) => s.map((y, i) => (y === null ? 0 : Math.abs(y - a.series[j]![i]!))))])
 
 const equal = (a: Positions, b: Positions): boolean =>
   a.base === b.base && a.series.length === b.series.length && a.series.every((s, j) => s.length === b.series[j]!.length && s.every((y, i) => y === b.series[j]![i]))

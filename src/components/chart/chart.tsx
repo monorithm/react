@@ -37,7 +37,10 @@ export type ChartView = 'chart' | 'table'
 
 /** A point of the chart: its series, and the index of its category. */
 export interface ChartPoint {
-  /** The id of the series, or its name when it has no id. null is the group of the sixth and later series. */
+  /**
+   * The id of the series, or its name when it has no id. null is the group of the sixth and later series. The id of a series
+   * in this group selects nothing.
+   */
   series: string | null
   index: number
 }
