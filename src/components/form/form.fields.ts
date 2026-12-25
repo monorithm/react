@@ -10,6 +10,7 @@ const FIELD = [
   'checkbox',
   'code-entry',
   'combobox',
+  'composer',
   'date-picker',
   'date-range-picker',
   'file-upload',
