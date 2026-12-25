@@ -3,14 +3,19 @@
 
 /** The bar: 72 px with a line at its end side (navigation-rail/bar). It scrolls in a low window. */
 export const bar = [
-  'flex w-(--mono-size-rail) shrink-0 flex-col overflow-y-auto overscroll-contain bg-mono-bg py-(--mono-navigation-rail-padding-block)',
+  'relative flex w-(--mono-size-rail) shrink-0 flex-col overflow-y-auto not-data-[fits]:overscroll-contain bg-mono-bg',
+  // The App shell sets --navigation-safe-bottom: the fill goes to the bottom edge, and the destinations stay above it.
+  'pt-(--mono-navigation-rail-padding-block) pb-[calc(var(--mono-navigation-rail-padding-block)+var(--navigation-safe-bottom,0px))]',
+  // navigation-rail/keyboard: the focus ring of a destination at the edge of a list that scrolls is not cut. A scroll bar
+  // of 15 px takes the space of the destinations, thus it does not show.
+  'scroll-py-[calc(var(--mono-focus-ring-width)+var(--mono-focus-ring-offset))] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
   'border-0 border-e-(length:--mono-navigation-rail-line) border-solid border-mono-line-subtle',
 ].join(' ')
 export const list = 'm-0 flex list-none flex-col items-center gap-(--mono-navigation-rail-gap) p-0'
 
 /** A destination: the icon above the label, 60 px wide (navigation-rail/target). */
 export const destination = [
-  'group/rail flex min-h-(--mono-size-target-min) w-(--mono-navigation-rail-destination-width) flex-col items-center',
+  'group/rail relative flex min-h-(--mono-size-target-min) w-(--mono-navigation-rail-destination-width) flex-col items-center',
   'gap-(--mono-navigation-rail-destination-gap) rounded-(--mono-navigation-rail-destination-radius) py-(--mono-navigation-rail-destination-padding)',
   'select-none no-underline [-webkit-tap-highlight-color:transparent]',
   // navigation-rail/press: at pointer down, the scale goes to 0.97 in 100 ms. With reduced motion, there is no scale.
@@ -23,7 +28,8 @@ export const destination = [
 export const destinations = {
   default: 'cursor-pointer text-mono-fg-2 hover:text-mono-fg-strong',
   current: 'cursor-pointer text-mono-fg-strong',
-  disabled: 'cursor-not-allowed text-mono-fg-2 opacity-(--mono-opacity-disabled)',
+  // navigation-rail/disabled: the content has the disabled opacity. The focus ring stays visible.
+  disabled: 'cursor-not-allowed text-mono-fg-2 *:opacity-(--mono-opacity-disabled)',
 } as const
 
 /** The mark: a round shape of 44 by 28 px behind the icon (navigation-rail/current). */
@@ -33,7 +39,8 @@ export const mark = [
 ].join(' ')
 export const marks = {
   default: 'group-hover/rail:bg-mono-hover',
-  current: 'bg-mono-selected',
+  // With forced colors, the browser removes the fill. The system colors then show the current destination.
+  current: 'bg-mono-selected forced-colors:forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]',
   disabled: '',
   // navigation-rail/primary: the primary fill in the same shape.
   primary: 'bg-mono-primary text-mono-primary-fg',
@@ -49,9 +56,15 @@ export const label = 'grid max-w-full text-center text-mono-tab-label wrap-anywh
 export const labelLayer = 'col-start-1 row-start-1'
 
 /** navigation-rail/count: at the top of the icon, on the end side, with a ring of 2 px in the background color. */
-const badge = [
-  'pointer-events-none absolute top-(--mono-navigation-rail-count-offset-top) start-[calc(50%+var(--mono-navigation-rail-count-offset-start))]',
-  'shadow-[0_0_0_var(--mono-navigation-rail-count-ring)_var(--mono-color-role-bg)] rounded-mono-full',
+const place = 'pointer-events-none absolute top-(--mono-navigation-rail-count-offset-top) start-[calc(50%+var(--mono-navigation-rail-count-offset-start))]'
+const ring = 'shadow-[0_0_0_var(--mono-navigation-rail-count-ring)_var(--mono-color-role-bg)]'
+/**
+ * The space of the count ends before the line of the rail. A short count is at the start of this space. A long count, for
+ * example 99+, is wider. Then it goes out at the start side, and the rail does not cut it.
+ */
+export const countPlace = [
+  `${place} flex justify-end`,
+  'end-[calc(var(--mono-navigation-rail-count-ring)-(var(--mono-size-rail)-var(--mono-navigation-rail-line)-var(--mono-navigation-rail-mark-width))/2)]',
 ].join(' ')
-export const count = `${badge} flex`
-export const dot = `${badge} size-(--mono-navigation-rail-dot-size) bg-mono-accent`
+export const countBadge = `me-auto ${ring}`
+export const dot = `${place} ${ring} size-(--mono-navigation-rail-dot-size) rounded-mono-full bg-mono-accent forced-colors:bg-[LinkText]`
