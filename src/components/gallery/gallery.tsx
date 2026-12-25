@@ -94,9 +94,17 @@ export function Gallery({
     onIndexChange?.(to)
     return true
   }
+  /** The photo of the last announcement. */
+  const told = useRef(index)
+  // gallery/announce: a photo that comes with no announcement, for example with a swipe, removes the text. The same text can then
+  // come again, and assistive technology tells it again.
+  useLayoutEffect(() => {
+    if (told.current !== index) setSpoken('')
+  }, [index])
   /** An arrow, a key, or a thumbnail. */
   const select = (to: number) => {
     if (!show(to)) return
+    told.current = to
     emit('select')
     // gallery/announce: the position is in the text of a photo that has no text of its own.
     setSpoken(photos[to]?.alt ? `${altOf(to)}. ${messages.photo(to + 1, count)}` : altOf(to))
@@ -106,6 +114,11 @@ export function Gallery({
     if (show(to)) emit('snap')
   }
   const track = useTrack(trackRef, index, swipe)
+  /** gallery/load: the address that the gallery shows for a photo, or nothing if the photo did not load. */
+  const shownOf = (i: number): string | undefined => {
+    const image = trackRef.current?.children[i]?.querySelector<HTMLImageElement>('[data-part="image"]')
+    return image?.complete && image.naturalWidth ? image.currentSrc : undefined
+  }
 
   // The thumbnail of the photo comes into view in its column. The page does not scroll.
   useLayoutEffect(() => {
@@ -252,6 +265,7 @@ export function Gallery({
         title={title}
         photos={photos}
         altOf={altOf}
+        shownOf={shownOf}
         counter={counter}
         messages={messages}
         index={index}

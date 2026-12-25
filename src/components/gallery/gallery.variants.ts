@@ -3,6 +3,7 @@
 //
 // A media query cannot read a custom property. Thus the variant max-mono-tablet comes from the breakpoint token
 // breakpoint.tablet (768 px). A test compares it with the geometry narrow.below-width.
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 const REDUCED = 'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none'
@@ -45,6 +46,8 @@ export const frame = [
   'rounded-[var(--gallery-radius,var(--mono-radius-lg))] max-mono-tablet:[--gallery-radius:0px]',
   // The row has the focus: its ring is on the photo.
   'has-[[data-part=track]:focus-visible]:[--edge-ring:block]',
+  // gallery/forced-colors: the frame cuts the corners of an edge that is in it, thus the frame has the edge.
+  EDGE,
   sizes,
 ].join(' ')
 
@@ -62,9 +65,9 @@ export const expand = [
   'absolute top-(--mono-gallery-control-inset) inset-e-(--mono-gallery-control-inset) flex',
   'max-mono-tablet:not-has-[:focus-visible]:opacity-0 [--media-button-icon:var(--mono-gallery-expand-icon)]',
 ].join(' ')
-/** The counter is at the bottom. In a narrow window, it is at the top. */
+/** The counter is at the bottom. In a narrow window, it is at the top. With forced colors, it keeps its colors as the controls do. */
 export const counter = [
-  'pointer-events-none absolute inset-e-(--mono-gallery-control-inset)',
+  'pointer-events-none absolute inset-e-(--mono-gallery-control-inset) forced-colors:forced-color-adjust-none',
   'top-[var(--counter-top,auto)] bottom-[var(--counter-bottom,var(--mono-gallery-control-inset))]',
   'max-mono-tablet:[--counter-top:var(--mono-gallery-control-inset)] max-mono-tablet:[--counter-bottom:auto]',
 ].join(' ')
@@ -91,21 +94,17 @@ export const bar = [
   'pt-[max(var(--mono-gallery-viewer-bar-gap),env(safe-area-inset-top,0px))]',
 ].join(' ')
 export const barCounter = 'me-auto ps-(--mono-gallery-viewer-bar-gap) font-mono-code text-mono-small text-mono-fg-2 tabular-nums'
-/** The row of the photos can have the focus. Its ring is above the photos, on the inner side of the edge. */
-export const stage = [
-  "relative min-h-0 flex-1 after:pointer-events-none after:absolute after:inset-0 after:content-['']",
-  'has-[[data-part=viewer-track]:focus-visible]:after:outline-solid has-[[data-part=viewer-track]:focus-visible]:after:outline-(length:--mono-focus-ring-width)',
-  'has-[[data-part=viewer-track]:focus-visible]:after:outline-mono-ring has-[[data-part=viewer-track]:focus-visible]:after:-outline-offset-(--mono-focus-ring-width)',
-].join(' ')
+/** The row of the photos can have the focus. Its ring is above the photos, and it shows on a light and on a dark photo. */
+export const stage = 'relative min-h-0 flex-1 has-[[data-part=viewer-track]:focus-visible]:[--edge-ring:block]'
 
 /**
- * The row of the viewer. The browser scrolls it for a swipe. While a photo has a zoom, the row does not scroll, and each
- * touch goes to the photo (gallery/zoom).
+ * The row of the viewer. The browser scrolls it for a swipe. While a photo has a zoom, each touch and the wheel go to the photo
+ * (gallery/zoom), thus the row does not move.
  */
 export const viewerTrack = [
   row,
-  'h-full overflow-x-[var(--viewer-scroll,auto)] overflow-y-hidden [touch-action:var(--viewer-touch,pan-x)] outline-none select-none',
-  'data-[zoomed]:cursor-grab data-[zoomed]:[--viewer-scroll:hidden] data-[zoomed]:[--viewer-touch:none]',
+  'relative h-full overflow-x-auto overflow-y-hidden [touch-action:var(--viewer-touch,pan-x)] outline-none select-none',
+  'data-[zoomed]:cursor-grab data-[zoomed]:[--viewer-touch:none]',
 ].join(' ')
 export const viewerSlide = 'relative h-full w-full shrink-0 snap-center snap-always overflow-hidden'
 /** The photo and its zoom. gallery/motion: a release and an action use spring-sheet, and a gesture has no motion. */

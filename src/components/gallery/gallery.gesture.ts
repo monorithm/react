@@ -23,12 +23,19 @@ export interface ZoomHost {
   change: (scale: number) => void
 }
 
+function draw(photo: HTMLElement, { scale, x, y }: Zoom, held: boolean): void {
+  photo.toggleAttribute('data-held', held)
+  photo.style.translate = x || y ? `${x}px ${y}px` : ''
+  photo.style.scale = scale === 1 ? '' : String(scale)
+}
+
 export class ZoomEngine {
   zoom: Zoom = REST
   private readonly host: ZoomHost
   private readonly pointers = new Map<number, Point>()
   private start: { zoom: Zoom; center: Point; distance: number } | null = null
   private moved = false
+  private painted: HTMLElement | null = null
   private tap: { time: number; x: number; y: number } | null = null
 
   constructor(host: ZoomHost) {
@@ -45,12 +52,12 @@ export class ZoomEngine {
     return { x: x - box.x - box.width / 2, y: y - box.y - box.height / 2 }
   }
 
-  private paint({ scale, x, y }: Zoom, held: boolean): void {
+  private paint(zoom: Zoom, held: boolean): void {
     const photo = this.host.photo()
-    if (!photo) return
-    photo.toggleAttribute('data-held', held)
-    photo.style.translate = x || y ? `${x}px ${y}px` : ''
-    photo.style.scale = scale === 1 ? '' : String(scale)
+    // The app can change the list of the photos. The photo with the zoom is then at a different position.
+    if (this.painted && this.painted !== photo) draw(this.painted, REST, false)
+    if (photo) draw(photo, zoom, held)
+    this.painted = photo
   }
 
   /** Goes to a zoom in the limits, with the spring of the CSS. */
@@ -60,6 +67,11 @@ export class ZoomEngine {
     this.zoom = settle(zoom, sizes.fitted, sizes.stage)
     this.paint(this.zoom, false)
     this.host.change(this.zoom.scale)
+  }
+
+  /** gallery/zoom: the photo stays in view when the stage has a new size, for example after a turn of the phone. */
+  resize = (): void => {
+    if (this.zoom.scale > 1 && this.pointers.size === 0) this.go(this.zoom)
   }
 
   /** gallery/zoom: a different photo starts with no zoom. */
@@ -107,6 +119,8 @@ export class ZoomEngine {
   }
 
   onPointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
+    // The release of an earlier press can go to a different part. A primary pointer is the first one of a gesture.
+    if (event.isPrimary) this.pointers.clear()
     if (event.button !== 0 || this.pointers.size >= 2) return
     if (this.pointers.size === 0) this.moved = false
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
@@ -115,6 +129,8 @@ export class ZoomEngine {
 
   onPointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
     if (!this.pointers.has(event.pointerId) || !this.start) return
+    // The user released the button of the mouse on a different part.
+    if (event.pointerType === 'mouse' && event.buttons === 0) return this.onPointerCancel(event)
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     const sizes = this.sizes()
     if (!sizes) return
