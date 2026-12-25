@@ -8,10 +8,12 @@ import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
-import { type ComboboxControlProps, dataOf, holdEnter, showItem, useFieldFocus, useGroupFocus } from '../combobox/combobox.control'
+import { withMessages } from '@monorithm/react/lib/with-messages'
+import { type ComboboxControlProps, composes, dataOf, holdEnter, showItem, useEarlyText, useFieldFocus, useGroupFocus } from '../combobox/combobox.control'
 import { ComboboxFrame } from '../combobox/combobox.field'
 import { ComboboxOptions } from '../combobox/combobox.options'
 import { useComboboxContent } from '../combobox/combobox.search'
+import { LocaleText } from '../combobox/combobox.text'
 import { type ComboboxMessages, comboboxMessages, type ComboboxOption } from '../combobox/combobox.types'
 import { comboboxBox, comboboxInput, comboboxSearchIcon } from '../combobox/combobox.variants'
 import { KeyValueList } from '../key-value-list'
@@ -82,7 +84,10 @@ export interface LocalePickerProps extends ComboboxControlProps {
   defaultValue?: string
   /** Called at the change of a choice, with the tag and its two parts. A reset has no moment. */
   onValueChange?: (value: string, choice: LocalePickerChoice) => void
-  /** The locale of the page, for the names. The default is the locale of the platform. */
+  /**
+   * The locale of the page, for the names. The default is the locale of the platform. Always give it when a server renders
+   * the page: the locale of the server can be different.
+   */
   locale?: Intl.LocalesArgument
   /** The languages of the system, the most important first. The default is the list of the browser. */
   systemLocales?: readonly string[]
@@ -121,9 +126,12 @@ const languageLabel = (option: ComboboxOption) => option?.label ?? ''
 
 export function LocalePicker(props: LocalePickerProps) {
   const { regions, onValueChange, locale, currency, preview = true, disabled } = props
-  const messages = { ...localePickerMessages, ...props.messages }
+  const messages = withMessages(localePickerMessages, props.messages)
   const emit = useMoment('locale-picker')
   const labelId = useId()
+  // The label finds the input by its id. In a list that is always in view, Base UI does not give the input the id of the label.
+  const ownId = useId()
+  const id = props.id ?? ownId
   const inputRef = useRef<HTMLElement>(null)
   const setInput = useControlRef(inputRef, props.ref)
   // locale-picker/field-focus: the languages and the region are one field for the app.
@@ -134,9 +142,15 @@ export function LocalePicker(props: LocalePickerProps) {
   const languages = props.languages.map((language) => (typeof language === 'string' ? { value: language } : language))
   const system = systemChoice(props.systemLocales ?? browser.split(' ').filter(Boolean), languages, regions)
   const [query, setQuery] = useState('')
-  /** The two choices of a tag. An empty text is no value: the languages of the system. */
-  const choiceOf = (value: string): LocalePickerChoice =>
-    value === '' ? { language: system.language ?? languages[0]?.value ?? 'en', region: system.region ?? regions[0] ?? 'US' } : readTag(value)
+  useEarlyText(inputRef, query, (input) => setQuery(input.value))
+  /** The two choices of a tag. An empty text, or a text that is not a tag, is no value: the languages of the system. */
+  const choiceOf = (value: string): LocalePickerChoice => {
+    const read = readTag(value)
+    return {
+      language: read?.language ?? system.language ?? languages[0]?.value ?? 'en',
+      region: read?.region ?? system.region ?? regions[0] ?? 'US',
+    }
+  }
   const [value, setValue] = useFieldValue<string>(focus.root, {
     value: props.value,
     defaultValue: props.defaultValue,
@@ -163,9 +177,13 @@ export function LocalePicker(props: LocalePickerProps) {
   // locale-picker/list: the selected language is in view, also after the query goes away. Only the list scrolls.
   const list = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (query === '') showItem(list.current?.querySelector<HTMLElement>('[data-part="options"]'), list.current?.querySelector('[aria-selected="true"]'))
+    if (query !== '') return
+    // Base UI writes aria-selected after this effect. Thus the element comes from the place of the option in the list.
+    const place = options.findIndex((option) => option === selected)
+    showItem(list.current?.querySelector<HTMLElement>('[data-part="options"]'), list.current?.querySelectorAll('[role="option"]')[place])
   }, [query === '', selected?.value, options])
-  const regionKey = regions.join(' ')
+  // locale-picker/value: a region of the value that the app does not have stays, and the list shows it.
+  const regionKey = [...new Set([...regions, choice.region])].join(' ')
   const places = useMemo(() => regionOptions(regionKey.split(' '), locale), [regionKey, page])
 
   return (
@@ -174,6 +192,7 @@ export function LocalePicker(props: LocalePickerProps) {
         <Base.Root<ComboboxOption, false, ComboboxOption>
           // The list is in view with no open state. With one, Base UI scrolls the page to the selected language at the start.
           inline
+          id={id}
           items={content.options}
           filter={null}
           value={selected}
@@ -201,7 +220,7 @@ export function LocalePicker(props: LocalePickerProps) {
             <Base.Input
               {...dataOf(props)}
               ref={setInput}
-              id={props.id}
+              id={id}
               data-part="input"
               aria-disabled={focus.held || undefined}
               aria-describedby={props['aria-describedby']}
@@ -211,8 +230,9 @@ export function LocalePicker(props: LocalePickerProps) {
                 // locale-picker/keyboard: with no active option, Enter does not send the form.
                 if (holdEnter(event, true, content) || event.key !== 'Escape') return
                 event.preventBaseUIHandler()
-                // With no query, Escape goes to the container, for example a dialog.
-                if (query === '') return
+                // With no query, Escape goes to the container, for example a dialog. In an input method, it removes only the
+                // characters that are not complete.
+                if (query === '' || composes(event)) return
                 event.preventDefault()
                 event.stopPropagation()
                 setQuery('')
@@ -259,11 +279,7 @@ function Preview({ tag, currency, messages }: { tag: string; currency?: string; 
   const sample = (id: string, label: string, text: string | undefined) => ({
     id,
     label,
-    value: (
-      <span lang={tag} dir="auto">
-        {text}
-      </span>
-    ),
+    value: text === undefined ? null : <LocaleText lang={tag}>{text}</LocaleText>,
   })
   return (
     <div role="group" aria-label={messages.preview} data-part="preview">

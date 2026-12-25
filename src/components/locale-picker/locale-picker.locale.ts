@@ -1,7 +1,7 @@
 // The languages, the regions, and the formats of the locale picker (contract: ir/contracts/locale-picker.json). All the
 // names and the formats come from Intl. A language has no region here: the region is a different choice.
 import type { ComboboxOption } from '../combobox/combobox.types'
-import { fold, words } from '../combobox/combobox.match'
+import { fold, placeOf, words } from '../combobox/combobox.match'
 import { dateFormats } from '../date-picker/date-picker.locale'
 import type { SelectOption } from '../select'
 
@@ -19,19 +19,35 @@ export interface LocalePickerChoice {
   region: string
 }
 
-const region = (tag: string): string | undefined => new Intl.Locale(tag).maximize().region
+/**
+ * The locale of a tag. Intl refuses some tags of a system and of an app: "en-US@posix", "en_US.UTF-8". The part before the
+ * first different sign is the locale. Undefined: the text is not a locale.
+ */
+function localeOf(tag: string): Intl.Locale | undefined {
+  try {
+    return new Intl.Locale(tag.replaceAll('_', '-').replace(/[^a-z\d-].*$/i, ''))
+  } catch {
+    return undefined
+  }
+}
+const region = (tag: string): string | undefined => localeOf(tag)?.maximize().region
 /** The language and the script of a tag: "zh-Hant" for "zh-TW". Two tags with the same text have the same language. */
 export const written = (tag: string): string => {
-  const { language, script } = new Intl.Locale(tag).maximize()
+  const { language, script } = localeOf(tag)?.maximize() ?? { language: tag, script: '' }
   return `${language}-${script}`
 }
 
 /** The tag of the two choices: "en-DE" (locale-picker/value). */
 export const localeTag = ({ language, region: of }: LocalePickerChoice): string => `${language}-${of}`
-/** The two choices of a tag. A tag with no region gives the usual region of its language. */
-export function readTag(tag: string): LocalePickerChoice {
-  const { language, script, region: of } = new Intl.Locale(tag)
-  return { language: script ? `${language}-${script}` : language, region: of ?? region(tag) ?? '' }
+/**
+ * The two choices of a tag. A tag with no region gives the usual region of its language: some languages have none. Undefined:
+ * the text is not a tag.
+ */
+export function readTag(tag: string): Partial<LocalePickerChoice> | undefined {
+  const locale = localeOf(tag)
+  if (!locale) return undefined
+  const { language, script, region: of } = locale
+  return { language: script ? `${language}-${script}` : language, region: of ?? region(tag) }
 }
 
 /** The first language of the system that the app has, and the first region that the app has (locale-picker/system). */
@@ -61,8 +77,10 @@ export function findLanguages(options: readonly ComboboxOption[], query: string)
   const parts = words(query)
   const code = query.trim().toLowerCase()
   const byCode = (option: ComboboxOption) => option.value.toLowerCase().startsWith(code)
-  const found = options.filter((option) => byCode(option) || parts.every((word) => fold(`${option.label} ${option.path}`).includes(word)))
-  return [...found.filter(byCode), ...found.filter((option) => !byCode(option))]
+  const place = (option: ComboboxOption) => (byCode(option) ? -1 : Math.min(placeOf(option.label, parts), placeOf(option.path ?? '', parts)))
+  return options
+    .filter((option) => byCode(option) || parts.every((word) => fold(`${option.label} ${option.path}`).includes(word)))
+    .sort((a, b) => place(a) - place(b))
 }
 
 /** The regions as options, with the names and the sequence of the current language. */
