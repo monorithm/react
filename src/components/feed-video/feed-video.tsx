@@ -8,31 +8,40 @@ import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { useReducedMotion } from '@monorithm/react/hooks/use-reduced-motion'
 import { IconMute, IconPlayFilled, IconVolume } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
+import { IconChange } from '@monorithm/react/lib/icon-change'
+import { withMessages } from '@monorithm/react/lib/with-messages'
 import { formatTime } from '../audio-player/audio-player.time'
 import { Button } from '../button/button'
 import { edgeRing, MediaButton, mediaPill } from '../image-frame/image-frame.on-media'
+import type { ImageFrameRatio } from '../image-frame/image-frame.variants'
 import { Announcer } from '../progress/progress.announcer'
 import { CenterSpinner } from '../video-player/video-player.center'
 import { useVideo } from '../video-player/video-player.state'
 import { circle } from '../video-player/video-player.variants'
 import { PostContext } from './feed-video.context'
 import { Information } from './feed-video.information'
+import { Length } from './feed-video.length'
 import { useDataSaver } from './feed-video.saver'
 import { isSoundOn, setSound, useSoundOption } from './feed-video.sound'
 import { ENGLISH, type FeedVideoMessages } from './feed-video.messages'
 import {
   actions as actionsClass,
   actionsInFeed,
+  actionsNext,
+  actionsOnPicture,
   center,
   centerIcon,
   failure,
   film,
-  lengthPlace,
   picture,
   pictureAlone,
   pictureInFeed,
   post,
+  postAlone,
+  postComplete,
   postInFeed,
+  postNext,
+  postRatios,
   progress,
   progressPart,
   safeTop,
@@ -55,6 +64,11 @@ export interface FeedVideoProps {
   poster?: string
   /** The length, in seconds. It shows below the play icon of a video that does not start. */
   duration?: number
+  /**
+   * The ratio of the video: square (1:1), portrait (4:5), story (9:16), or wide (16:9). The default is story. The picture has
+   * this ratio, but in a feed on a phone it fills the screen: a video that is not 9:16 then shows complete, on a dark ground.
+   */
+  ratio?: ImageFrameRatio
   /**
    * The text at the top, for example the name of the feed. It can also be a control with the names of two feeds, for example
    * a SegmentedControl. It is on a dark scrim: a component in it has the dark theme.
@@ -91,6 +105,7 @@ export function FeedVideo({
   title,
   poster,
   duration,
+  ratio = 'story',
   heading,
   actions: rail,
   children,
@@ -107,7 +122,7 @@ export function FeedVideo({
   ref,
   ...data
 }: FeedVideoProps) {
-  const messages = { ...ENGLISH, ...own }
+  const messages = withMessages(ENGLISH, own)
   const emit = useMoment('feed-video')
   const place = useContext(PostContext)
   const lengthId = useId()
@@ -123,6 +138,8 @@ export function FeedVideo({
   useKeptFocus(root, () => retryRef.current ?? surfaceRef.current)
 
   const inView = useInView(frame)
+  // feed-video/layout: with no feed, a low picture has no room for the actions.
+  const next = !place && Boolean(rail) && (ratio === 'square' || ratio === 'wide')
   const reduced = useReducedMotion(root)
   const saver = useDataSaver(dataSaver)
   /** feed-video/quiet: the video waits for a press. */
@@ -216,7 +233,7 @@ export function FeedVideo({
       aria-setsize={place?.count}
       data-mono="feed-video"
       data-state={state}
-      className={cx(post, place && postInFeed, className)}
+      className={cx(post, postRatios[ratio], place ? postInFeed : postAlone, place && ratio !== 'story' && postComplete, next && postNext, className)}
     >
       <div ref={frame} data-part="picture" data-theme="dark" className={cx(picture, place ? pictureInFeed : pictureAlone, place && safeTop)}>
         {/* feed-video/no-sound: the element has no sound at the start. begin() sets the option of the user. A browser reads
@@ -230,6 +247,8 @@ export function FeedVideo({
           suppressHydrationWarning
           loop
           playsInline
+          // A video with no controls is a stop of the Tab key in Firefox.
+          tabIndex={-1}
           className={film}
           {...handlers}
         />
@@ -244,6 +263,8 @@ export function FeedVideo({
           <button
             ref={surfaceRef}
             type="button"
+            // Safari goes past a native control that does not have this value.
+            tabIndex={0}
             data-part="surface"
             aria-label={playing ? messages.pause : messages.play}
             aria-describedby={first && length > 0 ? lengthId : undefined}
@@ -267,7 +288,7 @@ export function FeedVideo({
               quiet
               data-part="sound"
               label={sound ? messages.soundOff : messages.soundOn}
-              icon={sound ? <IconVolume /> : <IconMute />}
+              icon={<IconChange icons={{ on: <IconVolume />, off: <IconMute /> }} shown={sound ? 'on' : 'off'} />}
               onClick={() => {
                 emit('toggle', sound ? 'off' : 'on')
                 setSound(!sound)
@@ -288,13 +309,7 @@ export function FeedVideo({
               <IconPlayFilled />
             </span>
           ) : null}
-          {first && length > 0 ? (
-            <span className={lengthPlace}>
-              <span id={lengthId} data-part="length" className={mediaPill}>
-                {formatTime(length, locale)}
-              </span>
-            </span>
-          ) : null}
+          {first && length > 0 ? <Length id={lengthId} text={formatTime(length, locale)} informed={Boolean(children)} /> : null}
         </div>
         <span aria-hidden="true" data-part="progress" className={progress}>
           <span ref={line} style={{ '--post-progress': 0 } as CSSProperties} className={progressPart} />
@@ -302,7 +317,7 @@ export function FeedVideo({
         {place ? <span aria-hidden="true" data-part="ring" className={edgeRing} /> : null}
       </div>
       {rail ? (
-        <div role="group" aria-label={messages.actions} data-part="actions" className={cx(actionsClass, place && actionsInFeed)}>
+        <div role="group" aria-label={messages.actions} data-part="actions" className={cx(actionsClass, next ? actionsNext : actionsOnPicture, place && actionsInFeed)}>
           {rail}
         </div>
       ) : null}

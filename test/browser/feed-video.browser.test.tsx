@@ -3,20 +3,26 @@
 // Chrome of the computer. Each test name starts with the id of a clause of ir/contracts/feed-video.json.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { axeFindings, giveImage, type Live, live, type LiveOptions, longWord, ROOT } from './media.live'
+import { axeFindings, giveImage, iconMotion, iconSize, live, type Live, type LiveOptions, longWord, ROOT, SHOW } from './media.live'
 
-const ENTRY = `import { createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
+const ENTRY = `import { createElement as h, useState } from 'react'
 import { clip } from '${ROOT}/playground/media/video'
-import { IconSave, IconShare } from '${ROOT}/src/icons'
+import { IconSave, IconSaveFilled, IconShare } from '${ROOT}/src/icons'
 import { FeedAction, FeedVideo, VideoFeed } from '${ROOT}/src/components/feed-video'
-const rail = [h(FeedAction, { key: 1, label: 'Save, 12 saves', icon: h(IconSave), count: '12' }), h(FeedAction, { key: 2, label: 'Share', icon: h(IconShare) })]
+import { SegmentedControl } from '${ROOT}/src/components/segmented-control'
+${SHOW}
+function Save() {
+  const [saved, setSaved] = useState(false)
+  return h(FeedAction, { label: 'Save, 12 saves', icon: h(IconSave), pressedIcon: h(IconSaveFilled), pressed: saved, count: '12', onClick: () => setSaved(!saved) })
+}
+const rail = [h(Save, { key: 1 }), h(FeedAction, { key: 2, label: 'Share', icon: h(IconShare) })]
 window.film = async () => Array.from(new Uint8Array(await (await fetch(await clip({ seconds: 6, width: 90, height: 160 }))).arrayBuffer()))
-window.mount = ({ count = 3, bad, alone, long, ...props }) => {
+const tabs = h(SegmentedControl, { label: 'Feed', segments: [{ value: 'a', label: 'Following' }, { value: 'b', label: 'For you' }], defaultValue: 'b' })
+window.mount = ({ count = 3, bad, alone, long, control, ...props }) => {
   const posts = Array.from({ length: count }, (_, i) => h(FeedVideo, {
-    key: i, src: i === bad ? '/none.webm' : '/film.webm?' + i, title: 'Post ' + (i + 1), poster: '/poster.svg', heading: 'For you', locale: 'en',
+    key: i, src: i === bad ? '/none.webm' : '/film.webm?' + i, title: 'Post ' + (i + 1), poster: '/poster.svg', heading: control ? tabs : 'For you', locale: 'en',
     actions: i === 2 ? undefined : rail, children: h('span', { 'data-part': 'text' }, 'New bags are available. '.repeat(long ? 90 : 1)), ...props }))
-  createRoot(document.getElementById('app')).render(alone ? posts : h(VideoFeed, { label: 'For you' }, posts))
+  show(alone ? posts : h(VideoFeed, { label: 'For you' }, posts))
 }`
 
 const WIDE: LiveOptions = { viewport: { width: 1024, height: 700 } }
@@ -103,6 +109,9 @@ describe('Feed video in Chrome', () => {
     const label = await page.evaluate(([x, y]) => document.elementFromPoint(x ?? 0, y ?? 0)?.closest('button')?.ariaLabel, [count.x + 3, count.y + count.height - 2])
     expect(label).toBe('Save, 12 saves')
     expect(await longWord(page, '[data-part="text"]')).toBe(0)
+    // A video that is not 9:16 shows complete, and the picture still fills the screen.
+    await open(PHONE, { ratio: 'wide' })
+    expect([await box('picture'), await post(1).locator('video').evaluate((el) => getComputedStyle(el).objectFit)]).toEqual([{ x: 0, y: 0, width: 390, height: 760 }, 'contain'])
     // A long text ends below the top row, and it scrolls.
     await open(PHONE, { long: true }, { 'data-density': 'touch' })
     const [info, top] = [await box('information'), await box('sound')]
@@ -137,6 +146,17 @@ describe('Feed video in Chrome', () => {
       // A post with no actions has its picture at the same place.
       expect((await box('picture', 3)).x).toBe(picture.x)
     }
+    // The picture has the ratio of its video, with room for the actions, and the actions end at its bottom edge.
+    for (const [ratio, width, height] of [
+      ['square', 668, 668],
+      ['portrait', 534, 668],
+      ['wide', 912, 513],
+    ] as const) {
+      await open(WIDE, { ratio })
+      const [picture, rail] = [await box('picture'), await box('actions')]
+      expect([picture.width, picture.height, picture.x + picture.width / 2, picture.y + picture.height / 2].map(Math.round)).toEqual([width, height, 512, 350])
+      expect(Math.round(picture.y + picture.height - rail.y - rail.height)).toBe(20)
+    }
   })
 
   it('feed-video/scrim: the shade has its full strength behind each text and each control', async () => {
@@ -165,9 +185,18 @@ describe('Feed video in Chrome', () => {
     await page.touchscreen.tap(195, 380)
     await expect.poll(async () => (await video()).time).toBeGreaterThan(0.1)
     expect([await states(), requests]).toEqual([['playing', 'poster', 'poster'], 1])
+    // A phone in landscape: the information comes up to the place of the length, and the length does not show.
+    await open({ viewport: { width: 667, height: 375 }, touch: true, reducedMotion: true }, { duration: 45, children: 'New bags are available. '.repeat(36) })
+    const over = async () => {
+      const [text, label] = [await part('information').locator('> *').boundingBox(), await box('length')]
+      return [(text?.y ?? 0) < label.y + label.height, await css('length', 'visibility')]
+    }
+    await expect.poll(over).toEqual([true, 'hidden'])
+    await page.setViewportSize({ width: 667, height: 760 })
+    await expect.poll(over).toEqual([false, 'visible'])
   })
 
-  it('feed-video/press: a tap pauses, and a second tap plays', async () => {
+  it('feed-video/press: a tap pauses, a second tap plays, and a tap on a control in the heading goes to the control', async () => {
     await open(PHONE)
     await expect.poll(async () => (await states())[0]).toBe('playing')
     // The text is on the picture: a tap on it goes to the picture.
@@ -177,6 +206,11 @@ describe('Feed video in Chrome', () => {
     expect(await part('play-icon').isVisible()).toBe(true)
     await page.touchscreen.tap(195, 380)
     await expect.poll(async () => (await states())[0]).toBe('playing')
+    await open(PHONE, { control: true })
+    await expect.poll(async () => (await states())[0]).toBe('playing')
+    const following = post(1).getByRole('radio', { name: 'Following' })
+    await following.tap()
+    expect([await following.getAttribute('aria-checked'), (await states())[0]]).toEqual(['true', 'playing'])
   })
 
   it('feed-video/feed: the down key goes to the next post with the focus, and only the posts near it load', async () => {
@@ -233,17 +267,53 @@ describe('Feed video in Chrome', () => {
     await expect.poll(states).toEqual(['failed', 'playing', 'idle'])
   })
 
-  it('feed-video/motion: with reduced motion, the next post is there at once', async () => {
+  it('feed-video/motion: with reduced motion, the next post is there at once and the icons only fade', async () => {
     await open({ ...WIDE, reducedMotion: true })
     await page.locator('[role="feed"]').focus()
     await page.keyboard.press('ArrowDown')
     expect((await box('picture', 2)).y).toBe(16)
+    const press = () => part('action').locator('button')
+    expect([await iconMotion(press()), await press().getAttribute('aria-pressed')]).toEqual([[[], ['opacity 100']], 'true'])
+    // With motion, only the filled save icon grows from 0, with spring-pop. A different icon changes in 150 ms.
+    await open(WIDE)
+    await expect.poll(async () => (await video()).paused).toBe(false)
+    const save = part('action').locator('button')
+    const scale = (n: number, button = save) => button.locator('[data-part="icons"] > *').nth(n).evaluate((el) => [getComputedStyle(el).scale, getComputedStyle(el).opacity])
+    expect([await scale(0), await scale(1)]).toEqual([['1', '1'], ['0', '0']])
+    expect([await iconSize(save), await iconSize(part('sound'))]).toEqual([[26, 26], [22, 22]])
+    // The outline stays below the filled icon.
+    expect(await iconMotion(save)).toEqual([[], ['opacity 100', 'scale 411']])
+    await expect.poll(() => scale(1)).toEqual(['1', '1'])
+    expect(await iconMotion(save)).toEqual([[], ['opacity 100', 'scale 100']])
+    const sound = part('sound')
+    expect([await scale(0, sound), await scale(1, sound)]).toEqual([['0.8', '0'], ['1', '1']])
+    expect(await iconMotion(sound)).toEqual([['opacity 150', 'scale 150'], ['opacity 150', 'scale 150']])
+    await expect.poll(async () => [await scale(0, sound), await scale(1, sound)]).toEqual([['1', '1'], ['0.8', '0']])
+    expect(await axeFindings(page)).toEqual([])
   })
 
-  it('feed-video/layout: a post with no feed has the ratio 9:16 and is not higher than the window', async () => {
+  it('feed-video/layout: a post with no feed has the ratio of its video and is not higher than the window', async () => {
+    const size = async () => [Math.round((await box('picture')).width), Math.round((await box('picture')).height)]
     await open(PHONE, { alone: true, count: 1 })
-    expect([(await box('picture')).width, Math.round((await box('picture')).height)]).toEqual([390, 693])
+    expect(await size()).toEqual([390, 693])
     await open(WIDE, { alone: true, count: 1 })
-    expect(Math.round((await box('picture')).height)).toBe(700)
+    expect((await size())[1]).toBe(700)
+    await open(WIDE, { alone: true, count: 1, ratio: 'square' })
+    expect(await size()).toEqual([700, 700])
+    // On a phone, a low picture has no room for the actions: they are next to it, and the sound stays free.
+    const free = (name: string) => part(name).evaluate((el) => {
+      const b = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+    })
+    for (const ratio of ['wide', 'square']) {
+      await open({ viewport: { width: 320, height: 568 }, touch: true }, { alone: true, count: 1, ratio })
+      await part('sound').waitFor()
+      const [picture, actions] = [await box('picture'), await box('actions')]
+      expect([Math.round((picture.width / picture.height) * 100), actions.x - picture.x - picture.width, actions.y >= 0, actions.x + actions.width <= 320, await free('sound')]).toEqual([ratio === 'wide' ? 178 : 100, 12, true, true, true])
+    }
+    // In a low window, the picture is not as wide as the post, and the actions stay on it.
+    await open({ viewport: { width: 667, height: 375 }, touch: true }, { alone: true, count: 1 })
+    const [picture, actions] = [await box('picture'), await box('actions')]
+    expect([Math.round(picture.width), actions.x > picture.x, actions.x + actions.width <= picture.x + picture.width]).toEqual([211, true, true])
   })
 })

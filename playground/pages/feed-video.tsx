@@ -17,7 +17,8 @@ function Actions() {
     <>
       <FeedAction
         label={`Save, ${saved ? '1,205' : '1,204'} saves`}
-        icon={saved ? <IconSaveFilled /> : <IconSave />}
+        icon={<IconSave />}
+        pressedIcon={<IconSaveFilled />}
         count="1.2K"
         pressed={saved}
         onClick={() => setSaved(!saved)}
@@ -47,6 +48,7 @@ export default function FeedVideoPage() {
   const feeds = (
     <SegmentedControl
       label="Feed"
+      block={false}
       segments={[
         { value: 'following', label: 'Following' },
         { value: 'you', label: 'For you' },
@@ -58,6 +60,8 @@ export default function FeedVideoPage() {
   const one = useClip({ seconds: 8, width: 270, height: 480, hue: 210 })
   const two = useClip({ seconds: 6, width: 270, height: 480, hue: 30 })
   const three = useClip({ seconds: 10, width: 270, height: 480, hue: 130 })
+  const square = useClip({ seconds: 6, width: 320, height: 320, hue: 280 })
+  const wide = useClip({ seconds: 6, width: 480, height: 270, hue: 60 })
   return (
     <>
       <Section title="A feed: the up and down keys go to the previous and the next post" column>
@@ -84,6 +88,18 @@ export default function FeedVideoPage() {
         <div style={{ width: 260 }}>
           <FeedVideo src={NO_VIDEO} title="Failed" poster={picture(0, 540, 960)} heading="For you">
             <IdentityLine name="Alex Kim" />
+          </FeedVideo>
+        </div>
+      </Section>
+      <Section title="The ratio of the video: 1 to 1, and 16 to 9">
+        <div style={{ width: 300 }}>
+          <FeedVideo ratio="square" src={square} title="The studio" poster={picture(280, 640, 640)} heading="For you">
+            <IdentityLine name="Alex Kim" />
+          </FeedVideo>
+        </div>
+        <div style={{ width: 460 }}>
+          <FeedVideo ratio="wide" src={wide} title="The road" poster={picture(60, 960, 540)} heading="For you">
+            <IdentityLine name="Kai Ito" />
           </FeedVideo>
         </div>
       </Section>

@@ -1,6 +1,8 @@
 // The look of the Feed video (contract: ir/contracts/feed-video.json). The tokens and the geometry of the contract
 // (--mono-feed-video-*, components.css) give each value. Below 768 px, the actions are on the picture. From 768 px, the
 // picture is a column at the center, and the actions are next to it (feed-video/layout).
+import { EDGE } from '@monorithm/react/lib/forced-colors'
+import type { ImageFrameRatio } from '../image-frame/image-frame.variants'
 
 /** The list of the posts. feed-video/feed: a scroll stops at a post. */
 export const feed = [
@@ -17,26 +19,50 @@ export const post = [
   '[--media-center-spinner:var(--mono-feed-video-center-spinner)]',
   '[--media-pill-height:var(--mono-feed-video-length-height)] [--media-pill-padding:var(--mono-feed-video-length-padding)]',
 ].join(' ')
-/** A post in a feed has the height of the feed. In a wide window, a space separates two posts. */
-export const postInFeed = 'h-full shrink-0 snap-center snap-always mono-tablet:py-(--mono-space-4)'
+/** The ratio of the video: the width divided by the height. */
+export const postRatios: Record<ImageFrameRatio, string> = {
+  square: '[--post-ratio:var(--mono-ratio-square)]',
+  portrait: '[--post-ratio:var(--mono-ratio-portrait)]',
+  story: '[--post-ratio:var(--mono-ratio-story)]',
+  wide: '[--post-ratio:var(--mono-ratio-wide)]',
+}
+/**
+ * A post in a feed has the height of the feed. In a wide window, a space separates two posts, and the post is the container
+ * of its parts: --post-width is the largest width with the ratio of the video that has room in the post. The actions have
+ * room at the end side, and the same space is at the start side.
+ */
+export const postInFeed = [
+  'h-full shrink-0 snap-center snap-always mono-tablet:py-(--mono-space-4) mono-tablet:[container-type:size]',
+  'mono-tablet:[--post-width:min(100cqw_-_2_*_(var(--mono-feed-video-control-size)_+_var(--mono-feed-video-actions-gap-wide)),_100cqh_*_var(--post-ratio))]',
+].join(' ')
+/** On a phone, the picture has the ratio of the screen. A video that is not 9:16 shows complete, on the dark ground. */
+export const postComplete = 'max-mono-tablet:[--post-fit:contain]'
 
-/** The picture, with the parts on it. */
+/**
+ * The picture, with the parts on it. feed-video/forced-colors: the theme of the system does not change a picture. Thus the
+ * parts on it keep their colors.
+ */
 export const picture = [
   'relative min-w-0 overflow-hidden bg-mono-media-ground text-mono-media-fg select-none',
   'rounded-none mono-tablet:rounded-mono-lg',
+  'forced-colors:forced-color-adjust-none',
+  EDGE,
 ].join(' ')
-/** With no feed: the ratio gives the height, and the picture is never higher than the window. */
-export const pictureAlone = 'aspect-(--mono-ratio-story) w-full max-w-[calc(100dvh*var(--mono-ratio-story))]'
-/** In a feed: the full screen on a phone, and the ratio at the height of the feed in a wide window. */
+/**
+ * With no feed: the ratio gives the height, and the picture is never higher than the window. The actions can be higher than
+ * the picture, and the picture keeps its ratio (self-end).
+ */
+export const pictureAlone = 'aspect-(--post-ratio) w-full max-w-[calc(100dvh*var(--post-ratio))] self-end'
+/** The space at each side of a picture that is not as wide as its post: in a low window, the height gives the width. */
+export const postAlone = '[--post-side:max(0px,(100%_-_100dvh*var(--post-ratio))/2)]'
+/** In a feed: the full screen on a phone, and in a wide window the ratio of the video at the center of the post. */
 export const pictureInFeed = [
   // On a phone, the picture covers the edge of the feed. Thus the picture shows the ring of a feed that has the focus.
   'max-mono-tablet:[[data-part=feed]:focus-visible_&]:[--edge-ring:block]',
-  'size-full mono-tablet:w-auto mono-tablet:aspect-(--mono-ratio-story)',
-  // The actions have room at the end side, also in a window that is high and narrow.
-  'mono-tablet:max-w-[calc(100%-2*(var(--mono-feed-video-control-size)+var(--mono-feed-video-actions-gap-wide)))]',
+  'size-full mono-tablet:h-auto mono-tablet:w-(--post-width) mono-tablet:self-center mono-tablet:aspect-(--post-ratio)',
 ].join(' ')
 
-export const film = 'absolute inset-0 block size-full object-cover'
+export const film = 'absolute inset-0 block size-full [object-fit:var(--post-fit,cover)]'
 
 /** The picture as a control: it covers the picture, below the other parts. The ring is in the edge. */
 export const surface = [
@@ -49,12 +75,17 @@ export const surface = [
 /** The center: the play icon or the spinner. A press goes to the picture. */
 export const center = 'pointer-events-none absolute inset-0 grid place-items-center'
 export const centerIcon = '[&>svg]:size-(--media-center-icon)'
-/** The length below the play icon (feed-video/quiet). */
-export const lengthPlace = 'absolute inset-x-0 top-1/2 mt-[calc(var(--media-center-size)/2+var(--mono-feed-video-center-gap))] flex justify-center'
+/** The length below the play icon (feed-video/quiet). It keeps its place when it does not show: its next check needs it. */
+export const lengthPlace =
+  'absolute inset-x-0 top-1/2 mt-[calc(var(--media-center-size)/2+var(--mono-feed-video-center-gap))] flex justify-center data-[covered]:invisible'
 
-/** The top: the name of the feed and the sound. The scrim has its full strength behind the two, then it fades. */
+/**
+ * The top: the name of the feed and the sound. The scrim has its full strength behind the two, then it fades. A press on it
+ * goes to the picture, and a press on a control in it goes to the control. A control is not always a button: a segment of a
+ * segmented control is an element with a tabindex.
+ */
 export const top = [
-  'pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-(--mono-space-2) [&_button]:pointer-events-auto [&_a]:pointer-events-auto',
+  'pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-(--mono-space-2) [&_:is(a,button,input,label,[tabindex])]:pointer-events-auto',
   'ps-(--mono-feed-video-top-padding-start) pe-(--mono-feed-video-top-padding-end) pb-(--mono-feed-video-top-padding-bottom)',
   // In a feed on a phone, the top is below the bar of the system.
   'pt-[calc(var(--mono-feed-video-top-offset)_+_var(--post-safe-top,0px))]',
@@ -69,7 +100,7 @@ export const saverPlace = 'me-[calc(var(--mono-feed-video-top-padding-start)-var
 
 /** The shade at the bottom. It ends below the top row, thus a long text does not go over the two. */
 export const information = [
-  'pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 flex-col pt-(--mono-feed-video-information-fade) [&_button]:pointer-events-auto [&_a]:pointer-events-auto',
+  'pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 flex-col pt-(--mono-feed-video-information-fade) [&_:is(a,button,input,label,[tabindex])]:pointer-events-auto',
   'max-h-[calc(100%_-_var(--mono-feed-video-top-offset)_-_var(--post-safe-top,0px)_-_var(--mono-feed-video-control-size))]',
   'bg-[image:linear-gradient(to_top,var(--mono-color-media-shade)_calc(100%-var(--mono-feed-video-information-fade)),transparent)]',
 ].join(' ')
@@ -85,24 +116,41 @@ export const informationContent = [
   'focus-visible:outline-solid focus-visible:outline-(length:--mono-focus-ring-width) focus-visible:outline-mono-media-fg focus-visible:-outline-offset-(--mono-focus-ring-width)',
 ].join(' ')
 
-/**
- * The actions. On a phone, they are on the picture, and a dark cloud below them is their scrim: a soft edge and no box. In
- * a wide window, they are next to the picture and have the colors of the page.
- */
+/** The actions. In a wide window, they are next to the picture and have the colors of the page. */
 export const actions = [
   'isolate flex flex-col items-center gap-(--mono-feed-video-action-gap) text-[color:var(--media-button-color,var(--mono-color-media-fg))]',
   '[--media-button-size:var(--mono-feed-video-control-size)] [--media-button-icon:var(--mono-feed-video-action-icon)]',
-  'max-mono-tablet:absolute max-mono-tablet:end-(--mono-feed-video-actions-inset) max-mono-tablet:bottom-(--mono-feed-video-actions-offset)',
+].join(' ')
+/** On a phone, they are on the picture, and a dark cloud below them is their scrim: a soft edge and no box. */
+export const actionsOnPicture = [
+  'max-mono-tablet:absolute max-mono-tablet:end-[calc(var(--mono-feed-video-actions-inset)_+_var(--post-side,0px))] max-mono-tablet:bottom-(--mono-feed-video-actions-offset)',
   "max-mono-tablet:before:absolute max-mono-tablet:before:-inset-(--mono-feed-video-actions-fade) max-mono-tablet:before:-z-1 max-mono-tablet:before:rounded-mono-full max-mono-tablet:before:bg-mono-media-scrim max-mono-tablet:before:blur-(--mono-feed-video-actions-blur) max-mono-tablet:before:content-['']",
-  'mono-tablet:relative mono-tablet:self-end mono-tablet:ms-(--mono-feed-video-actions-gap-wide) mono-tablet:mb-(--mono-feed-video-information-offset)',
+  'mono-tablet:relative mono-tablet:self-end mono-tablet:ms-(--mono-feed-video-actions-gap-wide)',
+  'mono-tablet:mb-[calc(var(--mono-feed-video-information-offset)_+_var(--post-below,0px))]',
   'mono-tablet:[--media-button-color:var(--mono-color-role-fg)] mono-tablet:[--media-button-hover:var(--mono-color-role-hover)] mono-tablet:[--media-button-pressed:var(--mono-color-role-pressed)]',
   'mono-tablet:[--media-button-ring:var(--mono-color-role-ring)] mono-tablet:[--media-button-gap:transparent]',
+  // feed-video/forced-colors: on the picture, the actions keep their colors. Next to it, they have the colors of the system.
+  'max-mono-tablet:forced-colors:forced-color-adjust-none',
 ].join(' ')
 /**
- * In a feed in a wide window, the actions take no width. Thus the picture is at the center of the feed, also in a post with
- * no actions.
+ * With no feed, a picture of 1:1 or 16:9 is too low for the actions on a phone: they would cover the control of the sound.
+ * Thus they are next to the picture in each window.
  */
-export const actionsInFeed = 'mono-tablet:w-0 mono-tablet:items-start mono-tablet:-me-(--mono-feed-video-actions-gap-wide)'
+export const actionsNext = [
+  'relative self-end ms-(--mono-feed-video-actions-gap-wide) mb-(--mono-feed-video-information-offset)',
+  '[--media-button-color:var(--mono-color-role-fg)] [--media-button-hover:var(--mono-color-role-hover)] [--media-button-pressed:var(--mono-color-role-pressed)]',
+  '[--media-button-ring:var(--mono-color-role-ring)] [--media-button-gap:transparent]',
+].join(' ')
+/** The information then needs no space for the actions. */
+export const postNext = '[--information-end:var(--mono-feed-video-information-padding-start)]'
+/**
+ * In a feed in a wide window, the actions take no width. Thus the picture is at the center of the feed, also in a post with
+ * no actions. A picture that is not as high as the post has a space below it (--post-below): the actions end at the picture.
+ */
+export const actionsInFeed = [
+  'mono-tablet:w-0 mono-tablet:items-start mono-tablet:-me-(--mono-feed-video-actions-gap-wide)',
+  'mono-tablet:[--post-below:calc((100cqh_-_var(--post-width)_/_var(--post-ratio))_/_2)]',
+].join(' ')
 export const action = 'flex flex-col items-center'
 /** An action with a number: the button has a space below the icon for the number. */
 export const actionWithCount = [
@@ -122,4 +170,6 @@ export const progressPart = 'block size-full origin-left scale-x-(--post-progres
 /** feed-video/failed: the shade is on the complete picture. */
 export const failure = [
   'absolute inset-0 flex flex-col items-center justify-center gap-(--mono-space-2) bg-mono-media-shade p-(--mono-space-4) text-center text-mono-caption wrap-anywhere',
+  // feed-video/forced-colors: the message has the colors of the system, because it covers the picture.
+  'forced-colors:forced-color-adjust-auto',
 ].join(' ')
