@@ -41,13 +41,17 @@ export const prose = [
   // prose/quote.
   '[&_blockquote]:border-s-(length:--mono-prose-quote-rule) [&_blockquote]:border-mono-line-strong',
   '[&_blockquote]:ps-(--mono-prose-quote-padding) [&_blockquote]:text-mono-fg-2',
-  // prose/code: the lines do not wrap, and the block scrolls.
+  // prose/code: the lines do not wrap, and the block scrolls. On paper, nothing can scroll, thus the lines wrap.
   '[&_:is(pre,.mono-prose-code-block)]:relative [&_:is(pre,.mono-prose-code-block)]:block [&_:is(pre,.mono-prose-code-block)]:overflow-x-auto [&_:is(pre,.mono-prose-code-block)]:overscroll-x-contain',
   '[&_:is(pre,.mono-prose-code-block)]:whitespace-pre [&_:is(pre,.mono-prose-code-block)]:[overflow-wrap:normal]',
+  'print:[&_:is(pre,.mono-prose-code-block)]:whitespace-pre-wrap print:[&_:is(pre,.mono-prose-code-block)]:[overflow-wrap:anywhere]',
   '[&_:is(pre,.mono-prose-code-block)]:rounded-mono-md [&_:is(pre,.mono-prose-code-block)]:bg-mono-selected',
   '[&_:is(pre,.mono-prose-code-block)]:px-(--mono-prose-code-padding-inline) [&_:is(pre,.mono-prose-code-block)]:py-(--mono-prose-code-padding-block)',
   '[&_:is(pre,.mono-prose-code-block)]:font-mono-code [&_:is(pre,.mono-prose-code-block)]:text-mono-code',
   '[&_pre_code]:[font:inherit]',
+  // prose/forced-colors: the browser removes the fill of the block. An outline then shows its edge, and the focus ring takes its place.
+  'forced-colors:[&_:is(pre,.mono-prose-code-block):not(:focus-visible)]:outline-solid forced-colors:[&_:is(pre,.mono-prose-code-block):not(:focus-visible)]:outline-1',
+  'forced-colors:[&_:is(pre,.mono-prose-code-block):not(:focus-visible)]:-outline-offset-1 forced-colors:[&_:is(pre,.mono-prose-code-block):not(:focus-visible)]:outline-[CanvasText]',
   // prose/inline-code: each code element that is not a code block and is not in one.
   '[&_code:not(pre_*,.mono-prose-code-block)]:rounded-mono-xs [&_code:not(pre_*,.mono-prose-code-block)]:bg-mono-selected',
   '[&_code:not(pre_*,.mono-prose-code-block)]:px-(--mono-prose-inline-code-padding-inline) [&_code:not(pre_*,.mono-prose-code-block)]:py-(--mono-prose-inline-code-padding-block)',
