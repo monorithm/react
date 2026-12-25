@@ -1,6 +1,7 @@
 // The look of the combobox (contract: ir/contracts/combobox.json). The box of the field has the shared look of a field
 // (../text-field/text-field.variants). The list has the tokens and the geometry of this contract: the multi-combobox
 // and the other fields with a search list use the same list. Each size comes from --mono-combobox-* (components.css).
+import { ACTIVE_ROW, EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 import { fieldBox } from '../text-field/text-field.variants'
 
@@ -10,9 +11,17 @@ export const comboboxVars = [
   '[--field-icon:var(--mono-combobox-error-icon)] [--field-icon-gap:var(--mono-combobox-error-gap)]',
 ].join(' ')
 
+/**
+ * The focus of a box with forced colors (combobox/forced-colors): the browser removes the soft ring, and each line has the
+ * same color. An outline then shows the focus. The other fields of this group use it too.
+ */
+export const boxFocus =
+  'forced-colors:focus-within:outline-solid forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[Highlight]'
+
 /** The box: the search icon, the input, and the buttons (combobox/field, combobox/density). */
 export const comboboxBox = [
   fieldBox,
+  boxFocus,
   'relative flex min-h-(--mono-size-control-md) min-w-0 items-center pe-(--mono-combobox-field-end)',
   'not-data-[disabled]:cursor-text data-[disabled]:cursor-not-allowed',
 ].join(' ')
@@ -23,7 +32,7 @@ export const comboboxSearchIcon =
 
 /** The input: no box of its own. The box shows the focus. */
 export const comboboxInput = [
-  'min-w-0 flex-1 self-stretch bg-transparent px-(--mono-combobox-field-padding) text-start text-mono-body text-mono-fg outline-none',
+  'w-full min-w-0 flex-1 self-stretch bg-transparent px-(--mono-combobox-field-padding) text-start text-mono-body text-mono-fg outline-none',
   'placeholder:text-mono-fg-muted disabled:cursor-not-allowed truncate',
 ].join(' ')
 
@@ -71,6 +80,7 @@ const popupMotion = [
 export const comboboxPopup = [
   'relative flex max-h-[min(var(--mono-combobox-list-max-height),var(--available-height,var(--mono-combobox-list-max-height)))] flex-col overflow-hidden',
   'rounded-mono-lg bg-mono-raised text-mono-body text-mono-fg shadow-mono-overlay outline-none origin-(--transform-origin)',
+  EDGE,
   popupMotion,
   // combobox/motion: it starts 4 px nearer to the box, at scale 0.98.
   'data-[side=bottom]:[--cb-from:calc(var(--mono-combobox-open-offset)*-1)] data-[side=top]:[--cb-from:var(--mono-combobox-open-offset)]',
@@ -123,6 +133,7 @@ export const comboboxOption = [
   'min-h-[max(var(--cb-option-height),var(--mono-size-target-min))]',
   // combobox/active-option: the selected fill and a line of 1 px inside the edge.
   'data-[highlighted]:bg-mono-selected data-[highlighted]:inset-ring data-[highlighted]:inset-ring-mono-line-strong',
+  ACTIVE_ROW,
   'data-[disabled]:cursor-not-allowed',
 ].join(' ')
 export const comboboxOptionHeight = {

@@ -5,29 +5,43 @@ import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, use
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
 
 /** True for the Form of the language: it shows its own summary, and the summary takes the focus. */
-export const hasSummary = (form: EventTarget | null): boolean => form instanceof Element && form.getAttribute('data-mono') === 'form'
+export const hasSummary = (form: Element): boolean => form.getAttribute('data-mono') === 'form'
+
+/** The controls of the fields that stop the same event. */
+const stopped = new WeakMap<Event, HTMLElement[]>()
+const inSequence = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
 
 /**
- * Calls `check` when the form of the field sends, before each handler of the app. The result true stops the form: the browser
- * does not send it, and the app gets no event, the same as after a check of the browser. The Form of the language gets the
- * event, because it shows the summary of the errors.
+ * Calls `check` when the form of the field sends, before each handler of the app. If the field is correct, the result is
+ * false. Else the result is the control with the error, and the form stops: the browser does not send it, and the app gets no
+ * event, the same as after a check of the browser. The first of these controls in the page gets the focus. The Form of the
+ * language gets the event, because it shows the summary of the errors, and the summary takes the focus.
  *
  * - root: an element of the field that is always in the document.
  * - form: the property form of the field, for a field that is outside its form.
  */
-export function useFormCheck(root: RefObject<Element | null>, check: (event: Event) => boolean, form?: string): void {
+export function useFormCheck(root: RefObject<Element | null>, check: (form: Element) => HTMLElement | null | false, form?: string): void {
   const look = useEffectEvent((event: Event) => {
     const element = root.current
     const owner = form === undefined ? element?.closest('form') : element?.ownerDocument.getElementById(form)
     if (!owner || event.target !== owner) return
     // A button with formNoValidate sends the form with no check, for example "Cancel" or "Save the draft".
     if ((event as { submitter?: Partial<HTMLButtonElement> | null }).submitter?.formNoValidate) return
-    if (!check(event)) return
+    // The browser does not send a field in a disabled fieldset, and the user cannot correct it.
+    if (element?.closest('fieldset[disabled]')) return
+    const control = check(owner)
+    if (control === false) return
+    // The app can stop the event before the fields. Then the focus does not move.
+    const controls = stopped.get(event) ?? (event.defaultPrevented ? null : [])
+    if (control) controls?.push(control)
     event.preventDefault()
     if (hasSummary(owner)) return
+    if (controls) stopped.set(event, controls)
     // The event stops at the form and not here: each other field in the form also examines its value.
     const stop = (same: Event) => {
-      if (same === event) same.stopPropagation()
+      if (same !== event) return
+      same.stopPropagation()
+      controls?.sort(inSequence)[0]?.focus()
     }
     owner.addEventListener('submit', stop, { capture: true, once: true })
   })
@@ -67,12 +81,9 @@ export function useTextError({ root, input, wrong, form }: TextErrorOptions): Te
   })
   useFormCheck(
     root,
-    (event) => {
-      if (!wrong) return false
-      setExamined(true)
-      // The first field that stops the form gets the focus.
-      if (!event.defaultPrevented && !hasSummary(event.target)) input.current?.focus()
-      return true
+    () => {
+      if (wrong) setExamined(true)
+      return wrong && input.current
     },
     form,
   )

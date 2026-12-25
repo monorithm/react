@@ -2,7 +2,7 @@
 // width of less than 768 px. The portal gets the axes of the field.
 import { Combobox as Base } from '@base-ui/react/combobox'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useRef } from 'react'
+import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useEffect, useRef } from 'react'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { IconBack, IconSearch } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
@@ -43,11 +43,14 @@ export interface ComboboxAxes {
   layer: OverlayLayer
   /** The id of the control. A dialog that a selection opens gives the focus back to the control. */
   trigger?: string
-  /** The clip path of the page around the box of the field (backdropOf). */
-  around?: string
+  /** The box of the field. The area below the list does not cover it (backdropOf). */
+  box?: HTMLElement
 }
 
 export const NO_AXES: ComboboxAxes = { dir: 'ltr', layer: overlayLayer(null) }
+
+/** The direction of the layout of an element. */
+export const directionOf = (element: Element): ComboboxAxes['dir'] => (getComputedStyle(element).direction === 'rtl' ? 'rtl' : 'ltr')
 
 /**
  * Read the axes at the press that opens the list. Thus the first frame has them, and reduced motion has no move. The control
@@ -61,16 +64,30 @@ export function axesOf(element: HTMLElement | null, control: HTMLElement | null 
     density: axis('data-density'),
     motion: axis('data-motion'),
     lang: axis('lang'),
-    dir: axis('dir') === 'rtl' ? 'rtl' : 'ltr',
+    dir: directionOf(element),
     layer: overlayLayer(element),
     trigger: control?.id || undefined,
-    around: aroundOf(element.getBoundingClientRect()),
+    box: element,
   }
 }
 
 const aroundOf = ({ left, top, right, bottom }: DOMRect) => {
   const points = [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]].map(([x, y]) => `${x}px ${y}px`)
   return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${points.join(', ')})`
+}
+/**
+ * The hole of the area is always at the box. The box can move while the list is open: a sheet moves in, the window gets a
+ * new size, and a chip starts a new line.
+ */
+const followBox = (box: HTMLElement | undefined) => (area: HTMLElement | null) => {
+  if (!area || !box) return undefined
+  let frame = 0
+  const follow = () => {
+    area.style.clipPath = aroundOf(box.getBoundingClientRect())
+    frame = requestAnimationFrame(follow)
+  }
+  follow()
+  return () => cancelAnimationFrame(frame)
 }
 
 /**
@@ -83,8 +100,8 @@ export const backdropOf = (axes: ComboboxAxes) =>
     ? null
     : {
         'data-part': 'backdrop',
+        ref: followBox(axes.box),
         className: cx(comboboxBackdrop, axes.layer),
-        style: { clipPath: axes.around },
         onMouseDown: (event: MouseEvent) => event.preventDefault(),
       }
 
@@ -108,7 +125,27 @@ export interface ComboboxPopupProps {
   focus: FieldFocus
   /** The container is not a child of the root of the field: it gives its focus events to the field. */
   outside?: boolean
+  /** The name of the buttons that only a screen reader shows. Each one closes the list. */
+  close: string
   children: ReactNode
+}
+
+/** The two buttons of Base UI that only a screen reader shows: one before the input, and one after the list. */
+const HIDDEN_BUTTONS = 'span[role="button"][aria-label="Dismiss"]'
+/**
+ * Base UI has only an English name for its hidden buttons. The field gives them the text of the app each time the list
+ * opens. The full-screen search has its own button, thus it does not need them.
+ */
+function useCloseButtons(name: string, screen: boolean, axes: ComboboxAxes, places: () => (Element | null | undefined)[]) {
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      for (const button of places().flatMap((place) => [...(place?.querySelectorAll(HIDDEN_BUTTONS) ?? [])])) {
+        if (screen) button.setAttribute('aria-hidden', 'true')
+        else button.setAttribute('aria-label', name)
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [name, screen, axes])
 }
 
 /** The user moved the focus to a different control of the page: the container does not take it back. */
@@ -118,10 +155,11 @@ const isElsewhere = (popup: HTMLElement | null): boolean => {
 }
 
 export function ComboboxPopup(props: ComboboxPopupProps) {
-  const { axes, container, labelledBy, label, width = comboboxPopupWidth, mono, inputRef, finalFocus, focus, outside, children } = props
+  const { axes, container, labelledBy, label, width = comboboxPopupWidth, mono, inputRef, finalFocus, focus, outside, close, children } = props
   const screen = container === 'screen'
   const popup = useRef<HTMLDivElement>(null)
   const backdrop = screen ? null : backdropOf(axes)
+  useCloseButtons(close, screen, axes, () => [focus.root.current, popup.current?.parentElement])
   return (
     <DirectionProvider direction={axes.dir}>
       <Base.Portal>

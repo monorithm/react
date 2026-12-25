@@ -7,6 +7,7 @@ import { cx } from '@monorithm/react/lib/cx'
 import { Button } from '../button'
 import { matchParts } from './combobox.match'
 import { type ComboboxContent, useSettled } from './combobox.search'
+import { LocaleText } from './combobox.text'
 import type { ComboboxMessages, ComboboxOption } from './combobox.types'
 import {
   comboboxCheck,
@@ -56,12 +57,14 @@ export function ComboboxOptions(props: ComboboxOptionsProps) {
   const { content, query, messages, screen } = props
   const text = query.trim()
   const path = content.options.some((option) => option.path)
-  const none = !content.pending && !content.failed && content.options.length === 0
+  const none = text !== '' && !content.pending && !content.failed && content.options.length === 0
+  /** The text in place of the options: what the user can do. */
+  const advice = content.start ? messages.start : none ? messages.empty(text) : undefined
   const total = messages.count(content.options.length)
   // combobox/count: one live region tells the state of the list after the user stops typing.
-  const state = content.failed ? messages.error : content.loading ? messages.loading : content.pending ? '' : none ? messages.empty(text) : total
+  const state = content.failed ? messages.error : content.loading ? messages.loading : content.pending ? '' : (advice ?? total)
   const settled = useSettled(props.quiet ? '' : [props.news, state].filter(Boolean).join('. '))
-  const count = props.count ?? (content.suggested || none || content.failed ? undefined : total)
+  const count = props.count ?? (content.suggested || advice !== undefined || content.failed ? undefined : total)
   return (
     <>
       <div role="status" aria-live="polite" data-part="status" className={comboboxHidden}>
@@ -97,9 +100,9 @@ export function ComboboxOptions(props: ComboboxOptionsProps) {
       ) : null}
       {/* combobox/no-result: the live region above tells the text, thus this element is not a live region. */}
       <Base.Empty role="presentation" aria-live="off">
-        {none ? (
-          <div data-part="empty" className={cx(comboboxMessage, 'text-mono-fg-2')}>
-            <span className={comboboxMessageText}>{messages.empty(text)}</span>
+        {advice !== undefined ? (
+          <div data-part={none ? 'empty' : 'start'} className={cx(comboboxMessage, 'text-mono-fg-2')}>
+            <span className={comboboxMessageText}>{advice}</span>
           </div>
         ) : null}
       </Base.Empty>
@@ -155,7 +158,7 @@ function Item({ option, query, mark, noCheck }: { option: ComboboxOption; query:
       <div className={comboboxOptionText}>
         {/* The language is on the block: it selects the line height of the script (text/scripts). The bdi keeps the direction. */}
         <div data-part="name" lang={option.lang} className={comboboxName}>
-          {option.lang === undefined ? name : <bdi>{name}</bdi>}
+          {option.lang === undefined ? name : query === '' ? <LocaleText>{option.label}</LocaleText> : <bdi>{name}</bdi>}
         </div>
         {option.path ? (
           <div data-part="path" className={comboboxPath}>
@@ -164,9 +167,9 @@ function Item({ option, query, mark, noCheck }: { option: ComboboxOption; query:
         ) : null}
       </div>
       {option.detail ? (
-        <bdi data-part="detail" className={comboboxDetail}>
+        <LocaleText data-part="detail" className={comboboxDetail}>
           {option.detail}
-        </bdi>
+        </LocaleText>
       ) : null}
       {option.locked !== undefined ? (
         <div data-part="lock" className={comboboxLock}>

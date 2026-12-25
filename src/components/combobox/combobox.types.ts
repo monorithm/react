@@ -35,6 +35,8 @@ export interface ComboboxMessages {
   count: (total: number) => string
   /** No option matches: repeat the query and tell the user what to do (combobox/no-result). */
   empty: (query: string) => string
+  /** The options are on a server, and the app gives no suggestions: tell the user to type (combobox/empty-query). */
+  start: string
   /** The search is in operation (combobox/loading). */
   loading: string
   /** The options did not load (combobox/list-error). */
@@ -45,13 +47,14 @@ export interface ComboboxMessages {
   clear: string
   /** The name of the button that opens the list. */
   open: string
-  /** The name of the button that closes the full-screen search. */
+  /** The name of the button that closes the full-screen search, and of the buttons that only a screen reader shows. */
   close: string
 }
 
 export const comboboxMessages: ComboboxMessages = {
   count: (total) => (total === 0 ? 'No results' : total === 1 ? '1 result' : `${total} results`),
   empty: (query) => `No option matches \u201c${query}\u201d. Use a shorter word, or a different word.`,
+  start: 'Type to search.',
   loading: 'Searching',
   error: 'Cannot load the options.',
   retry: 'Try again',

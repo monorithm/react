@@ -1,6 +1,6 @@
 // The control of a field: the element that takes the focus. It is the input, or the button that opens the list. Each field
 // with the frame of the combobox (combobox.field.tsx) has these properties, and gives them to its control.
-import { type FocusEvent, type KeyboardEvent, type Ref, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type FocusEvent, type KeyboardEvent, type Ref, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import type { ComboboxContent } from './combobox.search'
 
@@ -19,6 +19,9 @@ export interface ComboboxControlProps {
 export const dataOf = (props: object): { [name: `data-${string}`]: unknown } =>
   Object.fromEntries(Object.entries(props).filter(([name]) => name.startsWith('data-')))
 
+/** The portal of an element: a list, a sheet, or a dialog. null: the element is in the page. */
+const portalOf = (element: EventTarget | null | undefined) => (element as Element | null | undefined)?.closest?.('[data-base-ui-portal]') ?? null
+
 export interface FieldFocus {
   /** The root of the field. It is always in the document, thus it also finds the form for a reset. */
   root: RefObject<HTMLDivElement | null>
@@ -26,6 +29,12 @@ export interface FieldFocus {
   onBlur: (event: FocusEvent<HTMLElement>) => void
   /** Tells that the list is in the document. Call the result when it goes away. */
   list: () => () => void
+  /**
+   * Gives the focus of a list back to the field, when the list starts to close (combobox/field-focus). The list is in the
+   * document until it faded out. A key in that time is for the field: with the focus in the list, Tab goes to the body.
+   * With no element, the part of the field that had the focus gets it.
+   */
+  back: (to?: HTMLElement | null) => void
   /** The native state of the controls: the field is disabled, and it does not have the focus. */
   off: boolean
   /**
@@ -59,6 +68,26 @@ export function useFieldFocus({ onFocus, onBlur, disabled = false, control }: Fi
   // no element until the list gives the focus back.
   const lists = useRef(0)
   const left = useRef<FocusEvent<HTMLElement> | null>(null)
+  // The part of the field that had the focus last, for example the button that opens the list, and the portal of the list.
+  const own = useRef<HTMLElement | null>(null)
+  const portal = useRef<Element | null>(null)
+  /** The place of the focus. null: no element has it. */
+  const place = (): 'field' | 'list' | 'other' | null => {
+    const field = root.current
+    const now = field?.ownerDocument.activeElement
+    if (!field || !now || now === field.ownerDocument.body) return null
+    // At Tab in the list, the focus goes through a hidden element of Base UI. It is in the field, and it goes away with the list.
+    if (field.contains(now)) return now.hasAttribute('data-base-ui-focus-guard') ? 'list' : 'field'
+    return portal.current !== null && portalOf(now) === portal.current ? 'list' : 'other'
+  }
+  // The user can give the focus to the field before the page runs. There is no event for it, but the blur comes.
+  useEffect(() => {
+    const now = root.current?.ownerDocument.activeElement
+    if (inside.current || place() !== 'field') return
+    own.current = now as HTMLElement
+    inside.current = true
+    setFocused(true)
+  }, [])
   const end = (event: FocusEvent<HTMLElement>) => {
     left.current = null
     inside.current = false
@@ -71,6 +100,10 @@ export function useFieldFocus({ onFocus, onBlur, disabled = false, control }: Fi
     off: disabled && !focused,
     held: disabled && focused,
     onFocus: (event) => {
+      if (root.current?.contains(event.target)) own.current = event.target
+      else portal.current = portalOf(event.target)
+      // A handler can move the focus again before this one: at Tab in the list, Base UI moves it out of the field.
+      if (place() === 'other') return
       left.current = null
       if (inside.current) return
       inside.current = true
@@ -78,8 +111,12 @@ export function useFieldFocus({ onFocus, onBlur, disabled = false, control }: Fi
       onFocus?.(event)
     },
     onBlur: (event) => {
-      if (event.relatedTarget !== null && root.current?.contains(event.relatedTarget)) return
-      if (lists.current > 0) left.current = event
+      const next = event.relatedTarget
+      // React can send an event of a portal two times.
+      if (!inside.current || (next !== null && root.current?.contains(next))) return
+      // A list is in a portal. A control that is in the same portal as the field, or in the page with it, is not in the list:
+      // the app gets the blur before the focus of the next field.
+      if (lists.current > 0 && (next === null || portalOf(next) !== portalOf(root.current))) left.current = event
       else end(event)
     },
     list: () => {
@@ -99,6 +136,13 @@ export function useFieldFocus({ onFocus, onBlur, disabled = false, control }: Fi
           if (!field.contains(now)) field.dispatchEvent(new globalThis.FocusEvent('focusout', { bubbles: true, relatedTarget: now === body ? null : now }))
         })
       }
+    },
+    back: (to) => {
+      // The user can press on the page or go to a different control, and that closes the list. While the focus moves, no element
+      // has it: a call of focus() then takes it from the control of the user.
+      if (place() !== 'list') return
+      const part = to ?? (own.current?.isConnected ? own.current : control.current)
+      part?.focus({ preventScroll: true })
     },
   }
 }
@@ -133,8 +177,9 @@ export function useGroupFocus({ onFocus, onBlur }: Pick<ComboboxControlProps, 'o
         onFocus?.(event)
       },
       onBlur: (event) => {
-        // A part with a list tells its blur after the list is closed. The focus can be in a different part before that.
-        if (last.current !== part) return
+        // A part with a list tells its blur after the list is closed. The focus can be in a different part before that. With no
+        // part, the group had the focus before the page ran.
+        if (last.current !== null && last.current !== part) return
         left.current = event
         // One task later, the focus is in a different part of the group, or it went out of the group.
         setTimeout(() => {
@@ -155,11 +200,18 @@ export function FieldList({ focus }: { focus: FieldFocus }) {
   return null
 }
 
-/**
- * The state of the list of a field. A disabled field does not open its list, and it closes a list that is open
- * (combobox/disabled). onChange runs before each change of the state.
- */
-export function useOpenList(disabled: boolean | undefined, onChange: (open: boolean) => void): [open: boolean, toggle: (next: boolean) => void] {
+export interface OpenListOptions {
+  /** A disabled field does not open its list, and it closes a list that is open (combobox/disabled). */
+  disabled?: boolean
+  focus: FieldFocus
+  /** Runs before each change of the state. */
+  onChange: (open: boolean) => void
+  /** The part of the field that gets the focus when the list closes. With no part, the one that had the focus gets it. */
+  backTo?: () => HTMLElement | null
+}
+
+/** The state of the list of a field. When the list starts to close, the field has the focus again. */
+export function useOpenList({ disabled, focus, onChange, backTo }: OpenListOptions): [open: boolean, toggle: (next: boolean) => void] {
   const [open, setOpen] = useState(false)
   const toggle = (next: boolean) => {
     if (next === open || (next && disabled)) return
@@ -169,7 +221,30 @@ export function useOpenList(disabled: boolean | undefined, onChange: (open: bool
   useEffect(() => {
     if (disabled) toggle(false)
   }, [disabled])
+  useLayoutEffect(() => {
+    if (!open) focus.back(backTo?.())
+  }, [open])
   return [open, toggle]
+}
+
+/** The element is the active element of its document. */
+export const hasFocus = (element: Element): boolean => element.ownerDocument.activeElement === element
+
+/**
+ * Before the page runs, the user or the browser can write a text in the HTML of the server. React keeps this text only until
+ * the next render, thus the field reads it as a text of the user (combobox/early-text).
+ *
+ * - text: the text of the input in the HTML of the server.
+ */
+export function useEarlyText(control: RefObject<HTMLElement | null>, text: string, change: (input: HTMLInputElement) => void): void {
+  const known = useRef(false)
+  const read = useEffectEvent(() => {
+    const input = control.current
+    if (!known.current && input instanceof HTMLInputElement && input.value !== text) change(input)
+    known.current = true
+  })
+  // The effects of the field that set its first text run before this one.
+  useEffect(() => read(), [])
 }
 
 /**
@@ -196,12 +271,39 @@ export function showItem(box: HTMLElement | null | undefined, item: Element | nu
 export type ComboboxKeyEvent<Control = HTMLInputElement> = KeyboardEvent<Control> & { preventBaseUIHandler: () => void }
 
 /**
+ * The character of a key on the button of a closed list, or undefined for the other keys. Base UI selects an option with such
+ * a key, and the user does not see it. The field opens its list, and the search starts with the character.
+ */
+export function typedCharacter(event: ComboboxKeyEvent<HTMLButtonElement>): string | undefined {
+  if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey) return undefined
+  event.preventBaseUIHandler()
+  event.preventDefault()
+  return event.key
+}
+
+/**
+ * The key belongs to an input method: it selects, confirms, or removes characters that are not complete. Safari sends the
+ * last key after the end of the composition, with the code 229. There, Enter also does not send the form.
+ */
+export function composes(event: KeyboardEvent): boolean {
+  if (event.nativeEvent.isComposing) return true
+  if (event.keyCode !== 229) return false
+  if (event.key === 'Enter') event.preventDefault()
+  return true
+}
+
+/**
  * Enter in the input of an open list (combobox/enter). After an error, it tries again. With no active option, and while the
  * options are the results of the last query, it does nothing: it selects no option, and it does not send the form. The
  * result tells that the key is complete.
  */
 export function holdEnter(event: ComboboxKeyEvent, open: boolean, content: ComboboxContent): boolean {
-  if (event.key !== 'Enter' || !open || event.nativeEvent.isComposing) return false
+  if (event.key !== 'Enter') return false
+  if (composes(event)) {
+    event.preventBaseUIHandler()
+    return true
+  }
+  if (!open) return false
   if (!content.failed && !content.stale && event.currentTarget.hasAttribute('aria-activedescendant')) return false
   event.preventBaseUIHandler()
   event.preventDefault()
