@@ -4,6 +4,7 @@ import { Button as Base } from '@base-ui/react/button'
 import { type MouseEvent, type ReactNode, type Ref, useId } from 'react'
 import type { ButtonNativeProps } from '../button/button'
 import { buttonBase, buttonHeights, buttonVariants, type Size } from '../button/button.variants'
+import { useIconTip } from '../tooltip/tooltip.tip'
 import { iconButtonWidths } from './icon-button.variants'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -34,8 +35,13 @@ export interface IconButtonProps extends ButtonNativeProps {
    */
   badge?: string
   disabled?: boolean
-  /** The cause of the disabled state, for assistive technology (icon-button/disabled). */
+  /** The cause of the disabled state, for assistive technology and for the tip (icon-button/disabled). */
   disabledReason?: string
+  /**
+   * The tip with the label, at hover and at keyboard focus (icon-button/tooltip). Put a Tooltip around the icon button for a
+   * different text or for a key: it replaces this tip. false: no tip, because the label is on the screen next to the button.
+   */
+  tooltip?: boolean
   type?: 'button' | 'submit' | 'reset'
   /** Called at the press. The moment press comes first (icon-button/moment). */
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void
@@ -55,6 +61,7 @@ export function IconButton({
   badge,
   disabled,
   disabledReason,
+  tooltip = true,
   type = 'button',
   onClick,
   id,
@@ -67,56 +74,61 @@ export function IconButton({
   const emit = useMoment('icon-button')
   const reasonId = useId()
   const reason = disabled && disabledReason ? reasonId : undefined
+  const name = badge ? `${label}, ${badge}` : label
+  const { native: attributes, tip } = useIconTip(tooltip ? (disabled && disabledReason) || name : undefined, native)
   return (
-    <Base
-      {...native}
-      ref={ref}
-      id={id}
-      data-mono="icon-button"
-      data-variant={variant}
-      data-size={size}
-      type={type}
-      aria-label={badge ? `${label}, ${badge}` : label}
-      aria-pressed={pressed ?? native['aria-pressed']}
-      disabled={disabled}
-      focusableWhenDisabled
-      aria-describedby={describedBy(describedByProp, reason)}
-      onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        if (pressed === undefined) emit('press')
-        else emit('toggle', pressed ? 'off' : 'on')
-        onClick?.(event)
-      }}
-      className={cx(
-        buttonBase,
-        'inline-flex p-0',
-        buttonVariants[variant],
-        buttonHeights[size],
-        iconButtonWidths[size],
-        variant === 'round' || variant === 'primary' ? 'rounded-mono-full' : 'rounded-mono-md',
-        '[--btn-press:var(--mono-scale-press-icon)] [--btn-border-width:var(--mono-icon-button-border)]',
-        className,
-      )}
-    >
-      <span aria-hidden="true" data-part="icon" className="inline-flex size-(--mono-size-icon) items-center justify-center [&>svg]:size-full">
-        {pressedIcon ? <IconChange icons={{ off: icon, on: pressedIcon }} shown={pressed ? 'on' : 'off'} /> : icon}
-      </span>
-      {badge ? (
-        <span
-          aria-hidden="true"
-          data-part="badge"
-          className={cx(
-            'absolute top-(--mono-icon-button-badge-inset) inset-e-(--mono-icon-button-badge-inset) size-(--mono-icon-button-badge-size)',
-            'rounded-mono-full bg-mono-accent shadow-[0_0_0_var(--mono-icon-button-badge-ring)_var(--mono-color-role-bg)]',
-            // icon-button/forced-colors: the browser removes the fill. The dot then has the color of the system for a link.
-            'forced-colors:bg-[LinkText]',
-          )}
-        />
-      ) : null}
-      {reason ? (
-        <span id={reasonId} hidden>
-          {disabledReason}
+    <>
+      <Base
+        {...attributes}
+        ref={ref}
+        id={id}
+        data-mono="icon-button"
+        data-variant={variant}
+        data-size={size}
+        type={type}
+        aria-label={name}
+        aria-pressed={pressed ?? native['aria-pressed']}
+        disabled={disabled}
+        focusableWhenDisabled
+        aria-describedby={describedBy(describedByProp, reason)}
+        onClick={(event: MouseEvent<HTMLButtonElement>) => {
+          if (pressed === undefined) emit('press')
+          else emit('toggle', pressed ? 'off' : 'on')
+          onClick?.(event)
+        }}
+        className={cx(
+          buttonBase,
+          'inline-flex p-0',
+          buttonVariants[variant],
+          buttonHeights[size],
+          iconButtonWidths[size],
+          variant === 'round' || variant === 'primary' ? 'rounded-mono-full' : 'rounded-mono-md',
+          '[--btn-press:var(--mono-scale-press-icon)] [--btn-border-width:var(--mono-icon-button-border)]',
+          className,
+        )}
+      >
+        <span aria-hidden="true" data-part="icon" className="inline-flex size-(--mono-size-icon) items-center justify-center [&>svg]:size-full">
+          {pressedIcon ? <IconChange icons={{ off: icon, on: pressedIcon }} shown={pressed ? 'on' : 'off'} /> : icon}
         </span>
-      ) : null}
-    </Base>
+        {badge ? (
+          <span
+            aria-hidden="true"
+            data-part="badge"
+            className={cx(
+              'absolute top-(--mono-icon-button-badge-inset) inset-e-(--mono-icon-button-badge-inset) size-(--mono-icon-button-badge-size)',
+              'rounded-mono-full bg-mono-accent shadow-[0_0_0_var(--mono-icon-button-badge-ring)_var(--mono-color-role-bg)]',
+              // icon-button/forced-colors: the browser removes the fill. The dot then has the color of the system for a link.
+              'forced-colors:bg-[LinkText]',
+            )}
+          />
+        ) : null}
+        {reason ? (
+          <span id={reasonId} hidden>
+            {disabledReason}
+          </span>
+        ) : null}
+      </Base>
+      {tip}
+    </>
   )
 }
