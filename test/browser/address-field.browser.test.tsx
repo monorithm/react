@@ -1,0 +1,179 @@
+// @vitest-environment node
+// The browser test of the Address field: the real CSS in a real Chrome. Each test name starts with the id of a clause of the
+// contract.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Client, openClient } from './bundle'
+import { contrast } from './contrast'
+import { box, style } from './harness'
+
+let client: Client
+
+const at = (left: number, top: number, width: number, attrs = 'data-density="pointer"') => `${attrs} style="position:absolute;width:${width}px;left:${left}px;top:${top}px"`
+
+beforeAll(async () => {
+  client = await openClient(
+    {
+      wide: at(20, 20, 640),
+      narrow: at(700, 20, 340),
+      touch: at(20, 900, 640, 'data-density="touch"'),
+      rtl: at(20, 1900, 640, 'data-density="pointer" dir="rtl"'),
+      light: at(700, 1900, 560, 'data-density="pointer" data-theme="light" class="bg-mono-bg"'),
+      dark: at(20, 2900, 560, 'data-density="pointer" data-theme="dark" class="bg-mono-bg"'),
+    },
+    `
+import { AddressField } from '@monorithm/react/components/address-field'
+const formats = [{
+  country: 'US',
+  parts: [
+    { part: 'name', label: 'Full name', width: 'half' }, { part: 'phone', label: 'Phone number', width: 'half' },
+    { part: 'line1', label: 'Street address' },
+    { part: 'city', label: 'City', width: 'third', suggestions: ['North', 'South'] }, { part: 'region', label: 'State', width: 'third' }, { part: 'postalCode', label: 'ZIP code', width: 'third', fill: () => new Promise((resolve) => { window.answer = resolve }) },
+  ],
+  lines: ['{name}'],
+}]
+const one = () => <form onSubmit={(event) => event.preventDefault()}><AddressField label="Address" formats={formats} locale="en-US" location={{ label: 'Location', pin: true, areas: [{ value: 'a', label: 'Harbor' }, { value: 'b', label: 'Old town' }] }} /><button type="submit" className="send">Continue</button></form>
+const cells = { wide: one(), narrow: one(), touch: one(), rtl: one(), light: one(), dark: one() }
+`,
+  )
+}, 60_000)
+
+afterAll(async () => {
+  await client?.browser.close()
+})
+
+const part = (id: string, name: string) => `#${id} [data-name="${name}"]`
+
+describe.concurrent('AddressField in Chrome', () => {
+  it('address-field/layout: 560 px or less, with the short parts on one row', async () => {
+    const page = await client.open()
+    expect((await box(page, '#wide [data-mono="address-field"]')).width).toBe(560)
+    const [name, phone, line] = [await box(page, part('wide', 'name')), await box(page, part('wide', 'phone')), await box(page, part('wide', 'line1'))]
+    expect(phone.y).toBe(name.y)
+    expect(phone.x).toBeGreaterThan(name.x + name.width)
+    expect(Math.abs(name.width - phone.width)).toBeLessThanOrEqual(1)
+    expect(line.width).toBe(560)
+    const [city, region, zip] = [await box(page, part('wide', 'city')), await box(page, part('wide', 'region')), await box(page, part('wide', 'postalCode'))]
+    expect([region.y, zip.y]).toEqual([city.y, city.y])
+    expect(Math.abs(zip.x + zip.width - 580)).toBeLessThanOrEqual(1)
+  })
+
+  it('address-field/layout: with less than 480 px, each part has its own row and the full width', async () => {
+    const page = await client.open()
+    let bottom = 0
+    for (const name of ['name', 'phone', 'line1', 'city', 'region', 'postalCode']) {
+      const cell = await box(page, part('narrow', name))
+      expect(cell.width).toBe(340)
+      expect(cell.y).toBeGreaterThanOrEqual(bottom)
+      bottom = cell.y + cell.height
+    }
+  })
+
+  it('address-field/density: the suggestions have a target of 24 px for pointer and 44 px for touch, with no overlap', async () => {
+    const page = await client.open()
+    for (const [id, target, height] of [['wide', 24, 28], ['touch', 44, 35]] as const) {
+      const button = `#${id} [data-part="suggestions"] button`
+      expect(Math.round((await box(page, button)).height)).toBe(height)
+      expect(Number.parseFloat(await style(page, button, 'height', '::after'))).toBeGreaterThanOrEqual(target)
+      expect((await box(page, `#${id} [data-part="suggestions"]`)).height).toBeGreaterThanOrEqual(target)
+    }
+  })
+
+  it('address-field/direction: in a right-to-left layout, each row starts at the right', async () => {
+    const page = await client.open()
+    const [form, name, phone] = [await box(page, '#rtl [data-mono="address-field"]'), await box(page, part('rtl', 'name')), await box(page, part('rtl', 'phone'))]
+    expect(Math.abs(name.x + name.width - (form.x + form.width))).toBeLessThanOrEqual(1)
+    expect(phone.x).toBeLessThan(name.x)
+  })
+
+  it('address-field/summary: the alert shows, and the focus goes to the first part with an error', async () => {
+    const page = await client.open()
+    await page.click('#light .send')
+    await page.waitForSelector('#light [role="alert"]')
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-name]')?.getAttribute('data-name'))).toBe('name')
+    expect((await box(page, '#light [data-part="summary"]')).width).toBe(560)
+  })
+
+  it('address-field/fill, address-field/focus-stays: the answer comes while the user types in one of its parts', async () => {
+    const page = await client.open()
+    const input = (name: string) => page.locator(`${part('light', name)} input`)
+    await input('postalCode').fill('12345')
+    await input('region').focus()
+    await page.keyboard.type('Nor')
+    await page.evaluate(() => (window as unknown as { answer: (values: object) => void }).answer({ region: 'South', city: 'Springfield' }))
+    await page.waitForFunction((city) => document.querySelector<HTMLInputElement>(city)?.value === 'Springfield', `${part('light', 'city')} input`)
+    await page.keyboard.type('th')
+    expect(await input('region').inputValue()).toBe('North')
+  })
+
+  it('address-field/focus-stays, address-field/reset: a suggestion and a reset keep the focus in the part', async () => {
+    const page = await client.open()
+    const focused = () => page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.closest('[data-name]')?.getAttribute('data-name')])
+    await page.focus(`${part('light', 'city')} input`)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    expect(await page.inputValue(`${part('light', 'city')} input`)).toBe('North')
+    expect(await focused()).toEqual(['BUTTON', 'city'])
+    const phone = `${part('light', 'phone')} [data-part="input"]`
+    await page.focus(phone)
+    await page.keyboard.type('20 12')
+    await page.evaluate(() => document.querySelector<HTMLFormElement>('#light form')?.reset())
+    await page.waitForFunction((input) => document.querySelector<HTMLInputElement>(input)?.value === '', phone)
+    expect(await page.inputValue(`${part('light', 'city')} input`)).toBe('')
+    expect(await focused()).toEqual(['INPUT', 'phone'])
+  })
+
+  it('address-field/error-timing: a press gets its click, and then the error of the part above shows', async () => {
+    const page = await client.open()
+    await page.focus(`${part('light', 'line1')} input`)
+    const pin = page.locator('#light [data-part="location"] [role="radio"]', { hasText: 'Map pin' })
+    await pin.scrollIntoViewIfNeeded()
+    const place = async () => (await pin.boundingBox()) as { x: number; y: number; width: number; height: number }
+    const distance = async () => (await place()).y - (await box(page, part('light', 'line1'))).y
+    const [{ x, y, width, height }, before] = [await place(), await distance()]
+    await page.mouse.move(x + width / 2, y + height / 2)
+    await page.mouse.down()
+    await page.waitForTimeout(100)
+    expect(await page.locator(`${part('light', 'line1')} [data-part="error"]`).count()).toBe(0)
+    await page.mouse.up()
+    await page.waitForSelector(`${part('light', 'line1')} [data-part="error"]`)
+    expect(await pin.getAttribute('aria-checked')).toBe('true')
+    // The error moves the control more than half of its height. Thus a press with no wait loses its click.
+    expect((await distance()) - before).toBeGreaterThan(height / 2)
+  })
+
+  it('address-field/role: the texts have a contrast of 4.5 to 1 in the two themes', async () => {
+    const page = await client.open()
+    for (const id of ['light', 'dark']) {
+      await page.click(`#${id} [data-part="location"] >> text=Map pin`)
+      await page.click(`#${id} .send`)
+      for (const selector of [`${part(id, 'city')} [data-part="suggestions"] button`, `${part(id, 'city')} [data-part="error"]`, `#${id} [data-part="location-status"]`]) {
+        expect(await contrast(page, selector)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('address-field/density: a suggestion has the focus ring of the language', async () => {
+    const page = await client.open()
+    await page.focus(`${part('light', 'city')} input`)
+    await page.keyboard.press('Tab')
+    const button = '#light [data-part="suggestions"] button'
+    expect(await style(page, button, 'outline-style')).toBe('solid')
+    expect(await style(page, button, 'outline-width')).toBe('2px')
+  })
+
+  it('address-field/permission: the page and the map pin ask for no permission', async () => {
+    const page = await client.open()
+    await page.evaluate(() => {
+      Object.assign(window, { asked: 0 })
+      navigator.geolocation.getCurrentPosition = () => {
+        ;(window as unknown as { asked: number }).asked += 1
+      }
+    })
+    const asked = () => page.evaluate(() => (window as unknown as { asked: number }).asked)
+    await page.click('#wide [data-part="location"] >> text=Map pin')
+    await page.waitForSelector('#wide [data-part="location-status"]')
+    expect(await asked()).toBe(0)
+    await page.click('#wide [data-part="location"] >> text=Use the current location')
+    expect(await asked()).toBe(1)
+  })
+})

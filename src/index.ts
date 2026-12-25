@@ -1,6 +1,7 @@
 // @monorithm/react: the components of the Monorithm Experience Language for React.
 export * from './components/accordion'
 export * from './components/action-bar'
+export * from './components/address-field'
 export * from './components/alert'
 export * from './components/app-bar'
 export * from './components/app-shell'

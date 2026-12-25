@@ -1,0 +1,121 @@
+// One part of an address (contract: ir/contracts/address-field.json): a text field, a phone field, or a list, with its
+// suggestions. The address gives the error of the part (address-field.state.ts). Thus each type of part shows its error at
+// the same time (address-field/error-timing).
+import { type Ref, useEffect } from 'react'
+import { Combobox } from '../combobox'
+import type { ComboboxControlProps } from '../combobox/combobox.control'
+import { PhoneField, type PhoneFieldProps } from '../phone-field'
+import { Select } from '../select'
+import { TextField } from '../text-field'
+import type { AddressFieldMessages } from './address-field'
+import { type AddressFieldPart, listOf, partError, usualParts } from './address-field.format'
+import { type AddressState, PHONE } from './address-field.state'
+import { addressSuggestion, addressSuggestions } from './address-field.variants'
+
+/** A longer list is a combobox with a search. A shorter list is a select, with the list of the system on a phone. */
+const SHORT_LIST = 12
+
+export interface AddressChoiceProps extends Pick<ComboboxControlProps, 'onFocus' | 'onBlur'> {
+  label: string
+  options: readonly { value: string; label: string }[]
+  value: string
+  onChange: (value: string) => void
+  help?: string
+  error?: string
+  optional?: boolean
+  optionalLabel?: string
+  required?: boolean
+  placeholder?: string
+  autoComplete?: string
+  disabled?: boolean
+  disabledReason?: string
+  name?: string
+  form?: string
+  ref?: Ref<HTMLElement>
+}
+
+/** A list of the address: the countries, or the regions of a country. */
+export function AddressChoice({ value, onChange, ...field }: AddressChoiceProps) {
+  const List = field.options.length > SHORT_LIST ? Combobox : Select
+  return <List {...field} value={value === '' ? null : value} onValueChange={(next) => onChange(next ?? '')} />
+}
+
+/** The phone field. When it goes away, its text goes away too. */
+function AddressPhone({ onIncompleteChange, ...props }: PhoneFieldProps & Required<Pick<PhoneFieldProps, 'onIncompleteChange'>>) {
+  useEffect(() => () => onIncompleteChange(false), [])
+  return <PhoneField {...props} onIncompleteChange={onIncompleteChange} />
+}
+
+interface PartProps {
+  part: AddressFieldPart
+  address: AddressState
+  messages: AddressFieldMessages
+  locale?: Intl.LocalesArgument
+  disabled?: boolean
+  name?: string
+  form?: string
+}
+
+export function AddressPartField({ part, address, messages, locale, disabled, name, form }: PartProps) {
+  const { country, values } = address.value
+  const id = part.part
+  const value = values[id] ?? ''
+  const usual = usualParts[id]
+  const suggestions = disabled ? [] : listOf(part.suggestions, values)
+  const focus = address.focusOf(id)
+  const change = (text: string) => address.changePart(id, text)
+  const shared = {
+    label: part.label,
+    help: part.help,
+    placeholder: part.placeholder,
+    error: address.shown.includes(id) ? partError(part, value, values, messages) : undefined,
+    optional: part.optional,
+    optionalLabel: messages.optional,
+    required: !part.optional,
+    autoComplete: part.autoComplete ?? usual?.autoComplete,
+    disabled,
+    name,
+    form,
+    ...focus,
+  }
+  if (id === PHONE) {
+    return (
+      <AddressPhone
+        {...shared}
+        key={address.phone}
+        value={value === '' ? null : value}
+        // address-field/phone: the country of the address is only the first country of the number.
+        defaultCountry={country}
+        locale={locale}
+        messages={messages.phone}
+        onValueChange={(next) => change(next ?? '')}
+        onIncompleteChange={address.setIncomplete}
+      />
+    )
+  }
+  if (part.options) return <AddressChoice {...shared} options={listOf(part.options, values)} value={value} onChange={change} />
+  const text = { ...shared, inputMode: part.inputMode ?? usual?.inputMode, value, onValueChange: change }
+  return (
+    <>
+      {(part.multiLine ?? usual?.multiLine) ? <TextField {...text} variant="multi-line" /> : <TextField {...text} />}
+      {suggestions.length > 0 ? (
+        // During a press, the focus stays in the text. Thus the part is not examined before it has the suggestion.
+        <div role="group" aria-label={part.label} data-part="suggestions" {...focus} onMouseDown={(event) => event.preventDefault()} className={addressSuggestions}>
+          {suggestions.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              onClick={() => {
+                change(suggestion)
+                address.search(id)
+              }}
+              className={addressSuggestion}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </>
+  )
+}
