@@ -377,6 +377,14 @@ describe('AudioRecorder', () => {
     expect(onSend.mock.calls[0]?.[0].duration).toBeCloseTo(3, 1)
   })
 
+  it('audio-recorder/limit: a limit that is longer than each timer does not stop the recording', async () => {
+    setup({ mode: 'toggle', maxDuration: Number.POSITIVE_INFINITY })
+    await startToggle()
+    await advance(8000)
+    expect(part('stopped')).toBeNull()
+    expect(streams[0]?.track.stop).not.toHaveBeenCalled()
+  })
+
   it('audio-recorder/limit: when the microphone goes off during a hold, a release sends the recording', async () => {
     const { onSend } = setup({ mode: 'hold' })
     await press()
@@ -407,7 +415,7 @@ describe('AudioRecorder', () => {
   })
 
   it('audio-recorder/error: a browser with no recorder, and a recording with no data', async () => {
-    const { onError, onSend } = setup({ mode: 'toggle', errorLabel: (reason) => `Problem: ${reason}` })
+    const { onError, onSend } = setup({ mode: 'toggle', messages: { error: (reason) => `Problem: ${reason}` } })
     await startToggle()
     await advance(1000)
     if (FakeRecorder.all[0]) FakeRecorder.all[0].data = new Blob([])

@@ -8,10 +8,12 @@ import { type AudioRecorderError, canRecord, microphoneOff, reasonOf, recordingT
 
 /** The shortest recording that goes out, in ms (audio-recorder/short). */
 const MIN = tokens['duration.record-min'].value.value
+/** The longest time of a timer, in ms. A longer time, and no limit (Infinity), would end at once. */
+const LONGEST = 2 ** 31 - 1
 /** The time that the hint shows, in ms. */
 const HINT = tokens['duration.toast'].value.value
 
-export interface AudioRecording {
+export interface AudioRecorderRecording {
   /** The sound file. */
   blob: Blob
   /** The length, in seconds. A file from a browser can have no length, thus save this value with the file. */
@@ -39,7 +41,7 @@ export interface RecorderOptions {
   maxDuration: number | undefined
   emit: (moment: Moment) => void
   onStart?: () => void
-  onSend: (recording: AudioRecording) => void
+  onSend: (recording: AudioRecorderRecording) => void
   onCancel?: () => void
   onError?: (reason: AudioRecorderError) => void
 }
@@ -152,7 +154,7 @@ export function useRecorder(options: RecorderOptions): [RecorderState, RecorderA
         const now = performance.now()
         mine.startedAt = now
         const { maxDuration, onStart } = latest.current
-        if (maxDuration !== undefined) {
+        if (maxDuration !== undefined && maxDuration * 1000 <= LONGEST) {
           mine.limit = setTimeout(() => {
             if (recorder.state !== 'inactive') recorder.stop()
           }, maxDuration * 1000)

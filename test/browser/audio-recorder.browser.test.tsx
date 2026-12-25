@@ -5,7 +5,7 @@
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { box, style } from './harness'
-import { type Live, live, type LiveOptions, ROOT } from './media.live'
+import { axeFindings, type Live, live, type LiveOptions, longWord, ROOT } from './media.live'
 
 const ENTRY = `
 import { createElement as h } from 'react'
@@ -172,6 +172,7 @@ describe('AudioRecorder in Chrome', () => {
     await open([
       ['pointer', { 'data-density': 'pointer' }],
       ['touch', { 'data-density': 'touch' }],
+      ['small', { 'data-density': 'touch' }, {}, 256],
     ])
     for (const [id, height, target] of [['pointer', 44, 24], ['touch', 52, 44]] as const) {
       expect((await box(page, `#${id} ${RECORDER}`)).height).toBe(height)
@@ -188,6 +189,13 @@ describe('AudioRecorder in Chrome', () => {
       await page.locator(`#${id} button`, { hasText: 'Cancel' }).click()
       await state(id, 'idle')
     }
+    // The space for the time and the controls is too small: the controls go below the time, and each part stays complete.
+    await page.click('#small button')
+    await state('small', 'recording')
+    const [time, stop] = [await box(page, '#small [role="timer"]'), await box(page, '#small button >> nth=1')]
+    expect(stop.y).toBeGreaterThanOrEqual(time.y + time.height)
+    for (const sel of ['[role="timer"]', 'button >> nth=0', 'button >> nth=1']) expect(await inside('small', sel)).toBe(true)
+    expect(await axeFindings(page)).toEqual([])
   })
 
   it('audio-recorder/keyboard: Enter starts the two controls in the hold form, a held key does not stop, and Escape cancels', async () => {
@@ -224,6 +232,7 @@ describe('AudioRecorder in Chrome', () => {
     expect(await page.locator('#a [data-part="message"]').innerText()).toContain('Allow it in the settings')
     expect(await style(page, `#a ${RECORDER}`, 'background-color')).toBe('rgba(242, 85, 90, 0.14)')
     expect([await inside('a', '[data-part="message"]'), await inside('a', MIC)]).toEqual([true, true])
+    expect(await longWord(page, '#a [data-part="message"]')).toBe(0)
     await page.evaluate(() => Object.assign(window, { refuse: undefined }))
     await touch('touchStart', ...(await center('a')))
     await state('a', 'recording')
