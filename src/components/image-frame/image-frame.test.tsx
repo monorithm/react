@@ -2,17 +2,16 @@
 // the fade, and the small frame are in the browser test.
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { ImageFrame } from './image-frame'
 import { frameActionIcon, frameActionLabel, frameWide } from './image-frame.variants'
 
 const contract = loadContract('image-frame')
 const frameOf = (container: HTMLElement) => container.querySelector('[data-mono="image-frame"]') as HTMLElement
 const part = (container: HTMLElement, name: string) => container.querySelector(`[data-part="${name}"]`) as HTMLElement | null
-
-afterEach(() => vi.unstubAllGlobals())
 
 describe('ImageFrame', () => {
   it('the tests cover each clause of the contract', () => {
@@ -62,6 +61,32 @@ describe('ImageFrame', () => {
     fireEvent.load(part(container, 'image') as HTMLElement)
     expect(frameOf(container).dataset.state).toBe('loaded')
     expect(part(container, 'shape')).toBeNull()
+  })
+
+  it('image-frame/loading: an image that ended its load before the events also calls the app, one time', async () => {
+    // The state of an element that the server sent: the browser loaded the image before React added the events.
+    let width = 200
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    vi.spyOn(HTMLImageElement.prototype, 'currentSrc', 'get').mockReturnValue('https://media.test/bag.jpg')
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockImplementation(() => width)
+    const decode = vi.fn(() => Promise.reject(new Error('No image')))
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode })
+    const calls: string[] = []
+    const events = { onLoad: () => calls.push('load'), onError: () => calls.push('error') }
+    try {
+      const { container, rerender } = render(<ImageFrame alt="Blue bag" src="bag.jpg" {...events} />)
+      expect([frameOf(container).dataset.state, calls]).toEqual(['loaded', ['load']])
+      // The event of the same load comes later.
+      fireEvent.load(part(container, 'image') as HTMLElement)
+      expect(calls).toEqual(['load'])
+      width = 0
+      rerender(<ImageFrame alt="Blue bag" src="none.jpg" {...events} />)
+      await screen.findByRole('button', { name: 'Try again' })
+      expect(calls).toEqual(['load', 'error'])
+    } finally {
+      vi.restoreAllMocks()
+      Reflect.deleteProperty(HTMLImageElement.prototype, 'decode')
+    }
   })
 
   it('image-frame/loading: with no address, the frame waits in the loading state', () => {
@@ -140,6 +165,14 @@ describe('ImageFrame', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }))
   })
 
+  it('image-frame/retry: a new address after a failure keeps the focus in the frame', () => {
+    const { container, rerender } = render(<ImageFrame alt="Blue bag" src="1.jpg" />)
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    screen.getByRole('button', { name: 'Try again' }).focus()
+    rerender(<ImageFrame alt="Blue bag" src="2.jpg" />)
+    expect(document.activeElement).toBe(frameOf(container))
+  })
+
   it('image-frame/retry: a new address starts a new load', () => {
     const { container, rerender } = render(<ImageFrame alt="Blue bag" src="1.jpg" />)
     fireEvent.load(part(container, 'image') as HTMLElement)
@@ -165,6 +198,28 @@ describe('ImageFrame', () => {
     expect(screen.getByRole('group', { name: 'Blue bag' })).toBeTruthy()
     rerender(<ImageFrame alt="" src="line.jpg" />)
     expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  it('image-frame/name: the frame has the name with no address, and after Try again, when it has the focus', async () => {
+    const { rerender, container } = render(<ImageFrame alt="Blue bag" />)
+    expect(screen.getByRole('group', { name: 'Blue bag' })).toBeTruthy()
+    rerender(<ImageFrame alt="" />)
+    expect(screen.queryByRole('group')).toBeNull()
+    rerender(<ImageFrame alt="Blue bag" src="bag.jpg" />)
+    expect(screen.queryByRole('group')).toBeNull()
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Blue bag' }))
+  })
+
+  it('image-frame/name: the description of the app is on the element that has the name', () => {
+    const { container, rerender } = render(<ImageFrame alt="Blue bag" src="bag.jpg" aria-describedby="more" />)
+    const described = () => [...container.querySelectorAll('[aria-describedby]')]
+    expect(described()).toEqual([screen.getByRole('img', { name: 'Blue bag' })])
+    fireEvent.error(part(container, 'image') as HTMLElement)
+    expect(described()).toEqual([screen.getByRole('group', { name: 'Blue bag' })])
+    rerender(<ImageFrame alt="Blue bag" processing aria-describedby="more" />)
+    expect(described()).toEqual([screen.getByRole('group', { name: 'Blue bag' })])
   })
 
   it('image-frame/name: axe finds no violation in the states', async () => {
@@ -196,13 +251,9 @@ describe('ImageFrame', () => {
   })
 
   it('image-frame/no-direct-feedback: a failed image starts no vibration and no audio', () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    const AudioCtx = vi.fn()
-    vi.stubGlobal('AudioContext', AudioCtx)
+    const feedback = watchFeedback()
     const { container } = render(<ImageFrame alt="Blue bag" src="bag.jpg" />)
     fireEvent.error(part(container, 'image') as HTMLElement)
-    expect(vibrate).not.toHaveBeenCalled()
-    expect(AudioCtx).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 })
