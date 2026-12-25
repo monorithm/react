@@ -49,6 +49,7 @@ describe('TextField', () => {
       'text-field/money-value', 'text-field/money-currency', 'text-field/money-format', 'text-field/money-input', 'text-field/money-error',
       'text-field/money-no-round', 'text-field/money-form', 'text-field/money-negative', 'text-field/money-limit',
       'text-field/save', 'text-field/reset', 'text-field/required', 'text-field/disabled-focus', 'text-field/press',
+      'text-field/early-text', 'text-field/money-meaning',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -278,6 +279,34 @@ describe('TextField', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
     expect(screen.getByText('Write the name of the shop.')).toBeTruthy()
+  })
+
+  it('text-field/error-timing: a button that sends with no check, for example "Save the draft", shows no error', async () => {
+    render(
+      <form onSubmit={(event) => event.preventDefault()}>
+        <TextField label="User name" validate={userName} defaultValue="ama k" />
+        <button type="submit" formNoValidate>
+          Save the draft
+        </button>
+        <button type="submit">Send</button>
+      </form>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Save the draft' }))
+    expect(screen.queryByText(USER_NAME_ERROR)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
+  })
+
+  it('text-field/error-timing: a press on the label keeps the focus in the field, thus the error waits', async () => {
+    render(<TextField label="User name" validate={userName} />)
+    const user = userEvent.setup()
+    await user.type(input('User name'), 'ama k')
+    await user.click(screen.getByText('User name'))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+    expect([document.activeElement === input('User name'), screen.queryByText(USER_NAME_ERROR)]).toEqual([true, null])
+    await user.tab()
+    expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
   })
 
   it('text-field/error-timing: an error of the app waits for the blur while the user types', async () => {
@@ -1189,7 +1218,7 @@ describe('TextField', () => {
         ['1\u202f500 F\u202fCFA', 'XOF', 'fr', 1500],
         ['1 500 F CFA', 'XOF', 'fr', 1500],
         ['100,00 kr.', 'DKK', 'da', 10000],
-        ['SOS 500', 'SOS', 'so', 500],
+        ['SOS 500', 'SOS', 'so', 50000],
         ['AUD$ 5.00', 'AUD', 'to', 500],
         // One minus sign before the number, as each locale writes it.
         ['-5', 'EUR', 'en', -500],
