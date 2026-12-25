@@ -13,10 +13,10 @@ function Buttons() {
         <Button onClick={() => toast.add({ tone: 'info', title: 'A new comment', text: 'On the page Overview' })}>Info</Button>
         <Button onClick={() => toast.add({ tone: 'success', title: 'Changes saved' })}>Success</Button>
         <Button onClick={() => toast.add({ tone: 'warning', title: 'Your storage is almost full' })}>Warning</Button>
-        <Button onClick={() => toast.add({ tone: 'danger', title: 'Changes not saved', action: { label: 'Try again', onPress: () => {} } })}>Danger</Button>
+        <Button onClick={() => toast.add({ tone: 'danger', title: 'Changes not saved', action: { label: 'Try again', onClick: () => {} } })}>Danger</Button>
       </Section>
       <Section title="Action and loading">
-        <Button onClick={() => toast.add({ tone: 'success', title: 'Item hidden', action: { label: 'Undo', onPress: () => {} } })}>With an action</Button>
+        <Button onClick={() => toast.add({ tone: 'success', title: 'Item hidden', action: { label: 'Undo', onClick: () => {} } })}>With an action</Button>
         <Button
           onClick={() => {
             const id = toast.add({ tone: 'loading', title: 'Uploading 3 photos' })

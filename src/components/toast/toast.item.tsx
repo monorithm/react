@@ -29,10 +29,10 @@ const MOMENTS: Record<ToastTone, Moment> = { info: 'notify', success: 'success',
 interface ToastItemProps {
   toast: ToastObject<ToastData>
   queue: ToastQueue
-  closeLabel: string
+  dismissLabel: string
 }
 
-export function ToastItem({ toast, queue, closeLabel }: ToastItemProps) {
+export function ToastItem({ toast, queue, dismissLabel }: ToastItemProps) {
   const kind = (toast.type ?? 'info') as ToastKind
   const action = toast.data?.action
   const danger = kind === 'danger'
@@ -68,6 +68,10 @@ export function ToastItem({ toast, queue, closeLabel }: ToastItemProps) {
       aria-modal={undefined}
       // toast/keyboard: only the action and the close button are in the focus order.
       tabIndex={-1}
+      // toast/dismiss: with the focus in the toast, Escape closes it, as the close button does.
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') queue.dismiss(toast.id)
+      }}
       // The contract has no swipe. A toast closes at the end of its timer or at a press on its buttons.
       swipeDirection={[]}
       className={toastContainer}
@@ -83,8 +87,8 @@ export function ToastItem({ toast, queue, closeLabel }: ToastItemProps) {
         {action ? (
           <Base.Action
             // toast/action-press: a press starts the action and closes the toast. The Button emits press first.
-            onClick={() => {
-              action.onPress()
+            onClick={(event) => {
+              action.onClick(event)
               queue.close(toast.id)
             }}
             render={(props) => (
@@ -107,13 +111,15 @@ export function ToastItem({ toast, queue, closeLabel }: ToastItemProps) {
         {closable ? (
           <Base.Close
             // toast/close-press: a press closes the toast. On a loading toast, the task continues.
+            // toast/dismiss: the app knows that the user closed the toast.
+            onClick={() => queue.dismiss(toast.id)}
             render={(props) => (
               <IconButton
                 ref={props.ref}
                 variant="ghost"
                 size="sm"
                 // toast/close-name: the name tells the action. The icon is not the name.
-                label={closeLabel}
+                label={dismissLabel}
                 icon={<IconClose />}
                 onClick={props.onClick}
                 className={toastClose}

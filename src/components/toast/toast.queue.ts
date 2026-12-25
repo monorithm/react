@@ -2,6 +2,7 @@
 // decides which toasts show: a maximum of three at the same time, in the sequence in which they come (toast/queue-max,
 // toast/queue-full, toast/queue-order). It also sends the focus back to the cause of a toast (toast/focus-return).
 import type { ToastManagerAddOptions, ToastManagerUpdateOptions } from '@base-ui/react/toast'
+import { FOCUSABLE } from '@monorithm/react/hooks/use-kept-focus'
 import type { ToastData, ToastOptions } from './toast.types'
 
 /** toast/queue-max: a maximum of three toasts show at the same time. */
@@ -94,6 +95,14 @@ export class ToastQueue {
     if (this.shown.some((e) => e.id === id)) this.manager?.close(id)
   }
 
+  /** toast/dismiss: the user closes the toast with its close button or with Escape. */
+  dismiss = (id: string): void => {
+    const entry = this.shown.find((e) => e.id === id)
+    if (!entry) return
+    this.close(id)
+    entry.options.onDismiss?.()
+  }
+
   /** Base UI calls it when a toast closes: at the end of its timer, at a press on its buttons, or at Escape. */
   private handleClose(id: string): void {
     const index = this.shown.findIndex((e) => e.id === id)
@@ -140,23 +149,24 @@ export class ToastQueue {
 
   /**
    * toast/focus-return: when a toast closes while it has the focus, the focus goes back to its cause. If the cause is not
-   * on the screen, the focus goes to the start of the page content: the main element.
+   * on the screen, the focus goes to the start of the page content: the main element. In a page with no main element, or
+   * below a dialog, it goes to the first control that can get it. The focus never goes to the body.
    */
   private returnFocus(entry: Entry): void {
     const element = this.elements.get(entry.id)
     const doc = element?.ownerDocument
     if (!element || !doc || !element.contains(doc.activeElement)) return
-    const cause = entry.cause
-    if (cause?.isConnected && !cause.closest('[hidden],[inert]')) {
-      cause.focus()
-      if (doc.activeElement === cause) return
+    const region = element.closest('[data-part="region"]')
+    /** True when the element got the focus: it is on the screen, and it is not disabled or below a dialog. */
+    const focus = (target: HTMLElement | null): boolean => {
+      if (!target?.isConnected || region?.contains(target) || target.closest('[hidden], [inert], [aria-hidden="true"]')) return false
+      target.focus()
+      return doc.activeElement === target
     }
+    if (focus(entry.cause)) return
     const main = doc.querySelector<HTMLElement>('main')
-    if (main) {
-      if (!main.hasAttribute('tabindex')) main.tabIndex = -1
-      main.focus()
-      return
-    }
-    ;(doc.activeElement as HTMLElement | null)?.blur()
+    if (main && !main.hasAttribute('tabindex')) main.tabIndex = -1
+    if (focus(main)) return
+    for (const control of doc.querySelectorAll<HTMLElement>(FOCUSABLE)) if (focus(control)) return
   }
 }
