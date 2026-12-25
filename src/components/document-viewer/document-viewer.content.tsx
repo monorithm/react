@@ -158,7 +158,7 @@ export function ViewerContent({ name, pages = [], failed = false, onRetry, onDow
         </div>
         {counter && narrow ? (
           <span className={look.counterPlace}>
-            <span aria-hidden="true" data-part="counter" className={mediaPill}>
+            <span aria-hidden="true" data-part="counter" className={cx(mediaPill, look.counterEdge)}>
               {counter}
             </span>
           </span>

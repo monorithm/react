@@ -9,6 +9,7 @@ import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { tokens } from '@monorithm/react/tokens/values'
+import { DocumentRow } from '../document-row/document-row'
 import { type DocumentViewerPage, DocumentViewer, type DocumentViewerProps } from '.'
 import { pageAt } from './document-viewer.position'
 
@@ -196,6 +197,13 @@ describe('DocumentViewer', () => {
       await away()
       expect(part('spoken').textContent).toBe('')
     }
+  })
+
+  it('document-viewer/keys: a component in a rendered page is not a page', async () => {
+    await open({ pages: [{ render: <DocumentRow name="note.pdf" /> }, { render: 'End' }] })
+    await userEvent.keyboard('{PageDown}')
+    // The row has a part with the same name between the two pages.
+    expect([scrolled.at(-1)?.[0], part('spoken').textContent]).toEqual([3, 'Page 2 of 2'])
   })
 
   it('document-viewer/save: a press on Download and on Share only calls the app', async () => {
