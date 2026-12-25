@@ -26,7 +26,7 @@ describe('Button', () => {
     const tested = new Set([
       'button/role', 'button/name', 'button/keyboard', 'button/type', 'button/size', 'button/block', 'button/target',
       'button/variant', 'button/one-primary', 'button/confirm', 'button/hover', 'button/press', 'button/focus',
-      'button/disabled', 'button/disabled-cause', 'button/loading', 'button/link-loading', 'button/icon', 'button/direction',
+      'button/disabled', 'button/disabled-cause', 'button/loading', 'button/link-loading', 'button/icon', 'button/direction', 'button/wrap',
       'button/motion', 'button/moment', 'button/no-direct-feedback', 'button/layout',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
@@ -102,9 +102,17 @@ describe('Button', () => {
         <Button size="lg">Large</Button>
       </div>,
     )
-    expect(screen.getByRole('button', { name: 'Small' }).className).toContain('h-(--mono-size-control-sm)')
-    expect(screen.getByRole('button', { name: 'Medium' }).className).toContain('h-(--mono-size-control-md)')
-    expect(screen.getByRole('button', { name: 'Large' }).className).toContain('h-(--mono-size-control-lg)')
+    expect(screen.getByRole('button', { name: 'Small' }).className).toContain('min-h-(--mono-size-control-sm)')
+    expect(screen.getByRole('button', { name: 'Medium' }).className).toContain('min-h-(--mono-size-control-md)')
+    expect(screen.getByRole('button', { name: 'Large' }).className).toContain('min-h-(--mono-size-control-lg)')
+  })
+
+  it('button/wrap: no class cuts the label or keeps it on one line (measured in Chrome)', () => {
+    render(<Button>Add the product to the list of the shop</Button>)
+    const button = screen.getByRole('button')
+    expect(button.className).toContain('max-w-full')
+    const all = [button, ...button.querySelectorAll('*')].map((e) => e.getAttribute('class') ?? '').join(' ')
+    expect(all).not.toMatch(/nowrap|truncate|text-ellipsis|line-clamp/)
   })
 
   it('button/block: a block button has the full width (measured in Chrome)', () => {
@@ -181,7 +189,7 @@ describe('Button', () => {
         Save
       </Button>,
     )
-    expect(screen.getByRole('button', { name: 'Saving' })).toBe(button)
+    expect(screen.getByRole('button', { name: 'Saving', busy: true })).toBe(button)
     expect(document.activeElement).toBe(button)
     expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(button.querySelector('[data-part="spinner"]')).toBeTruthy()
