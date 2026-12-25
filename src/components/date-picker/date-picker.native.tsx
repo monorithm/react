@@ -6,7 +6,7 @@ import { type ComponentProps, type RefObject, useEffect, useId, useLayoutEffect,
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron } from '@monorithm/react/icons'
 import type { FieldFocus } from '../combobox/combobox.control'
-import type { TextError } from '../combobox/combobox.error'
+import { formOf, type TextError } from '../combobox/combobox.error'
 import { LocaleText } from '../combobox/combobox.text'
 import type { DatePickerProps } from './date-picker'
 import { isWhole, LAST_DATE } from './date-picker.iso'
@@ -23,8 +23,9 @@ export function useSystemInput(
   focus: FieldFocus,
   textError: TextError,
 ): InputProps {
-  const { min, max, disabled, name, form } = props
+  const { disabled, name, form } = props
   const { selected, typed, wrong } = state
+  const { min, max } = state.limits
   const emit = useMoment('date-picker')
   const id = useId()
   // date-picker/moment: the picker of the system does not tell that it is open. A press opens it, and the blur closes it.
@@ -49,13 +50,12 @@ export function useSystemInput(
   // The browser examines the inputs of the form when it sends. The Form of the language and an app can stop this.
   const [examines, setExamines] = useState(true)
   useLayoutEffect(() => {
-    const owner = form === undefined ? control.current?.closest('form') : document.getElementById(form)
-    setExamines(!owner?.hasAttribute('novalidate'))
+    setExamines(!formOf(control.current, form)?.hasAttribute('novalidate'))
   }, [wrong, form])
   const shown = (typed ? typed.iso : selected) ?? ''
   // date-picker/limits: the app can give a date that its limits do not permit, and the form sends it. With such a limit, the
-  // browser stops the form with a message of its own.
-  const given = typed ? '' : shown
+  // browser stops the form with a message of its own. A date that stops the form is in no form, thus it keeps its limits.
+  const given = wrong ? '' : shown
   return {
     type: 'date',
     'data-empty': shown === '' && !typed ? '' : undefined,

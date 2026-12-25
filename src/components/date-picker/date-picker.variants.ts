@@ -98,10 +98,15 @@ export const calendarPadding =
   'px-(--mono-date-picker-calendar-padding-inline) pt-(--mono-date-picker-calendar-padding-top) pb-(--mono-date-picker-calendar-padding-bottom)'
 
 export const calendarMonth = 'flex w-[calc(var(--cal-cell)*7)] min-w-0 max-w-full flex-col gap-(--mono-date-picker-month-gap)'
-/** The two buttons and the title between them. A month with no button keeps its place (date-picker/month). */
+/**
+ * The two buttons and the title between them. A month with no button keeps its place (date-picker/month). --cal-title: the height
+ * of the highest title, when the titles have more than one line.
+ */
 export const calendarHeader =
-  'grid grid-cols-[var(--mono-size-control-md)_minmax(0,1fr)_var(--mono-size-control-md)] items-center min-h-(--mono-size-control-md)'
-export const calendarTitle = 'col-start-2 row-start-1 truncate text-center text-mono-body font-mono-strong text-mono-fg-strong'
+  'grid grid-cols-[var(--mono-size-control-md)_minmax(0,1fr)_var(--mono-size-control-md)] items-center min-h-[max(var(--mono-size-control-md),var(--cal-title,0px))]'
+export const calendarTitle = 'col-start-2 row-start-1 min-w-0 text-center text-mono-body font-mono-strong text-mono-fg-strong'
+/** The titles are on one line. If a short title of the year does not fit, they wrap. */
+export const calendarTitleFit = { line: 'whitespace-nowrap', lines: 'wrap-break-word' } as const
 export const calendarPrevious = 'col-start-1 row-start-1'
 export const calendarNext = 'col-start-3 row-start-1'
 /** The label color of the two buttons: the second text color, and the strong text color at hover. */
@@ -110,7 +115,7 @@ export const calendarNav = '[--btn-label:var(--mono-color-role-fg-2)] not-data-[
 /** The grid: the names of the days, and six weeks. Thus the height is the same for each month (date-picker/month). */
 export const calendarGrid = [
   'flex flex-col gap-(--mono-date-picker-day-gap)',
-  'min-h-[calc(var(--mono-date-picker-weekday-height)+(var(--cal-day)+var(--mono-date-picker-day-gap))*6)]',
+  'min-h-[calc(max(var(--mono-date-picker-weekday-height),var(--mono-line-height-caption))+(var(--cal-day)+var(--mono-date-picker-day-gap))*6)]',
 ].join(' ')
 export const calendarWeek = 'grid grid-cols-[repeat(7,minmax(0,1fr))]'
 export const calendarWeekday =

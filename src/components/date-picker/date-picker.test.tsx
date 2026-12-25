@@ -673,11 +673,22 @@ describe('Date picker', () => {
     expect([dateFormats('ar-EG').dir, dateFormats('he').dir, dateFormats('en-US').dir]).toEqual(['rtl', 'rtl', 'ltr'])
   })
 
-  it('date-picker/locale: a language with a wrong year in the data of the platform has the dates of the usual language', () => {
-    // The parts of a date in Kikuyu stop the process: with no correction, this file has no result.
-    const { date, range, month, parse } = dateFormats('ki-KE')
-    expect([date('2027-01-01'), range('2026-12-30', '2027-01-01'), month('2027-01-01')].map((text) => text.includes('2027'))).toEqual([true, true, true])
-    expect(parse(date('2027-01-01'))).toBe('2027-01-01')
+  it.each([['ki-KE', 'gregory', '2027'], ['my', 'buddhist', '2570'], ['my-MM', 'japanese', '9']])('date-picker/locale: a language with a wrong year in the data of the platform has the dates of the usual language (%s, %s)', (locale, calendar, year) => {
+    // The parts of such a date stop the process: with no correction, this file has no result.
+    const { date, range, month, parse, lang } = dateFormats(locale, calendar)
+    expect([date('2027-01-01'), range('2026-12-30', '2027-01-01'), month('2027-01-01')].map((text) => text.includes(year))).toEqual([true, true, true])
+    expect([parse(date('2027-01-01')), lang]).toEqual(['2027-01-01', new Intl.DateTimeFormat().resolvedOptions().locale])
+    // Burmese has the correct data for the Gregorian calendar.
+    expect(dateFormats('my').lang).toBe('my')
+  })
+
+  it('date-picker/locale: when the usual language of the platform also has a wrong year, the field has English', () => {
+    const { DateTimeFormat } = Intl
+    const Usual = function (locale?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+      return new DateTimeFormat(locale ?? 'my', options)
+    }
+    vi.stubGlobal('Intl', Object.assign(Object.create(Intl), { DateTimeFormat: Usual, NumberFormat: Intl.NumberFormat, Locale: Intl.Locale }))
+    expect([dateFormats(undefined, 'buddhist').lang, dateFormats('my', 'buddhist').lang, dateFormats('my').lang]).toEqual(['en', 'en', 'my'])
   })
 
   it('date-picker/other-calendar: the months, the years, and the typed dates are in the calendar; the value does not change', async () => {
@@ -707,8 +718,9 @@ describe('Date picker', () => {
       const placeholder = formats.pattern({ day: 'DD', month: 'MM', year: 'YYYY' })
       expect([/DD|MM|YYYY/.test(placeholder), formats.parse(placeholder)]).toEqual([false, '2026-11-20'])
     }
-    // With a sign between the numbers, the placeholder shows the sequence.
-    expect(dateFormats('en-US', 'chinese').pattern({ day: 'DD', month: 'MM', year: 'YYYY' })).toBe('MM/DD/YYYY')
+    // With a sign between the numbers, the placeholder shows the sequence. With no year number, it shows the sequence of ISO 8601.
+    const letters = { day: 'DD', month: 'MM', year: 'YYYY' }
+    expect([dateFormats('en-US', 'chinese').pattern(letters), dateFormats('ja-JP', 'chinese').pattern(letters)]).toEqual(['MM/DD/YYYY', 'YYYY-MM-DD'])
   })
 
   it('date-picker/other-calendar, date-picker/format: with no month numbers, the user types the month as a word, and the placeholder shows it', async () => {
@@ -1161,6 +1173,160 @@ describe('Date picker', () => {
     expect([document.activeElement, calls]).toEqual([screen.getByLabelText('Delivery date'), ['focus']])
   })
 
+  it.each([false, true])('date-picker/value, date-picker/not-permitted: when a change of the limits removes the date, the form does not send (system picker: %s)', async (native) => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const onValueChange = vi.fn()
+    const field = (props: Partial<DatePickerProps>) => (
+      <Form onSend={onSend}>
+        <Delivery native={native} defaultValue="2026-10-22" onValueChange={onValueChange} {...props} />
+      </Form>
+    )
+    const { rerender } = render(field({ min: '2026-10-20' }))
+    const control = () => screen.getByLabelText<HTMLInputElement>('Delivery date', { selector: 'input' })
+    const shown = control().value
+    const error = () => part('error')?.textContent
+    rerender(field({ min: '2026-10-25' }))
+    // The date stays. The error shows when the user moves away or sends the form, the same as for a typed date.
+    expect([control().value, error()]).toEqual([shown, undefined])
+    await user.click(screen.getByText('Send'))
+    expect([onSend.mock.calls, control().value, error(), control() === document.activeElement]).toEqual([[], shown, 'Select 25 Oct 2026 or a later date', true])
+    if (native) expect(control().min).toBe('2026-10-25')
+    // The error of the app is about this date: it comes first.
+    rerender(field({ min: '2026-10-25', error: 'The end is before the start' }))
+    expect(error()).toBe('The end is before the start')
+    // A disabled field does not stop the form, and shows no error.
+    rerender(field({ min: '2026-10-25', disabled: true }))
+    expect(error()).toBeUndefined()
+    await user.click(screen.getByText('Send'))
+    expect(onSend).toHaveBeenCalledTimes(1)
+    // The limits permit the date again.
+    rerender(field({ min: '2026-10-21' }))
+    expect(error()).toBeUndefined()
+    await user.click(screen.getByText('Send'))
+    expect([onSend.mock.calls.length, data(), onValueChange.mock.calls]).toEqual([2, ['delivery=2026-10-22'], []])
+  })
+
+  it('date-picker/not-permitted: the error of a date that the limits removed shows after the user moves away', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Delivery defaultValue="2026-10-22" max="2026-10-30" />)
+    rerender(<Delivery defaultValue="2026-10-22" max="2026-10-20" />)
+    await user.click(input())
+    expect(part('error')).toBeNull()
+    await user.tab()
+    await user.tab()
+    await waitFor(() => expect(part('error')?.textContent).toBe('Select 20 Oct 2026 or an earlier date'))
+    // A new date removes the error.
+    await type(user, '19/10/2026')
+    await waitFor(() => expect(part('error')).toBeNull())
+  })
+
+  it('date-picker/value: a date of the app that its limits never permitted stays after a change of the limits, and the form sends it', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (min: string) => (
+      <Form onSend={onSend}>
+        <Delivery defaultValue="2026-10-01" min={min} />
+      </Form>
+    )
+    const { rerender } = render(field('2026-10-05'))
+    rerender(field('2026-10-12'))
+    await user.click(screen.getByText('Send'))
+    expect([onSend.mock.calls.length, data(), part('error')]).toEqual([1, ['delivery=2026-10-01'], null])
+  })
+
+  it('date-picker/value: a saved date does not stop the form when the app gets its limits after the first render', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (props: Partial<DatePickerProps>) => (
+      <Form onSend={onSend}>
+        <Delivery defaultValue="2026-10-14" {...props} />
+      </Form>
+    )
+    const { rerender } = render(field({}))
+    // The current day of the browser, a last day, and a list of the server.
+    const first = [{ min: '2026-10-20' }, { max: '2026-10-10' }, { isDateUnavailable: (day: string) => day === '2026-10-14' }]
+    for (const [index, props] of first.entries()) {
+      rerender(field(props))
+      await user.click(screen.getByText('Send'))
+      expect([onSend.mock.calls.length, data(), part('error')]).toEqual([index + 1, ['delivery=2026-10-14'], null])
+    }
+  })
+
+  it.each<[string, Partial<DatePickerProps>, string]>([
+    ['min', { min: '2026-10-20' }, 'Select 20 Oct 2026 or a later date'],
+    ['max', { max: '2026-10-10' }, 'Select 10 Oct 2026 or an earlier date'],
+    ['isDateUnavailable', { isDateUnavailable: (day) => day === '2026-10-14' }, 'This date is not available. Select a different date'],
+  ])('date-picker/value: each new limit stops the form for a date that the user selected (%s)', async (_, props, text) => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (more: Partial<DatePickerProps>) => (
+      <Form onSend={onSend}>
+        <Delivery defaultValue="2026-10-13" {...more} />
+      </Form>
+    )
+    const { rerender } = render(field({}))
+    await type(user, '14/10/2026')
+    await user.tab()
+    rerender(field(props))
+    await user.click(screen.getByText('Send'))
+    expect([onSend.mock.calls, part('error')?.textContent]).toEqual([[], text])
+  })
+
+  it('date-picker/value: a saved date that the user selects again in the calendar is a date of the user', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (props: Partial<DatePickerProps>) => (
+      <Form onSend={onSend}>
+        <Delivery defaultValue="2026-10-14" {...props} />
+      </Form>
+    )
+    const { rerender } = render(field({}))
+    await open(user)
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(part('popup')).toBeNull())
+    rerender(field({ isDateUnavailable: (day) => day === '2026-10-14' }))
+    await user.click(screen.getByText('Send'))
+    expect([onSend.mock.calls, part('error')?.textContent]).toEqual([[], 'This date is not available. Select a different date'])
+  })
+
+  it('date-picker/value: a new date of the app that the limits do not permit does not stop the form, also after a permitted date', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (value: string) => (
+      <Form onSend={onSend}>
+        <Delivery value={value} min="2026-10-05" max="2026-10-30" />
+      </Form>
+    )
+    const { rerender } = render(field('2026-10-14'))
+    for (const [index, value] of ['2026-10-01', '2026-10-31'].entries()) {
+      rerender(field(value))
+      await user.click(screen.getByText('Send'))
+      expect([onSend.mock.calls.length, data(), part('error')]).toEqual([index + 1, [`delivery=${value}`], null])
+    }
+  })
+
+  it('date-picker/value: the end of a saved stay stops the form also when the user types the new start', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    function Stay() {
+      const [start, setStart] = useState<string | null>('2026-10-20')
+      return (
+        <Form onSend={onSend}>
+          <DatePicker label="Start" locale="en-GB" value={start} onValueChange={setStart} native={false} />
+          <DatePicker label="End" locale="en-GB" defaultValue="2026-10-22" min={start ?? undefined} native={false} />
+        </Form>
+      )
+    }
+    render(<Stay />)
+    const start = screen.getByLabelText('Start', { selector: 'input' })
+    // While the user types, the start is no date, thus the end has no `min`.
+    await user.clear(start)
+    await user.type(start, '25/10/2026')
+    await user.click(screen.getByText('Send'))
+    expect([onSend.mock.calls, part('error')?.textContent]).toEqual([[], 'Select 25 Oct 2026 or a later date'])
+  })
+
   it('date-picker/system-picker: the browser does not stop a form with a date of the app that is not permitted', async () => {
     const user = userEvent.setup()
     const onSend = vi.fn()
@@ -1429,6 +1595,96 @@ describe('Date picker', () => {
     await reset()
     await user.click(screen.getByText('Send'))
     expect([control().value, onSend.mock.calls.length]).toEqual(['', 1])
+  })
+
+  it.each([false, true])('date-picker/reset, date-picker/value: the first date comes back with no error, and the form sends it as at the start (native: %s)', async (native) => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (min: string) => (
+      <Form onSend={onSend}>
+        <Delivery native={native} defaultValue="2026-10-22" min={min} />
+      </Form>
+    )
+    const { rerender } = render(field('2026-10-20'))
+    const reset = async () => {
+      // With the keyboard, the focus goes out of the field before the reset.
+      act(() => screen.getByText('Reset').focus())
+      await user.keyboard('{Enter}')
+      await wait(20)
+    }
+    const control = screen.getByLabelText<HTMLInputElement>('Delivery date', { selector: 'input' })
+    const send = () => user.click(screen.getByText('Send'))
+    rerender(field('2026-10-25'))
+    await send()
+    expect([part('error')?.textContent, onSend.mock.calls.length]).toEqual(['Select 25 Oct 2026 or a later date', 0])
+    await reset()
+    expect(part('error')).toBeNull()
+    await send()
+    expect([part('error'), onSend.mock.calls.length, data()]).toEqual([null, 1, ['delivery=2026-10-22']])
+    // The result is the same after a different date, also after a date that is the first one.
+    for (const text of ['2026-10-27', '2026-10-22']) {
+      rerender(field('2026-10-20'))
+      fireEvent.change(control, { target: { value: native ? text : text.split('-').reverse().join('/') } })
+      fireEvent.blur(control)
+      rerender(field('2026-10-25'))
+      await reset()
+      await send()
+      expect([text, part('error'), data()]).toEqual([text, null, ['delivery=2026-10-22']])
+    }
+    // A new change of the limits counts again. The error waits until the user moves away or sends the form.
+    rerender(field('2026-10-20'))
+    rerender(field('2026-10-25'))
+    expect(part('error')).toBeNull()
+    await send()
+    expect([part('error')?.textContent, onSend.mock.calls.length]).toEqual(['Select 25 Oct 2026 or a later date', 3])
+  })
+
+  it('date-picker/value: a saved date of the app sends also when the field had the same date before', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    const field = (value: string | null, min: string) => (
+      <Form onSend={onSend}>
+        <Delivery value={value} min={min} />
+      </Form>
+    )
+    const { rerender } = render(field('2026-10-22', '2026-10-20'))
+    // A new order has no date and a later limit. Then the app shows a saved order.
+    rerender(field(null, '2026-10-25'))
+    rerender(field('2026-10-22', '2026-10-25'))
+    await user.click(screen.getByText('Send'))
+    expect([part('error'), onSend.mock.calls.length, data()]).toEqual([null, 1, ['delivery=2026-10-22']])
+  })
+
+  it.each([false, ''])('date-picker/not-permitted: an empty error of the app does not hide the error of the field (%j)', async (error) => {
+    const user = userEvent.setup()
+    const field = (min: string) => (
+      <Form>
+        <Delivery defaultValue="2026-10-22" min={min} error={error} />
+      </Form>
+    )
+    const { rerender } = render(field('2026-10-20'))
+    rerender(field('2026-10-25'))
+    await user.click(screen.getByText('Send'))
+    expect([part('error')?.textContent, input().getAttribute('aria-invalid')]).toEqual(['Select 25 Oct 2026 or a later date', 'true'])
+  })
+
+  it('date-picker/limits: a limit and a current day with a time count with their day; a text with no day is no limit', async () => {
+    const user = userEvent.setup()
+    const time = 'T09:00:00.000Z'
+    const { rerender } = render(<Delivery defaultValue="2026-10-22" min={`2026-10-25${time}`} max={`2026-10-29${time}`} today={`2026-10-28${time}`} />)
+    expect(input().value).toBe('22 Oct 2026')
+    await open(user)
+    const off = () => ['2026-10-24', '2026-10-25', '2026-10-29', '2026-10-30'].map((iso) => day(iso).getAttribute('aria-disabled'))
+    expect([off(), day('2026-10-28').getAttribute('aria-label')]).toEqual([['true', null, null, 'true'], expect.stringContaining('today')])
+    await user.keyboard('{Escape}')
+    await type(user, '24/10/2026')
+    await user.tab()
+    await waitFor(() => expect(part('error')?.textContent).toBe('Select 25 Oct 2026 or a later date'))
+    await type(user, '30/10/2026')
+    await user.tab()
+    await waitFor(() => expect(part('error')?.textContent).toBe('Select 29 Oct 2026 or an earlier date'))
+    rerender(<Delivery defaultValue="2026-10-22" min="2026-10-32" max="soon" />)
+    await waitFor(() => expect([part('error'), sent()]).toEqual([null, '2026-10-30']))
   })
 
   it('date-picker/reset: a press on the reset button after a wrong text emits no moment', async () => {
