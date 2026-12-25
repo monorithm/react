@@ -20,13 +20,17 @@ beforeAll(async () => {
       large: at(900, 100),
       bottom: at(100, 680),
       reduced: at(300, 300, 'data-density="pointer" data-motion="reduced"'),
+      side: at(500, 300),
+      sheet: at(700, 300),
     },
     `
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
 import { Popover } from '@monorithm/react/components/popover/popover'
 import { Button } from '@monorithm/react/components/button/button'
 const one = (props) => <><Popover trigger={<Button variant="outline">Share</Button>} title="Share the list" description="Each person with the link can see it." {...props}>
   <input aria-label="Link" defaultValue="example.com/list" /><Button>Copy</Button></Popover><button type="button" className="after">After</button></>
-const cells = { pointer: one(), touch: one(), light: one(), rtl: one(), large: one({ size: 'lg' }), bottom: one(), reduced: one() }
+const inSheet = (layout) => <BottomSheet layout={layout} trigger={<Button>Filters</Button>} title="Filters">{one({ container: 'popover' })}</BottomSheet>
+const cells = { pointer: one(), touch: one(), light: one(), rtl: one(), large: one({ size: 'lg' }), bottom: one(), reduced: one(), side: inSheet('side'), sheet: inSheet('bottom') }
 `,
   )
 }, 60_000)
@@ -143,6 +147,40 @@ describe.concurrent('Popover in Chrome', () => {
     const reduced = await client.open()
     await show(reduced, 'reduced')
     expect(await start(reduced)).toEqual(['1', '0px', '0', '0.15s'])
+  })
+
+  it('popover/layer: a popover that opens from a bottom sheet is above the sheet, in its two layouts', async () => {
+    const tops = await Promise.all(
+      ['side', 'sheet'].map(async (id) => {
+        const page = await client.open()
+        await page.click(`#${id} button`)
+        await page.waitForSelector('[data-mono="bottom-sheet"]')
+        await page.waitForTimeout(500)
+        await page.click('[data-mono="bottom-sheet"] [data-part="content"] button')
+        await page.waitForSelector(POPUP)
+        await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, POPUP)
+        const popup = await box(page, POPUP)
+        // The element that gets a press at the center of the popover.
+        return page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-mono]')?.getAttribute('data-mono'), [popup.x + popup.width / 2, popup.y + 8])
+      }),
+    )
+    expect(tops).toEqual(['popover', 'popover'])
+  })
+
+  it('popover/phone: a change of the window keeps the open popover, the typed text, and the focus', async () => {
+    const page = await client.open({ width: 844, height: 390 })
+    await page.click('#pointer button')
+    await page.fill('[role="dialog"] input', 'hello')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForTimeout(400)
+    expect(await page.locator('[role="dialog"] input').inputValue()).toBe('hello')
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Link')
+    // The next opening uses the container of the new window. The trigger gets the focus back.
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'))
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Share')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('[data-mono="bottom-sheet"]')
   })
 
   it('popover/phone: at 390 px, the task is in a sheet at the bottom edge with the full width', async () => {

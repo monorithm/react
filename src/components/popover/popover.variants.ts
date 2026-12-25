@@ -6,8 +6,8 @@ import { FOCUS } from '@monorithm/react/lib/row'
 /** md: a small task. lg: a list, for example the notifications (popover/width). */
 export type PopoverSize = 'md' | 'lg'
 
-/** The positioner: above the page. */
-export const popoverPositioner = 'z-(--mono-layer-popover) outline-none'
+/** The positioner. The class of its layer comes from the trigger (popover/layer). */
+export const popoverPositioner = 'outline-none'
 
 /** popover/trigger-look: while the popover is open, a button of the language keeps its hover look. */
 export const popoverTrigger = [
@@ -16,7 +16,7 @@ export const popoverTrigger = [
 ].join(' ')
 
 const surface = [
-  'flex flex-col rounded-mono-lg bg-mono-raised shadow-mono-overlay text-start text-mono-body text-mono-fg',
+  'relative flex flex-col rounded-mono-lg bg-mono-raised shadow-mono-overlay text-start text-mono-body text-mono-fg',
   // popover/width: it becomes narrower in a small window, and a high content scrolls.
   'w-(--pop-width) max-w-(--available-width) max-h-(--available-height) overflow-y-auto overscroll-contain',
   // popover/motion: from the corner of the trigger, in for 150 ms with ease-out, out for 100 ms with ease-in.
@@ -49,3 +49,5 @@ export const popoverTitle = 'text-mono-body font-mono-strong text-mono-fg-strong
 export const popoverDescription = 'text-mono-caption text-mono-fg-muted'
 /** The content of the bottom sheet: the same gap as in the popover (popover/phone). */
 export const popoverSheetContent = 'flex flex-col gap-(--mono-popover-surface-gap)'
+/** The rows of the content go to the edges of the bottom sheet: the content has the padding of the sheet around it. */
+export const popoverSheetFlush = '-mx-(--mono-space-4)'
