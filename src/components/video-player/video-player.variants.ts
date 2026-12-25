@@ -1,0 +1,151 @@
+// The look of the Video player (contract: ir/contracts/video-player.json). The tokens and the geometry of the contract
+// (--mono-video-player-*, components.css) give each value. The states set local custom properties, and one class for each
+// property reads them. Thus two classes never set the same property.
+
+/** A target of the minimum size of the density or more, at the center of the control. */
+const target = [
+  "after:absolute after:top-1/2 after:left-1/2 after:size-full after:-translate-1/2 after:content-['']",
+  'after:min-h-(--mono-size-target-min) after:min-w-(--mono-size-target-min)',
+].join(' ')
+
+/** The ring on a picture: the color of the text on media, with the dark shade between the ring and the control. */
+const ringColor = '[--mono-color-role-ring:var(--mono-color-media-fg)]'
+
+/** video-player/motion: the controls fade, and with reduced motion they show and go away at once. */
+const fade = [
+  'opacity-[var(--player-opacity,1)] transition-opacity duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
+  'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
+].join(' ')
+
+/** The press scale of a button at the center, and no scale with reduced motion. */
+const press = [
+  '[--player-press:var(--mono-scale-press-icon)] active:scale-[var(--player-press)]',
+  'motion-reduce:[--player-press:1] [[data-motion=reduced]_&]:[--player-press:1]',
+].join(' ')
+
+/** The player. video-player/size: the ratio gives the height, thus no state and no video changes the size. */
+export const container = [
+  'group/player @container relative block w-full min-w-0 overflow-hidden outline-none select-none text-start',
+  'aspect-(--mono-ratio-wide) bg-mono-media-ground text-mono-media-fg',
+  // video-player/full-screen: no radius on the full screen.
+  'rounded-[var(--player-radius,var(--mono-radius-lg))] [&:fullscreen]:[--player-radius:0px]',
+  // video-player/hide: a hidden control takes no press. video-player/controls: the keyboard focus shows the controls.
+  'data-[controls=hidden]:cursor-none',
+  'data-[controls=hidden]:not-has-[:focus-visible]:[--player-opacity:0] data-[controls=hidden]:not-has-[:focus-visible]:[--player-events:none]',
+  // video-player/captions: with no controls, the captions go to the bottom edge.
+  'data-[controls=hidden]:not-has-[:focus-visible]:[--player-below-captions:0px]',
+].join(' ')
+
+/** The picture: complete, on the ground. */
+export const picture = 'absolute inset-0 block size-full object-contain'
+
+/** The center: only its parts take a press. */
+export const center = [
+  'pointer-events-none absolute inset-0 grid place-items-center',
+  // video-player/size: in a small player, the center is the center of the part above the controls.
+  // A container query cannot read a custom property: a test compares the width with the geometry (compact.below-width).
+  '@max-[480px]:bottom-(--player-bar)',
+].join(' ')
+
+/** The dark circle at the center of a picture, for an icon or for the spinner. The parent gives its size. */
+export const circle = 'grid size-(--media-center-size) place-items-center rounded-mono-full bg-mono-media-scrim text-mono-media-fg'
+
+/** The sizes that more than one part reads: the center, one control, and the height of the controls with no shade above. */
+export const sizes = [
+  '[--media-center-size:var(--mono-video-player-center-size)] [--media-center-icon:var(--mono-video-player-center-icon)]',
+  '[--media-center-spinner:var(--mono-video-player-center-spinner)] [--media-button-icon:var(--mono-video-player-control-icon)]',
+  '[--media-button-size:max(var(--mono-video-player-control-size),var(--mono-size-target-min))]',
+  '[--player-bar:calc(var(--mono-video-player-timeline-height)_+_var(--mono-video-player-bar-gap)_+_var(--media-button-size)_+_var(--mono-video-player-bar-padding-end))]',
+].join(' ')
+
+/** The large play button. For a finger, it also shows pause while the controls show. */
+export const centerButton = [
+  circle,
+  '[pointer-events:var(--player-events,auto)] cursor-pointer border-0 p-0 hover:bg-mono-media-shade [&>svg]:size-(--media-center-icon)',
+  // video-player/captions: in a small player, the caption is more important. The bar has the same control.
+  '@max-[480px]:group-has-[[data-part=captions]]/player:hidden',
+  fade,
+  press,
+].join(' ')
+
+/** The spinner: the circle shows only when the spinner shows, thus a short wait changes nothing. */
+export const centerSpinner = 'opacity-0 has-[[data-shown]]:opacity-100 [--mono-size-icon:var(--media-center-spinner)]'
+
+/** video-player/ended */
+export const replay = [
+  'pointer-events-auto relative inline-flex cursor-pointer items-center whitespace-nowrap rounded-mono-md border-0',
+  'h-(--mono-size-control-sm) gap-(--mono-video-player-replay-gap) px-(--mono-video-player-replay-padding)',
+  'bg-mono-media-scrim hover:bg-mono-media-shade font-mono-strong text-mono-small text-mono-media-fg',
+  '[&>svg]:size-(--mono-video-player-replay-icon)',
+  press,
+  target,
+].join(' ')
+
+/** video-player/failed: the danger-soft fill on the ground, over the picture. */
+export const failure = [
+  'absolute inset-0 flex flex-col items-center justify-center text-center text-mono-caption wrap-anywhere',
+  'gap-(--mono-video-player-center-gap) p-(--mono-video-player-failure-padding)',
+  'bg-mono-media-ground bg-[image:linear-gradient(var(--mono-color-role-danger-soft),var(--mono-color-role-danger-soft))]',
+].join(' ')
+
+/**
+ * The bar with its shade. The shade has its full strength behind the controls and fades above them, thus each control has
+ * a sufficient contrast on a light picture.
+ */
+export const bar = [
+  'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-(--mono-video-player-bar-gap)',
+  'px-(--mono-video-player-bar-padding-inline) pt-(--mono-video-player-bar-fade) pb-(--mono-video-player-bar-padding-end)',
+  'bg-[image:linear-gradient(to_top,var(--mono-color-media-shade)_calc(100%-var(--mono-video-player-bar-fade)),transparent)]',
+  '[&>*]:[pointer-events:var(--player-events,auto)]',
+  fade,
+].join(' ')
+
+/** The row of controls. */
+export const controls = 'flex items-center gap-(--mono-video-player-control-gap)'
+
+/** The control that a small player does not have room for. */
+export const wideOnly = '@max-[480px]:hidden'
+
+/**
+ * The time: one line that can wrap. In a very small player, the length goes to the second line, which does not show. Thus
+ * the player never shows a part of a time.
+ */
+export const timeText = 'ms-(--mono-video-player-time-inset) h-[1lh] min-w-0 flex-1 overflow-hidden font-mono-code text-mono-caption tabular-nums'
+export const timeLength = 'whitespace-nowrap'
+
+/** The timeline: the target of a press or a drag. A vertical drag scrolls the page. */
+export const timeline = [
+  'relative h-(--mono-video-player-timeline-height) w-full cursor-pointer touch-pan-y rounded-mono-sm has-[:disabled]:cursor-default',
+  // The target goes above the timeline and to the controls, and not over the controls.
+  "after:absolute after:inset-x-0 after:-bottom-(--mono-video-player-bar-gap) after:h-(--mono-size-target-min) after:content-['']",
+  // The focus is on the slider in the timeline. The timeline shows the ring.
+  ringColor,
+  'has-[:focus-visible]:outline-solid has-[:focus-visible]:outline-(length:--mono-focus-ring-width)',
+  'has-[:focus-visible]:outline-mono-ring has-[:focus-visible]:outline-offset-(--mono-focus-ring-offset)',
+].join(' ')
+
+export const timelineTrack =
+  'absolute inset-x-0 top-1/2 h-(--mono-video-player-timeline-track) -translate-y-1/2 overflow-hidden rounded-mono-full bg-mono-media-track'
+/** The two parts start at the left in each language. */
+export const timelineLoaded = 'absolute inset-0 origin-left scale-x-(--player-loaded) bg-mono-media-buffered'
+export const timelinePlayed = 'absolute inset-0 origin-left scale-x-(--player-played) bg-mono-media-fg'
+export const knob =
+  'absolute top-1/2 start-[calc(var(--player-played)*100%)] size-(--mono-video-player-timeline-knob) -translate-1/2 rounded-mono-full bg-mono-media-fg'
+
+/** The slider: it covers the timeline. The keyboard and assistive technology use it, and the pointer uses the timeline. */
+export const timelineSlider = 'pointer-events-none absolute inset-0 m-0 size-full appearance-none opacity-0'
+
+/**
+ * video-player/captions: the place of the panel, above the controls. A panel that is higher than its place starts at the
+ * top edge and goes over the controls (safe). Thus its first line always shows.
+ */
+export const captionPlace = [
+  'pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center [justify-content:safe_flex-end] pt-(--mono-video-player-captions-gap)',
+  'bottom-[calc(var(--player-below-captions,var(--player-bar))_+_var(--mono-video-player-captions-gap))]',
+].join(' ')
+/** The text on its panel. In a small player, the lines of the file become one text, because each one would wrap. */
+export const captionPanel = [
+  'max-w-4/5 shrink-0 text-center [white-space:var(--caption-lines,pre-line)] @max-[480px]:[--caption-lines:normal]',
+  'rounded-mono-sm bg-mono-media-caption px-(--mono-video-player-captions-padding-inline) py-(--mono-video-player-captions-padding-block)',
+  'text-(length:--mono-video-player-captions-size)/(--mono-video-player-captions-line-height)',
+].join(' ')
