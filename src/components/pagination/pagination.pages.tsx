@@ -7,6 +7,7 @@ import { IconChevronRight } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { opensElsewhere } from '@monorithm/react/lib/opens-elsewhere'
 import { FOCUS } from '@monorithm/react/lib/row'
+import { Tooltip } from '../tooltip/tooltip'
 import type { PaginationMessages } from './pagination.messages'
 import { arrow, arrowBack, colors, control, controls, gap, pages, pagesLayouts, row } from './pagination.variants'
 import { pageWindow } from './pagination.window'
@@ -97,7 +98,7 @@ function PageControl({ part, target, name, state, href, render, onSelect, childr
   // pagination/ends: a disabled link has no URL. It keeps the link role and its focus stop.
   const disabled = state === 'disabled'
   const bare = isLink && disabled
-  return useRender({
+  const element = useRender({
     defaultTagName: isLink ? 'a' : 'button',
     render: disabled ? undefined : render?.(target),
     props: {
@@ -122,4 +123,6 @@ function PageControl({ part, target, name, state, href, render, onSelect, childr
       children,
     },
   })
+  // An arrow has only an icon, thus a tip shows its name.
+  return part === 'page' ? element : <Tooltip label={name}>{element}</Tooltip>
 }

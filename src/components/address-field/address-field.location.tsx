@@ -100,6 +100,8 @@ interface LocationProps {
   spec: AddressFieldLocationSpec
   address: AddressState
   messages: AddressFieldLocationMessages
+  /** The error of the app for the location. */
+  error?: string
   optionalLabel: ReactNode
   disabled?: boolean
   /** The start of the names of the hidden inputs. */
@@ -107,7 +109,7 @@ interface LocationProps {
   form?: string
 }
 
-export function AddressLocationField({ spec, address, messages, optionalLabel, disabled = false, name, form }: LocationProps) {
+export function AddressLocationField({ spec, address, messages, error: given, optionalLabel, disabled = false, name, form }: LocationProps) {
   const emit = useMoment('address-field')
   const labelId = useId()
   const errorId = useId()
@@ -175,7 +177,8 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
     : pin ? messages.pinSet(pin.accuracy)
     : messages.noPin
   // During the wait for the device, the user has selected a location.
-  const wrong = address.shown.includes(LOCATION) && state !== 'locating'
+  const text = state === 'locating' ? undefined : address.shown.includes(LOCATION) ? messages.missingLocation : given
+  const wrong = Boolean(text)
   const error = wrong ? errorId : undefined
   // The list of the areas tells it by itself. A group and a button cannot.
   const required = spec.required && type === 'pin'
@@ -264,7 +267,7 @@ export function AddressLocationField({ spec, address, messages, optionalLabel, d
           </div>
         )}
       </div>
-      {wrong ? <ChoiceMessage id={errorId} error={messages.missingLocation} helpClass={fieldHelp} /> : null}
+      {wrong ? <ChoiceMessage id={errorId} error={text} helpClass={fieldHelp} /> : null}
       {name && area !== null ? <input type="hidden" name={`${name}.area`} form={form} value={area} disabled={disabled} /> : null}
       {name && pin ? (
         <>

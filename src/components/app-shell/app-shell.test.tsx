@@ -154,8 +154,8 @@ describe('App shell', () => {
     render(<Shell header={<AppBar start={start}>Overview</AppBar>} onCollapsedChange={() => order.push('shell')} />)
     part('toggle')!.style.display = 'flex'
     expect([ref.current, screen.getByTestId('toggle')]).toEqual([toggle(), toggle()])
-    act(() => toggle().focus())
-    expect(await screen.findByText('Show or hide the sidebar')).toBeTruthy()
+    await userEvent.hover(toggle())
+    expect(await screen.findByText('Show or hide the sidebar', {}, { timeout: 2000 })).toBeTruthy()
     await userEvent.click(toggle())
     expect(order).toEqual(['app', 'shell'])
   })

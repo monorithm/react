@@ -18,7 +18,7 @@ import { type ComboboxFieldProps, ComboboxFrame } from '../combobox/combobox.fie
 import { axesOf, NO_AXES, useComboboxContainer } from '../combobox/combobox.popup'
 import { LocaleText } from '../combobox/combobox.text'
 import { Calendar, type CalendarMessages, calendarMessages, focusDay, viewOf } from '../date-picker/date-picker.calendar'
-import { clampDay, currentDay, daysIn } from '../date-picker/date-picker.iso'
+import { clampDay, currentDay, dayOf, daysIn } from '../date-picker/date-picker.iso'
 import type { DatePickerWeekday } from '../date-picker/date-picker.locale'
 import { CalendarPopup } from '../date-picker/date-picker.popup'
 import { useDateFormats } from '../date-picker/date-picker.state'
@@ -124,7 +124,8 @@ export interface DateRangePickerProps extends Omit<ComboboxFieldProps, 'name'> {
 }
 
 export function DateRangePicker(props: DateRangePickerProps) {
-  const { min, max, disabled, required, form, startName, endName } = props
+  const { disabled, required, form, startName, endName } = props
+  const [min, max] = [dayOf(props.min), dayOf(props.max)]
   const formats = useDateFormats(props.locale, props.calendar, props.firstDay)
   const messages = withMessages(defaults, props.messages)
   const emit = useMoment('date-range-picker')
@@ -168,7 +169,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
     focus,
     onChange: (next) => {
       if (next) {
-        const now = props.today ?? currentDay()
+        const now = dayOf(props.today) ?? currentDay()
         setAxes(axesOf(trigger.current))
         setToday(now)
         setDraft(value ?? NO_DAYS)

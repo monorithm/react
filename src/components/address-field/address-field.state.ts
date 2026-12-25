@@ -158,7 +158,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   // and it tells the app one time.
   const resetting = useResetting(root, form)
   const tellReady = () => {
-    if (!resetting.current && complete.current !== ready) tell(latest.current)
+    if (!resetting() && complete.current !== ready) tell(latest.current)
   }
   // The text of the phone field can change with no new value: a number that is not complete has no value. A number with a value
   // that is not complete is from the app, and the app gets no message about its own address.
@@ -175,7 +175,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   const [phone, setPhone] = useState(0)
   const changeCountry = (next: string) => {
     const { country: before, values, location } = latest.current
-    if (next === '' || next === before || resetting.current) return
+    if (next === '' || next === before || resetting()) return
     kept.current[before] = { values, location }
     if (!values[PHONE] && !incomplete) setPhone((now) => now + 1)
     const old = kept.current[next]
@@ -221,7 +221,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   const together = useRef(new Set<string>())
   const changePart = (name: string, text: string) => {
     const { country: region, values } = latest.current
-    if (text === (values[name] ?? '') || resetting.current) return
+    if (text === (values[name] ?? '') || resetting()) return
     // address-field/fill: an answer for the old text is late.
     stopSearch(searches.current[`${region} ${name}`])
     // A press on a suggestion can change a part that does not have the focus: this is its text before the change.
@@ -276,7 +276,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   /** address-field/error-timing: the error of one part, after its blur. */
   const examine = (name: string) => {
     // address-field/reset: the press was on the reset button.
-    if (resetting.current || disabled || errors.shown.includes(name) || !wrongOf(latest.current).includes(name)) return
+    if (resetting() || disabled || errors.shown.includes(name) || !wrongOf(latest.current).includes(name)) return
     // The press was on the label of the part, and the focus is in the part again.
     if (cellOf(name)?.contains(document.activeElement)) return
     setErrors((now) => ({ ...now, shown: [...now.shown, name] }))
@@ -353,7 +353,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
     changeCountry,
     changePart,
     changeLocation: (location) => {
-      if (!resetting.current) tell({ ...latest.current, location })
+      if (!resetting()) tell({ ...latest.current, location })
     },
     search,
     setIncomplete: (next) => {

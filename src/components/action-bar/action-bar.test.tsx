@@ -51,7 +51,7 @@ describe('ActionBar', () => {
     const tested = new Set(
       [
         'order', 'row', 'stack', 'container', 'one-primary', 'start', 'wrap', 'bottom', 'flush', 'keyboard-inset', 'tab-bar', 'focus-hidden', 'role',
-        'density', 'direction', 'no-moment', 'tv', 'car', 'watch', 'xr',
+        'density', 'direction', 'no-moment', 'forced-colors', 'tv', 'car', 'watch', 'xr',
       ].map((id) => `action-bar/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])

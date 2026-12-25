@@ -640,6 +640,25 @@ describe('Form', () => {
     vi.unstubAllGlobals()
   })
 
+  it('form/moment-fields: a send with an error in each type of field emits one moment, from the form', async () => {
+    const user = userEvent.setup()
+    const { onMoment, results } = record()
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <Sample />
+      </MomentProvider>,
+    )
+    // A text field, a select, a combobox, a group of radio buttons, and a checkbox.
+    await user.click(save())
+    expect(shown()).toEqual(Object.values(texts))
+    await task()
+    expect(results()).toEqual(['form error'])
+    // The errors stay at the next send, and the form emits again.
+    await user.click(save())
+    await task()
+    expect(results()).toEqual(['form error', 'form error'])
+  })
+
   it('form/moment-fields: at a send, the fields emit no error, and at a blur they emit their own', async () => {
     const user = userEvent.setup()
     const { onMoment, results } = record()

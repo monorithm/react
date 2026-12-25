@@ -2,6 +2,7 @@
 // --mono-command-menu-* gives the geometry (components.css). The small window sets local custom properties (--cmd-*).
 // The base classes read them, with the value of the large window as the fallback. Thus two classes never set the same
 // property.
+import { ACTIVE_ROW, EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 // command-menu/motion: in for 150 ms with ease-out, out for 100 ms with ease-in.
@@ -37,6 +38,8 @@ export const commandSurface = [
   'data-[starting-style]:scale-[var(--cmd-still,var(--mono-scale-menu-in))]',
   // command-menu/motion-reduced: no scale. The fade stays.
   'max-mono-tablet:[--cmd-still:1] motion-reduce:[--cmd-still:1] [[data-motion=reduced]_&]:[--cmd-still:1]',
+  // command-menu/forced-colors: the browser removes the shadow and the fills. An outline shows the edge and the active command.
+  EDGE,
 ].join(' ')
 
 /** The row of the input, with a line below it (command-menu/look). */
@@ -104,6 +107,7 @@ export const commandItem = [
   // command-menu/active: the fill and a line inside the edge. The focus stays in the input, thus there is no focus ring.
   'data-[highlighted]:[--cmd-on:var(--mono-color-role-selected)] active:[--cmd-down:var(--mono-color-role-pressed)]',
   'data-[highlighted]:inset-ring data-[highlighted]:inset-ring-mono-line-strong',
+  ACTIVE_ROW,
   // The muted color has only 4.47:1 on this fill in the light theme, and 4.04:1 on the pressed fill.
   '[&[data-highlighted],&:active]:[--cmd-detail:var(--mono-color-role-fg-2)]',
 ].join(' ')

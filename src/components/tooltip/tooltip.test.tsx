@@ -2,7 +2,7 @@
 // (test/browser/tooltip.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
@@ -25,12 +25,27 @@ const Sidebar = (props: Partial<TooltipProps> & { onClick?: () => void }) => {
 }
 const tip = () => screen.queryByRole('tooltip')
 const button = () => screen.getByRole('button', { name: 'Sidebar' })
-/** Moves the mouse onto the trigger with the timers of the test. */
-const enter = (el: HTMLElement) => {
-  fireEvent.pointerEnter(el, { pointerType: 'mouse' })
-  fireEvent.mouseEnter(el)
-  fireEvent.mouseMove(el)
+const DELAY = tokens['duration.tooltip-delay'].value.value
+/** Moves the pointer onto an element, with the timers of the test. */
+const enter = (el: Element, pointer: PointerEventInit = {}) => fireEvent.pointerOver(el, { pointerType: 'mouse', ...pointer })
+/** The time of a hover, or a part of it. */
+const wait = (ms: number = DELAY) => act(() => void vi.advanceTimersByTime(ms))
+/** Moves the pointer onto an element and waits for its tip. */
+const hover = (el: Element, pointer?: PointerEventInit) => {
+  enter(el, pointer)
+  wait()
 }
+const named = (name: string) => screen.getByRole('button', { name })
+/** Two buttons, each one with its tip. */
+const Pair = ({ onOpenChange }: { onOpenChange?: (name: string, open: boolean) => void }) => (
+  <>
+    {['Bold', 'Italic'].map((name) => (
+      <Tooltip key={name} label={`${name} text`} onOpenChange={(open) => onOpenChange?.(name, open)}>
+        <Button>{name}</Button>
+      </Tooltip>
+    ))}
+  </>
+)
 
 afterEach(() => {
   vi.useRealTimers()
@@ -41,20 +56,62 @@ describe('Tooltip', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
       [
-        'role', 'name', 'use', 'no-control', 'delay', 'focus', 'hover-only', 'stay', 'escape', 'press', 'keys', 'look', 'density', 'position',
+        'role', 'name', 'icon-only', 'use', 'no-control', 'delay', 'focus', 'hover-only', 'stay', 'escape', 'press', 'keys', 'look', 'density', 'position',
         'wrap', 'layer', 'direction', 'motion', 'motion-reduced', 'no-moment', 'surfaces', 'xr',
       ].map((id) => `tooltip/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
 
-  it('tooltip/role: the tip is a tooltip, and it is the description of the trigger while it shows', async () => {
+  it('tooltip/role: the tip is a tooltip, and it is the description of the trigger', async () => {
     const user = userEvent.setup()
     render(<Sidebar />)
     expect(button().hasAttribute('aria-describedby')).toBe(false)
     await user.tab()
     expect(button().getAttribute('aria-describedby')).toBe(tip()?.id)
     expect(tip()?.textContent).toBe('Toggle the sidebar Ctrl B')
+  })
+
+  it('tooltip/role: the text is the description from the moment of the focus, also when no tip shows', () => {
+    const trigger = (description: string) => screen.queryByRole('button', { name: 'Sidebar', description })
+    render(<Sidebar />)
+    // The app moves the focus: no tip shows. A screen reader reads the description when the focus comes.
+    act(() => button().focus())
+    expect([tip(), trigger('Toggle the sidebar Ctrl B')]).toEqual([null, button()])
+    // The user moves the focus: the key is still down. Then the tip shows, and it has the same id.
+    act(() => button().blur())
+    expect([trigger(''), document.querySelector('[hidden]')]).toEqual([button(), null])
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    act(() => button().focus())
+    const id = button().getAttribute('aria-describedby')
+    expect([tip(), trigger('Toggle the sidebar Ctrl B')]).toEqual([null, button()])
+    fireEvent.keyUp(button(), { key: 'Tab' })
+    expect([tip()?.id, button().getAttribute('aria-describedby'), document.querySelectorAll(`[id="${id}"]`).length]).toEqual([id, id, 1])
+    // Escape hides the tip. The description stays with the focus.
+    fireEvent.keyDown(button(), { key: 'Escape' })
+    expect([tip(), trigger('Toggle the sidebar Ctrl B')]).toEqual([null, button()])
+  })
+
+  it('tooltip/focus: a key that does not move the focus shows no tip, also two keys together', () => {
+    render(<Sidebar />)
+    act(() => button().focus())
+    for (const send of [fireEvent.keyDown, fireEvent.keyUp]) for (const key of ['Shift', 'ArrowDown']) send(button(), { key })
+    expect(tip()).toBeNull()
+    // The next key that moves the focus to the trigger shows it.
+    act(() => button().blur())
+    act(() => button().focus())
+    fireEvent.keyUp(button(), { key: 'ArrowDown' })
+    expect(tip()).toBeTruthy()
+  })
+
+  it('tooltip/layer: in a popover of the browser, the tip is a part of that popover', () => {
+    const { container } = render(
+      <div popover="auto">
+        <Sidebar defaultOpen />
+      </div>,
+    )
+    // A press out of such a popover closes it. A press on the tip must not close it.
+    expect(document.querySelector('[role="tooltip"]')?.closest('[popover="auto"]')).toBe(container.firstChild)
   })
 
   it('tooltip/role: the trigger keeps its own description', () => {
@@ -118,16 +175,121 @@ describe('Tooltip', () => {
     expect(wrong).toBeTruthy()
   })
 
+  it('tooltip/icon-only: a control that shows only an icon has a tip with its name; a tooltip of the app replaces it', () => {
+    vi.useFakeTimers()
+    const { rerender } = render(<IconButton label="Sidebar" icon={<IconSidebar />} />)
+    hover(button())
+    expect(tip()?.textContent).toBe('Sidebar')
+    rerender(<div />)
+    rerender(<Sidebar />)
+    hover(button())
+    expect(screen.getAllByRole('tooltip').map((el) => el.textContent)).toEqual(['Toggle the sidebar Ctrl B'])
+  })
+
   it('tooltip/delay: the tip shows after the hover time of the language, not before', () => {
-    const delay = tokens['duration.tooltip-delay'].value.value
-    expect(delay).toBe(500)
+    expect(DELAY).toBe(500)
     vi.useFakeTimers()
     render(<Sidebar />)
     enter(button())
-    act(() => void vi.advanceTimersByTime(delay - 20))
+    wait(DELAY - 1)
     expect(tip()).toBeNull()
-    act(() => void vi.advanceTimersByTime(40))
+    wait(1)
     expect(tip()).toBeTruthy()
+  })
+
+  it('tooltip/delay: a pointer that goes out before the end of the time shows no tip', () => {
+    vi.useFakeTimers()
+    render(<Pair />)
+    enter(named('Bold'))
+    wait(DELAY - 1)
+    // The time starts again on the next trigger.
+    enter(named('Italic'))
+    wait(DELAY - 1)
+    expect(tip()).toBeNull()
+    wait(1)
+    expect(tip()?.textContent).toBe('Italic text')
+    // Out of the window, there is no next element.
+    fireEvent.pointerOut(named('Italic'), { relatedTarget: null })
+    expect(tip()).toBeNull()
+  })
+
+  it('tooltip/delay: only one tip shows at a time, and a tip of the focus stays when the pointer comes and goes', () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    render(<Pair onOpenChange={(name, open) => calls.push(`${name} ${open}`)} />)
+    fireEvent.keyUp(named('Bold'), { key: 'Tab' })
+    expect(tip()?.textContent).toBe('Bold text')
+    hover(named('Bold'))
+    enter(document.body)
+    expect([tip()?.textContent, calls]).toEqual(['Bold text', ['Bold true']])
+    hover(named('Italic'))
+    expect(screen.getAllByRole('tooltip').map((el) => el.textContent)).toEqual(['Italic text'])
+    enter(document.body)
+    expect(tip()).toBeNull()
+    expect(calls).toEqual(['Bold true', 'Bold false', 'Italic true', 'Italic false'])
+  })
+
+  it('tooltip/delay: a tip that shows at the first render goes away when a different tip shows', () => {
+    vi.useFakeTimers()
+    const onOpenChange = vi.fn()
+    render(
+      <>
+        <Sidebar defaultOpen onOpenChange={onOpenChange} />
+        <Pair />
+      </>,
+    )
+    expect([tip()?.textContent, onOpenChange.mock.calls]).toEqual(['Toggle the sidebar Ctrl B', []])
+    hover(named('Bold'))
+    expect(screen.getAllByRole('tooltip').map((el) => el.textContent)).toEqual(['Bold text'])
+    expect(onOpenChange.mock.calls).toEqual([[false]])
+  })
+
+  it('tooltip/stay: the tip stays while the pointer is on it, and it goes away when the pointer goes out', () => {
+    vi.useFakeTimers()
+    render(<Sidebar />)
+    hover(button())
+    enter(tip()?.firstElementChild as Element)
+    wait()
+    expect(tip()).toBeTruthy()
+    enter(document.body)
+    expect(tip()).toBeNull()
+  })
+
+  it('tooltip/stay: a press on the tip is not a press on the parents of its trigger, and the focus does not move', () => {
+    vi.useFakeTimers()
+    const pressed = vi.fn()
+    render(
+      <div onPointerDown={pressed} onMouseDown={pressed} onClick={pressed}>
+        <Sidebar />
+      </div>,
+    )
+    hover(button())
+    const on = tip()?.firstElementChild as Element
+    fireEvent.pointerDown(on)
+    // A default that is prevented keeps the focus.
+    expect(fireEvent.mouseDown(on)).toBe(false)
+    fireEvent.click(on)
+    expect([pressed.mock.calls.length, Boolean(tip())]).toEqual([0, true])
+    fireEvent.click(button())
+    expect(pressed).toHaveBeenCalledTimes(1)
+  })
+
+  it('tooltip/stay: in a trigger that contains a trigger, only the nearest one shows its tip', () => {
+    vi.useFakeTimers()
+    render(
+      <Tooltip label="The row of the invoice">
+        <div data-testid="row">
+          <span>Invoice</span>
+          <IconButton label="Delete" icon={<IconSidebar />} />
+        </div>
+      </Tooltip>,
+    )
+    hover(screen.getByText('Invoice'))
+    expect(tip()?.textContent).toBe('The row of the invoice')
+    hover(named('Delete').querySelector('svg') as Element)
+    expect(screen.getAllByRole('tooltip').map((el) => el.textContent)).toEqual(['Delete'])
+    hover(screen.getByText('Invoice'))
+    expect(screen.getAllByRole('tooltip').map((el) => el.textContent)).toEqual(['The row of the invoice'])
   })
 
   it('tooltip/layer: a tip in the page and a tip in a bottom sheet have the layer of their place', () => {
@@ -153,6 +315,58 @@ describe('Tooltip', () => {
     expect(tip()).toBeNull()
   })
 
+  it('tooltip/focus: each key that moves the focus shows the tip, for example an arrow key in a toolbar', () => {
+    render(<Pair />)
+    for (const key of ['ArrowRight', 'Home', 'End', 'PageDown', 'F6', 'Tab']) {
+      fireEvent.keyDown(named('Bold'), { key })
+      fireEvent.blur(named('Bold'), { relatedTarget: named('Italic') })
+      fireEvent.keyUp(named('Italic'), { key })
+      expect([key, tip()?.textContent]).toEqual([key, 'Italic text'])
+      fireEvent.focusOut(named('Italic'), { relatedTarget: document.body })
+      expect([key, tip()]).toEqual([key, null])
+    }
+  })
+
+  it('tooltip/focus: a focus that the app moves shows no tip, also when a key starts the action', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <button type="button" onKeyDown={(event) => ['Enter', 'Escape'].includes(event.key) && button().focus()}>
+          Close
+        </button>
+        <Sidebar />
+      </>,
+    )
+    act(() => button().focus())
+    expect([document.activeElement, tip()]).toEqual([button(), null])
+    for (const key of ['{Enter}', '{Escape}']) {
+      act(() => named('Close').focus())
+      await user.keyboard(key)
+      expect([key, document.activeElement, tip()]).toEqual([key, button(), null])
+    }
+    // The focus is there already: a key that does not move it shows no tip.
+    await user.keyboard('{ArrowDown}{Home}')
+    expect(tip()).toBeNull()
+  })
+
+  it('tooltip/focus: a pointer press shows no tip', async () => {
+    const user = userEvent.setup()
+    render(<Sidebar />)
+    await user.pointer({ keys: '[MouseLeft]', target: button() })
+    expect([document.activeElement, tip()]).toEqual([button(), null])
+  })
+
+  it('tooltip/hover-only: a finger and a drag show no tip', () => {
+    vi.useFakeTimers()
+    render(<Sidebar />)
+    hover(button(), { pointerType: 'touch' })
+    expect(tip()).toBeNull()
+    hover(button(), { buttons: 1 })
+    expect(tip()).toBeNull()
+    hover(button(), { pointerType: 'pen' })
+    expect(tip()).toBeTruthy()
+  })
+
   it('tooltip/hover-only and tooltip/surfaces: with no hover, no tip shows', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     const user = userEvent.setup()
@@ -170,6 +384,26 @@ describe('Tooltip', () => {
     await user.keyboard('{Escape}')
     expect(tip()).toBeNull()
     expect(document.activeElement).toBe(button())
+  })
+
+  it('tooltip/escape and tooltip/press: a hidden tip shows again only when the pointer comes again', () => {
+    vi.useFakeTimers()
+    render(<Sidebar />)
+    const hides = [() => fireEvent.keyDown(document.body, { key: 'Escape' }), () => fireEvent.pointerDown(button()), () => fireEvent.click(button())]
+    for (const hide of hides) {
+      hover(button())
+      expect(tip()).toBeTruthy()
+      hide()
+      // The icon can change below the pointer: the browser then tells that the pointer is on a new element.
+      hover(button().querySelector('svg') as Element)
+      expect(tip()).toBeNull()
+      enter(document.body)
+    }
+    // A press before the end of the time also stops the tip.
+    enter(button())
+    fireEvent.pointerDown(button())
+    wait()
+    expect(tip()).toBeNull()
   })
 
   it('tooltip/escape: Escape hides only the tip, also when the focus is in a field of a dialog', async () => {
@@ -206,6 +440,70 @@ describe('Tooltip', () => {
     await user.click(button())
     expect(onClick).toHaveBeenCalledTimes(1)
     expect(tip()).toBeNull()
+  })
+
+  it('tooltip/press: no tip shows while the popup of the trigger is open', () => {
+    vi.useFakeTimers()
+    const trigger = (open: boolean, popup = true) => (
+      <Tooltip label="More actions">
+        <button type="button" aria-haspopup={popup ? 'menu' : undefined} aria-expanded={open}>
+          More
+        </button>
+      </Tooltip>
+    )
+    const { rerender } = render(trigger(true))
+    hover(named('More'))
+    expect(tip()).toBeNull()
+    rerender(trigger(false))
+    enter(document.body)
+    hover(named('More'))
+    expect(tip()).toBeTruthy()
+    enter(document.body)
+    // A control that shows more content in the page has no popup.
+    rerender(trigger(true, false))
+    hover(named('More'))
+    expect(tip()).toBeTruthy()
+  })
+
+  it('tooltip/position: the tip goes away together with its trigger, also when the component gives a new element', () => {
+    vi.useFakeTimers()
+    const { rerender } = render(<Sidebar />)
+    hover(button())
+    rerender(
+      <Tooltip label="Toggle the sidebar" keys="Ctrl B">
+        <Button>Sidebar</Button>
+      </Tooltip>,
+    )
+    expect(tip()).toBeNull()
+    hover(button())
+    expect(tip()).toBeTruthy()
+    rerender(<div />)
+    expect(tip()).toBeNull()
+  })
+
+  it('tooltip/icon-only: each icon button has a tip, thus it adds no listener before its tip shows, and it removes each one after', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.restoreAllMocks())
+    render(<div />)
+    const live = new Set<unknown>()
+    for (const target of [window, document, document.body]) {
+      const [add, remove] = [target.addEventListener.bind(target), target.removeEventListener.bind(target)]
+      vi.spyOn(target, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+        live.add(listener)
+        if (typeof options === 'object') options.signal?.addEventListener('abort', () => live.delete(listener))
+        add(type, listener, options)
+      })
+      vi.spyOn(target, 'removeEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
+        live.delete(listener)
+        remove(type, listener, options)
+      })
+    }
+    render(<Pair />)
+    expect(live.size).toBe(0)
+    hover(named('Bold'))
+    expect(live.size).toBeGreaterThan(3)
+    enter(document.body)
+    expect([tip(), live.size]).toEqual([null, 0])
   })
 
   it('tooltip/keys: the key comes after the label, in the mono font, and it is optional', () => {

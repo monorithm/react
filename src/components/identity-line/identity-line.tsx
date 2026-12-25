@@ -8,7 +8,21 @@ import { cx } from '@monorithm/react/lib/cx'
 import { isEmpty } from '@monorithm/react/lib/is-empty'
 import { FOCUS } from '@monorithm/react/lib/row'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
-import { handle as handleClass, handleShrink, type IdentityLineVariant, line, lineGaps, lineLink, name as nameClass, nameLink, nameShrink, texts } from './identity-line.variants'
+import { IconVerifiedFilled } from '@monorithm/react/icons'
+import {
+  handle as handleClass,
+  handleShrink,
+  type IdentityLineVariant,
+  line,
+  lineGaps,
+  lineLink,
+  name as nameClass,
+  nameLink,
+  nameShrink,
+  texts,
+  verifiedEnd,
+  verifiedSign,
+} from './identity-line.variants'
 
 /** The other attributes go to the root, for example data-testid. A line with a URL can also have `target` and `rel`. */
 export interface IdentityLineProps extends Omit<AnchorHTMLAttributes<HTMLElement>, 'children' | 'type' | 'onClick'> {
@@ -16,6 +30,10 @@ export interface IdentityLineProps extends Omit<AnchorHTMLAttributes<HTMLElement
   name: string
   /** The handle, for example "@alexkim", or a second text, for example a role. */
   handle?: ReactNode
+  /** The account is verified: a sign in the accent color comes after the name (identity-line/verified). */
+  verified?: boolean
+  /** The name of the sign for assistive technology, for example "Verified seller". The default is "Verified account". */
+  verifiedLabel?: string
   /** The URL of the photo: the thumbnail, 160 px wide. */
   src?: string
   /** person: a round avatar (the default). organization: a rounded square (identity-line/avatar). */
@@ -34,17 +52,46 @@ export interface IdentityLineProps extends Omit<AnchorHTMLAttributes<HTMLElement
 
 const avatarSizes: Record<IdentityLineVariant, AvatarSize> = { inline: 'xs', stacked: 'md' }
 
-export function IdentityLine({ name, handle, src, kind = 'person', variant = 'inline', href, render, onClick, className, ref, ...native }: IdentityLineProps) {
+export function IdentityLine({
+  name,
+  handle,
+  verified = false,
+  verifiedLabel = 'Verified account',
+  src,
+  kind = 'person',
+  variant = 'inline',
+  href,
+  render,
+  onClick,
+  className,
+  ref,
+  ...native
+}: IdentityLineProps) {
   const emit = useMoment('identity-line')
   // identity-line/static: with no href and no link of the router, the line is a text.
   const link = href !== undefined || render !== undefined
+  const nameLook = cx(nameClass, nameShrink[variant])
+  const nameText = (
+    <bdi data-part="name" className={cx(!verified && nameLook, link && nameLink)}>
+      {name}
+    </bdi>
+  )
   const content = (
     <>
       <Avatar decorative name={name} src={src} kind={kind} size={avatarSizes[variant]} />
       <span className={texts[variant]}>
-        <bdi data-part="name" className={cx(nameClass, nameShrink[variant], link && nameLink)}>
-          {name}
-        </bdi>{' '}
+        {/* identity-line/verified: the sign is a part of the text after the name, but not of the name. Thus it is at the end side. */}
+        {verified ? (
+          <span className={nameLook}>
+            {nameText}
+            <span className={verifiedEnd}>
+              {' '}
+              <IconVerifiedFilled data-part="verified" title={verifiedLabel} className={verifiedSign} />
+            </span>
+          </span>
+        ) : (
+          nameText
+        )}{' '}
         {isEmpty(handle) ? null : (
           <bdi data-part="handle" className={cx(handleClass, handleShrink[variant])}>
             {handle}

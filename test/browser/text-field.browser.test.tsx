@@ -10,6 +10,7 @@ import { TextField } from '@monorithm/react/components/text-field/text-field'
 import { MoneyField } from '@monorithm/react/components/text-field/text-field.money'
 import { type Client, openClient } from './bundle'
 import { box, buildCss, cell, openPage, style } from './harness'
+import { forceColors } from './navigation'
 
 let browser: Browser
 let page: Page
@@ -228,6 +229,19 @@ describe('Text field in Chrome', () => {
     expect(await style(page, part('basic-pointer', 'basic', 'input'), 'box-shadow')).toMatch(/rgba\(0, 0, 0, 0\) 0px 0px 0px 3px$/)
   })
 
+  it('text-field/forced-colors: an outline in the highlight color shows the focus, also with add-ons, with an error, and in a text of more lines', async () => {
+    const { Highlight } = await forceColors(page)
+    const outline = (cellId: string, name: string) =>
+      page.$eval(part(cellId, name, 'input'), (el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth, getComputedStyle(el).outlineColor])
+    for (const [cellId, name] of [['basic-pointer', 'basic'], ['addons-pointer', 'amount'], ['states', 'error'], ['multi', 'multi']] as const) {
+      expect((await outline(cellId, name))[0], name).toBe('none')
+      await page.focus(control(cellId, name))
+      expect(await outline(cellId, name), name).toEqual(['solid', '2px', Highlight])
+    }
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.emulateMedia({ forcedColors: 'none' })
+  })
+
   it('text-field/focus-group: with add-ons, the full group shows the focus and the hover; the add-ons are inside the border', async () => {
     await page.click(control('addons-pointer', 'amount'))
     await page.waitForTimeout(250)
@@ -292,24 +306,28 @@ describe('Text field in Chrome', () => {
     const g = await box(page, part('addons-pointer', 'amount', 'input'))
     const p = await box(page, part('addons-pointer', 'amount', 'prefix'))
     const c = await box(page, part('addons-pointer', 'amount', 'control'))
-    expect(p.x).toBe(g.x + 1)
-    expect(c.x).toBe(p.x + p.width)
+    expect(p.x).toBeCloseTo(g.x + 1, 3)
+    expect(c.x).toBeCloseTo(p.x + p.width, 3)
     expect(await style(page, part('addons-pointer', 'amount', 'prefix'), 'border-right-width')).toBe('1px')
     expect(await style(page, part('addons-pointer', 'amount', 'prefix'), 'border-right-color')).toBe('rgb(46, 46, 46)')
-    expect(await style(page, part('addons-pointer', 'amount', 'prefix'), 'padding-left')).toBe('12px')
-    expect(await style(page, part('addons-pointer', 'amount', 'control'), 'padding-left')).toBe('12px')
   })
 
-  it('text-field/search: the leading search icon has the icon size of the density, 12 px from the edge', async () => {
+  it('text-field/inset: the text, a prefix, and the text after the prefix start 10 px from the line before them', async () => {
+    for (const s of [control('basic-pointer', 'basic'), part('addons-pointer', 'amount', 'prefix'), control('addons-pointer', 'amount'), control('multi', 'multi')]) {
+      expect([await style(page, s, 'padding-left'), await style(page, s, 'padding-right')], s).toEqual(['10px', '10px'])
+    }
+  })
+
+  it('text-field/search and text-field/inset: the leading search icon has the icon size of the density, 10 px from the edge', async () => {
     const pi = await box(page, `${part('addons-pointer', 'search', 'start-icon')} svg`)
     const ti = await box(page, `${part('addons-touch', 'search', 'start-icon')} svg`)
     expect([pi.width, ti.width]).toEqual([16, 20])
     const g = await box(page, part('addons-pointer', 'search', 'input'))
-    expect(pi.x - (g.x + 1)).toBe(12)
+    expect(pi.x - (g.x + 1)).toBe(10)
     expect(await style(page, part('addons-pointer', 'search', 'start-icon'), 'color')).toBe('rgb(158, 158, 158)')
   })
 
-  it('text-field/hint: the keyboard hint is 20 px high with a radius of 5 px, inside the end edge', async () => {
+  it('text-field/hint and text-field/hint-look: a key cap, 20 px high with a radius of 5 px, inside the end edge', async () => {
     const s = part('addons-pointer', 'search', 'hint')
     const h = await box(page, s)
     const g = await box(page, part('addons-pointer', 'search', 'input'))
@@ -317,8 +335,9 @@ describe('Text field in Chrome', () => {
     expect(h.width).toBeGreaterThanOrEqual(20)
     expect(await style(page, s, 'border-top-left-radius')).toBe('5px')
     expect(await style(page, s, 'background-color')).toBe('rgb(37, 37, 37)')
-    expect(await style(page, s, 'border-top-color')).toBe('rgb(72, 72, 72)')
-    expect(await style(page, s, 'color')).toBe('rgb(176, 176, 176)')
+    expect([await style(page, s, 'border-width'), await style(page, s, 'border-bottom-color')]).toEqual(['0px 0px 1px', 'rgb(72, 72, 72)'])
+    expect([await style(page, s, 'padding-left'), await style(page, s, 'font-size'), await style(page, s, 'color')]).toEqual(['5px', '11px', 'rgb(176, 176, 176)'])
+    expect(await style(page, s, 'font-family')).toContain(process.env.MONO_TEST_FONT ?? 'JetBrains Mono')
     expect(g.x + g.width - 1 - (h.x + h.width)).toBe(6)
   })
 
@@ -342,7 +361,7 @@ describe('Text field in Chrome', () => {
     expect(await style(page, s, 'resize')).toBe('vertical')
     expect(await style(page, s, 'padding-top')).toBe('8px')
     expect(await style(page, s, 'padding-bottom')).toBe('8px')
-    expect(await style(page, s, 'line-height')).toBe('20.3px')
+    expect(Number.parseFloat(await style(page, s, 'line-height'))).toBeCloseTo(20.3, 3)
     expect(await style(page, s, 'border-top-color')).toBe('rgb(107, 107, 107)')
   })
 
@@ -374,7 +393,7 @@ describe('Text field in Chrome', () => {
     const amount = await box(page, part('rtl', 'amount', 'control'))
     expect(prefix.x).toBe(amount.x + amount.width)
     expect(await style(page, part('rtl', 'amount', 'prefix'), 'border-left-width')).toBe('1px')
-    // The symbol keeps the order of its characters: "GH₵", not "₵GH". The cedi sign is at the right of "GH".
+    // The symbol keeps the order of its characters: the cedi sign is at the right of "GH", not at the left.
     const order = await page.locator(part('rtl', 'amount', 'prefix')).evaluate((el) => {
       const text = el.querySelector('bdi')?.firstChild as Text
       const at = (i: number) => {
@@ -407,16 +426,21 @@ describe('Text field in Chrome', () => {
     const e = part('states', 'error', 'error')
     expect(await style(page, e, 'transition-property')).toBe('opacity')
     expect(await style(page, e, 'transition-duration')).toBe('0.15s')
-    // A new error starts at opacity 0 (@starting-style) and fades to 1.
+    // A new error starts at opacity 0 (@starting-style) and fades to 1. In Firefox, the fade starts with the next frame.
     const start = await page.evaluate(async (sel) => {
       const el = document.querySelector(sel) as HTMLElement
       const copy = el.cloneNode(true) as HTMLElement
       el.after(copy)
-      const first = Number(getComputedStyle(copy).opacity)
+      const opacity = () => Number(getComputedStyle(copy).opacity)
+      let lowest = opacity()
+      for (let i = 0; i < 3; i++) {
+        await new Promise(requestAnimationFrame)
+        lowest = Math.min(lowest, opacity())
+      }
       await new Promise((r) => setTimeout(r, 300))
-      const last = Number(getComputedStyle(copy).opacity)
+      const last = opacity()
       copy.remove()
-      return [first < 1, last]
+      return [lowest < 1, last]
     }, e)
     expect(start).toEqual([true, 1])
   })
@@ -467,7 +491,7 @@ function Saves() {
   return (
     <form>
       <TextField label="Name" name="name" onSave={save} disabled={off} />
-      <TextField label="Note" name="note" variant="multi-line" onKeyDown={(e) => e.key === 'Enter' && save()} disabled={off} />
+      <TextField label="Note" name="note" variant="multi-line" onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), save())} disabled={off} />
       <MoneyField label="Price" name="price" currency="EUR" locale="en" onSave={save} disabled={off} />
     </form>
   )

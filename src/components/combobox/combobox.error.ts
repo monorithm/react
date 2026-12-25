@@ -3,9 +3,19 @@
 // gets an empty value, thus it cannot know that the text of the user is lost.
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
+import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 
 /** True for the Form of the language: it shows its own summary, and the summary takes the focus. */
 export const hasSummary = (form: Element): boolean => form.getAttribute('data-mono') === 'form'
+
+/** The document, or the shadow root that has the field: the event submit and the event reset do not go out of a shadow root. */
+function treeOf(element: Element | null): Document | ShadowRoot {
+  const root = element?.getRootNode()
+  return root?.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? (root as ShadowRoot) : (element?.ownerDocument ?? document)
+}
+/** The form of the field, as the browser finds it. */
+export const formOf = (element: Element | null, form: string | undefined): Element | null | undefined =>
+  form === undefined ? element?.closest('form') : treeOf(element).getElementById(form)
 
 /** The controls of the fields that stop the same event. */
 const stopped = new WeakMap<Event, HTMLElement[]>()
@@ -23,7 +33,7 @@ const inSequence = (a: Element, b: Element) => (a.compareDocumentPosition(b) & N
 export function useFormCheck(root: RefObject<Element | null>, check: (form: Element) => HTMLElement | null | false, form?: string): void {
   const look = useEffectEvent((event: Event) => {
     const element = root.current
-    const owner = form === undefined ? element?.closest('form') : element?.ownerDocument.getElementById(form)
+    const owner = formOf(element, form)
     if (!owner || event.target !== owner) return
     // A button with formNoValidate sends the form with no check, for example "Cancel" or "Save the draft".
     if ((event as { submitter?: Partial<HTMLButtonElement> | null }).submitter?.formNoValidate) return
@@ -46,34 +56,36 @@ export function useFormCheck(root: RefObject<Element | null>, check: (form: Elem
     owner.addEventListener('submit', stop, { capture: true, once: true })
   })
   useEffect(() => {
-    const page = root.current?.ownerDocument ?? document
+    const tree = treeOf(root.current)
     const listen = (event: Event) => look(event)
-    page.addEventListener('submit', listen, true)
-    return () => page.removeEventListener('submit', listen, true)
+    tree.addEventListener('submit', listen, true)
+    return () => tree.removeEventListener('submit', listen, true)
   }, [root])
 }
 
 /**
- * True from the reset of the form of the field until each field did its own reset. In this time, no new error shows: the user
- * pressed the reset button, and the focus went out of a field with a wrong text.
+ * Tells if the form of the field resets: from the event until each field did its own reset. In this time, no new error shows:
+ * the user pressed the reset button, and the focus went out of a field with a wrong text.
  */
-export function useResetting(root: RefObject<Element | null>, form?: string): RefObject<boolean> {
-  const resetting = useRef(false)
+export function useResetting(root: RefObject<Element | null>, form?: string): () => boolean {
+  const reset = useRef<Event | null>(null)
   useEffect(() => {
     const start = (event: Event) => {
-      if (event.target !== (form === undefined ? root.current?.closest('form') : document.getElementById(form))) return
-      resetting.current = true
+      if (event.target !== formOf(root.current, form)) return
+      reset.current = event
       // Each field resets in a task that starts at this event. The second timeout is after all of them.
       setTimeout(() =>
         setTimeout(() => {
-          resetting.current = false
+          reset.current = null
         }),
       )
     }
-    document.addEventListener('reset', start, true)
-    return () => document.removeEventListener('reset', start, true)
+    const tree = treeOf(root.current)
+    tree.addEventListener('reset', start, true)
+    return () => tree.removeEventListener('reset', start, true)
   }, [root, form])
-  return resetting
+  // The app can stop the reset. Then the fields keep their texts, and the errors show as usual.
+  return () => reset.current !== null && !reset.current.defaultPrevented
 }
 
 export interface TextError {
@@ -103,6 +115,8 @@ export function useTextError({ root, input, wrong, form }: TextErrorOptions): Te
   useLayoutEffect(() => {
     latest.current = wrong
   })
+  // The error of a value that stays also goes away, for example of a first date that a new limit removed.
+  useFormReset(root, () => setExamined(false), form)
   useFormCheck(
     root,
     () => {
@@ -113,7 +127,7 @@ export function useTextError({ root, input, wrong, form }: TextErrorOptions): Te
   )
   return {
     shown: examined && wrong,
-    examine: () => afterPress(() => setExamined(latest.current && !resetting.current)),
+    examine: () => afterPress(() => setExamined(latest.current && !resetting())),
     clear: () => setExamined(false),
   }
 }

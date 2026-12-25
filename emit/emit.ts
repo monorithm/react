@@ -2,7 +2,8 @@
 // installed @monorithm/design, at the version of that package. It writes:
 //   src/tokens/tokens.css   the CSS custom properties: --mono-<token path>, for each context of the axes and for each script
 //   src/tokens/theme.css    the Tailwind 4 theme: the utility names of the tokens, mapped to the custom properties
-//   src/tokens/values.ts    the plain values as TypeScript, for code that needs a number (a spring, a duration)
+//   src/tokens/values.ts    the plain values as TypeScript, for an app that reads the tokens
+//   src/tokens/numbers.ts   one constant for each time, curve, spring, space, and breakpoint, for the code of the components
 //   src/icons/index.ts      one component for each icon, on createIcon
 //   src/icons/grid.ts       the grid and the stroke of the icons
 //   src/lib/feedback/table.ts    the haptic and the sound of each moment, with their rules
@@ -32,6 +33,7 @@ export const IR_DIR = path.join(DESIGN, 'ir', LANGUAGE)
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
 interface Entry {
   type: string
+  description?: string
   value?: Json
   axes?: string[]
   values?: Record<string, Json>
@@ -362,6 +364,12 @@ export function emit(): Map<string, string> {
   // values.ts
   const values = `${head('The plain values.')}\nexport const language = ${JSON.stringify(manifest.language)} as const\n\nexport const tokens = ${JSON.stringify(canonical, null, 2)} as const\n`
 
+  // numbers.ts: a bundler cannot remove a part of the object in values.ts. It removes each constant that no component reads.
+  const numbers = Object.entries(canonical).flatMap(([p, e]) => {
+    const value = numberOf(p, e)
+    return value === undefined ? [] : [`/** ${e.description} */\nexport const ${numberName(p)} = ${JSON.stringify(value)}${typeof value === 'object' ? ' as const' : ''}\n`]
+  })
+
   // components.css: the geometry of each contract. A multiple of a token becomes calc(var(--token) * n).
   let components = head('The geometry of the contracts.')
   const contractDir = path.join(IR_DIR, 'contracts')
@@ -428,7 +436,23 @@ export function emit(): Map<string, string> {
     ['src/tokens/tokens.css', tokens],
     ['src/tokens/theme.css', themeCss],
     ['src/tokens/values.ts', values],
+    ['src/tokens/numbers.ts', `${head('The numbers for the code of the components.')}\n${numbers.join('\n')}`],
   ])
+}
+
+/** The groups of tokens that the code of a component reads. CSS reads the others. */
+const NUMBERS = ['breakpoint', 'duration', 'easing', 'space', 'spring', 'timing']
+
+/** A number in ms or px, the four numbers of a curve, or the three numbers of a spring. */
+function numberOf(p: string, { value, extensions }: Entry): Json | undefined {
+  if (!NUMBERS.includes(p.split('.')[0] as string)) return undefined
+  const spring = (extensions?.['dev.monorithm'] as { spring?: Json } | undefined)?.spring
+  return spring ?? (typeof value === 'object' && value !== null && 'value' in value ? (value.value as Json) : value)
+}
+
+/** The name of the constant of a token: duration.tooltip-delay gives durationTooltipDelay, and space.1-5 gives space1_5. */
+export function numberName(p: string): string {
+  return p.replace(/(?<=\d)-(?=\d)/g, '_').replace(/[.-](.)/g, (_, c: string) => c.toUpperCase())
 }
 
 /** The name of the component of an icon: Icon and the name in PascalCase, for example IconChevronRight. */

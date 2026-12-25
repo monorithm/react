@@ -35,6 +35,8 @@ export const fieldBox = [
   'shadow-[0_0_0_var(--mono-focus-field-ring-width)_var(--field-ring)] [--field-ring:transparent]',
   'not-data-[invalid]:focus-within:[--field-ring:var(--mono-color-role-accent-soft)]',
   'data-[invalid]:focus-within:[--field-ring:var(--mono-color-role-danger-soft)]',
+  // text-field/forced-colors: the browser removes the ring, and each border has the same color. An outline then shows the focus.
+  'forced-colors:focus-within:outline-solid forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[Highlight]',
   // text-field/motion: the border and the ring change color in dur-fast with the standard easing. Reduced motion keeps
   // the change of color (text-field/reduced-motion). The box never shakes and never scales.
   'transition-[border-color,box-shadow] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
@@ -111,14 +113,12 @@ export const textFieldPrefix = `${textFieldAffix} border-e-(length:--mono-text-f
 export const textFieldSuffix = `${textFieldAffix} border-s-(length:--mono-text-field-prefix-separator)`
 
 /**
- * The keyboard hint: 20 px high, with a radius of 5 px (text-field/hint). It shows only with a fine pointer: a laptop or
- * a desktop. The contract gives no padding and no inset for the hint: the padding is the radius, the minimum width is the
- * height, and the inset from the end edge is the add-on gap.
+ * The keyboard hint: a key cap (text-field/hint, text-field/hint-look). It shows only with a fine pointer: a laptop or a desktop.
+ * The minimum width is the height, and the inset from the end edge is the add-on gap.
  */
 export const textFieldHint = [
   'hidden pointer-fine:flex shrink-0 items-center justify-center self-center me-(--tf-gap)',
-  'min-h-(--mono-text-field-hint-height) min-w-(--mono-text-field-hint-height) px-(--mono-text-field-hint-radius) rounded-(--mono-text-field-hint-radius)',
-  'border-(length:--mono-text-field-input-border) border-mono-line-strong bg-mono-selected text-mono-small text-mono-fg-2',
-  // A key is in the code font, thus it has no letter spacing.
-  'tracking-(--mono-letter-spacing-code)',
+  'min-h-(--mono-text-field-hint-height) min-w-(--mono-text-field-hint-height) px-(--mono-text-field-hint-padding-inline) rounded-(--mono-text-field-hint-radius)',
+  'border-b-(length:--mono-text-field-hint-line) border-solid border-mono-line-strong bg-mono-selected',
+  'font-mono-code text-(length:--mono-text-field-hint-text) leading-none tracking-(--mono-letter-spacing-code) text-mono-fg-2',
 ].join(' ')

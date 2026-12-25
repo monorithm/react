@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { box, style } from './harness'
+import { forceColors, styles } from './navigation'
 
 let client: Client
 /** A page of the App shell, with its tab bar. The tab bar changes the bar in each page that has one. */
@@ -28,6 +29,7 @@ beforeAll(async () => {
       narrow: `data-density="pointer" style="width:240px"`,
       longrow: `data-density="touch" style="width:288px"`,
       longstack: `data-density="touch" style="width:288px"`,
+      words: `data-density="touch" style="width:160px"`,
       bottom: `data-density="pointer" data-theme="dark" style="width:320px;height:200px;overflow:auto"`,
       light: `data-density="pointer" data-theme="light" style="width:320px;height:200px;overflow:auto"`,
       flush: `data-density="touch" data-theme="dark" style="width:390px;height:260px;overflow:auto;padding:0 16px"`,
@@ -39,7 +41,7 @@ const one = (props) => <ActionBar secondary={<Button variant="ghost">Cancel</But
 const long = one({ layout: 'row', start: undefined, secondary: <Button variant="ghost">Go back to the list</Button>, primary: <Button variant="primary">Save the account</Button> })
 const small = { start: <>quarterly_report_of_the_last_year_and_the_next_one.pdf <Button size="sm">Undo</Button></>, primary: <Button variant="primary">Save the changes of the year and publish the_report_of_the_last_year_and_the_next_one</Button> }
 const page = (props) => <><div style={{ height: 600 }}>Content</div>{one({ placement: 'bottom', layout: 'row', ...props })}</>
-const cells = { auto: one(), row: one({ layout: 'row' }), rtl: one({ layout: 'row' }), stack: one({ layout: 'stack' }), narrow: long, longrow: one({ layout: 'row', ...small }), longstack: one({ layout: 'stack', ...small }), bottom: page(), light: page(), flush: page({ layout: 'stack', flush: true }) }
+const cells = { auto: one(), row: one({ layout: 'row' }), rtl: one({ layout: 'row' }), stack: one({ layout: 'stack' }), narrow: long, longrow: one({ layout: 'row', ...small }), longstack: one({ layout: 'stack', ...small }), words: one({ start: <>Saved 2 minutes ago <Button size="sm">Undo</Button></> }), bottom: page(), light: page(), flush: page({ layout: 'stack', flush: true }) }
 `,
   )
   shell = await openClient(
@@ -129,9 +131,21 @@ describe.concurrent('ActionBar in Chrome', () => {
       expect([undo.height, undo.width < 100, undo.x + undo.width <= long.bar.x + long.bar.width]).toEqual([36, true, true])
       expect(await page.locator(`#${id}`).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     }
+    // The user makes the text larger. The action goes below the text, thus each line of the text ends between two words.
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    const broken = await page.locator('#words [data-part="start"]').evaluate((el) => {
+      const text = el.firstChild as Text
+      const range = document.createRange()
+      return [...text.data.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
+        range.setStart(text, index)
+        range.setEnd(text, index + word.length)
+        return range.getClientRects().length > 1 ? word : []
+      })
+    })
+    expect([broken, await page.locator('#words').evaluate((el) => el.scrollWidth - el.clientWidth)]).toEqual([[], 0])
   })
 
-  it('action-bar/bottom: the bar stays at the bottom edge, with the fill and the line of the two themes', async () => {
+  it('action-bar/bottom and action-bar/forced-colors: the bar stays at the bottom edge, with the fill and the line of the two themes', async () => {
     const page = await client.open()
     for (const [id, fill, line] of [['bottom', 'rgb(20, 20, 20)', 'rgb(37, 37, 37)'], ['light', 'rgb(255, 255, 255)', 'rgb(235, 235, 235)']] as const) {
       const cell = await box(page, `#${id}`)
@@ -141,6 +155,8 @@ describe.concurrent('ActionBar in Chrome', () => {
       expect(await style(page, `#${id} ${BAR}`, 'border-top-color')).toBe(line)
       expect([await style(page, `#${id} ${BAR}`, 'border-top-width'), await style(page, `#${id} ${BAR}`, 'padding')]).toEqual(['1px', '16px'])
     }
+    const { CanvasText } = await forceColors(page)
+    expect(await styles(page, [`#bottom ${BAR}`, 'border-top-color'], [`#bottom ${BAR}`, 'border-top-width'])).toEqual([CanvasText, '1px'])
   })
 
   it('action-bar/flush: the actions align with the content, and the fill and the line go over the margin with no scroll to the side', async () => {

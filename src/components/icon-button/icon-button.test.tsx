@@ -1,7 +1,7 @@
 // The tests of the Icon button. Each name starts with the id of a clause of ir/contracts/icon-button.json. The browser
 // test (test/browser/buttons.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { Menu } from '@base-ui/react/menu'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
@@ -22,10 +22,12 @@ const Bell = () => (
   </svg>
 )
 
+const tip = () => screen.queryByRole('tooltip')
+
 describe('IconButton', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
-      'icon-button/role', 'icon-button/name', 'icon-button/keyboard', 'icon-button/square', 'icon-button/target',
+      'icon-button/role', 'icon-button/name', 'icon-button/tooltip', 'icon-button/keyboard', 'icon-button/square', 'icon-button/target',
       'icon-button/icon', 'icon-button/round', 'icon-button/primary', 'icon-button/destructive', 'icon-button/badge', 'icon-button/forced-colors', 'icon-button/direction', 'icon-button/hover',
       'icon-button/press', 'icon-button/focus', 'icon-button/disabled', 'icon-button/motion', 'icon-button/moment',
       'icon-button/no-direct-feedback',
@@ -56,6 +58,72 @@ describe('IconButton', () => {
     const button = screen.getByRole('button', { name: 'Search' })
     expect(button.getAttribute('aria-label')).toBe('Search')
     expect(button.textContent).toBe('')
+  })
+
+  it('icon-button/tooltip: at keyboard focus, a tooltip shows the full name, and assistive technology reads the name one time', async () => {
+    const user = userEvent.setup()
+    render(<IconButton label="Notifications" badge="New items" icon={<Bell />} />)
+    expect(tip()).toBeNull()
+    await user.tab()
+    expect(tip()?.textContent).toBe('Notifications, New items')
+    expect(screen.getByRole('button', { name: 'Notifications, New items' }).hasAttribute('aria-describedby')).toBe(false)
+    expect(await violations(document.body)).toEqual([])
+    await user.tab()
+    expect(tip()).toBeNull()
+  })
+
+  it('icon-button/tooltip: at hover, the tooltip shows the name, and its text changes with the name', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<IconButton label="Mute" icon={<Bell />} />)
+    await user.hover(screen.getByRole('button'))
+    expect((await screen.findByRole('tooltip', {}, { timeout: 2000 })).textContent).toBe('Mute')
+    rerender(<IconButton label="Unmute" icon={<Bell />} />)
+    expect(tip()?.textContent).toBe('Unmute')
+    // tooltip/press: the press starts the action and hides the tip.
+    await user.click(screen.getByRole('button'))
+    expect(tip()).toBeNull()
+  })
+
+  it('icon-button/tooltip: a disabled icon button that has a reason shows the reason in its place', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<IconButton label="Delete" disabled disabledReason="Select a row first" icon={<Bell />} />)
+    await user.tab()
+    expect(tip()?.textContent).toBe('Select a row first')
+    // The reason is a description already: assistive technology reads it one time.
+    expect(screen.getByRole('button', { name: 'Delete', description: 'Select a row first' })).toBeTruthy()
+    rerender(<IconButton label="Delete" disabled icon={<Bell />} />)
+    expect(tip()?.textContent).toBe('Delete')
+    rerender(<IconButton label="Delete" disabledReason="Select a row first" icon={<Bell />} />)
+    expect(tip()?.textContent).toBe('Delete')
+  })
+
+  it('icon-button/tooltip: a tooltip or a title of the app takes the place of this tooltip, and false removes it', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Tooltip label="Search the orders" keys="Ctrl K"><IconButton label="Search" icon={<Bell />} /></Tooltip>)
+    const texts = async () => {
+      act(() => (document.activeElement as HTMLElement).blur())
+      await user.tab()
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Search' }))
+      return screen.queryAllByRole('tooltip').map((el) => el.textContent)
+    }
+    expect(await texts()).toEqual(['Search the orders Ctrl K'])
+    rerender(<IconButton label="Search" title="Search the orders" icon={<Bell />} />)
+    expect([await texts(), screen.getByRole('button').title]).toEqual([[], 'Search the orders'])
+    rerender(<IconButton label="Search" tooltip={false} icon={<Bell />} />)
+    expect(await texts()).toEqual([])
+    rerender(<IconButton label="Search" icon={<Bell />} />)
+    expect(await texts()).toEqual(['Search'])
+  })
+
+  it('icon-button/tooltip: the handlers of the app still get their events', async () => {
+    const calls: string[] = []
+    const on = (name: string) => () => void calls.push(name)
+    render(<IconButton label="Search" icon={<Bell />} onPointerOver={on('over')} onKeyUpCapture={on('up')} onBlur={on('blur')} />)
+    const user = userEvent.setup()
+    await user.tab()
+    await user.hover(screen.getByRole('button'))
+    await user.tab()
+    expect([...new Set(calls)]).toEqual(['up', 'over', 'blur'])
   })
 
   it('icon-button/keyboard: Tab focuses the icon button; Enter and Space press it', async () => {

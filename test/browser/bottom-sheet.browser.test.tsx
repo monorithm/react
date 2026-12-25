@@ -30,6 +30,7 @@ let bundle = ''
  */
 const ENTRY = `
 import { createElement as h } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { BottomSheet } from '${ROOT}/src/components/bottom-sheet/bottom-sheet'
 import { MomentProvider } from '${ROOT}/src/contexts/moment-context'
@@ -38,10 +39,12 @@ window.mountSheet = (attrs, props) => {
   const host = document.getElementById('app')
   for (const [k, v] of Object.entries(attrs)) host.setAttribute(k, v)
   const items = Array.from({ length: 40 }, (_, i) => h('li', { key: i, style: { padding: '12px 0' } }, 'Comment ' + (i + 1)))
-  createRoot(host).render(
+  const root = createRoot(host)
+  // Without flushSync, the function returns before React changes the page.
+  flushSync(() => root.render(
     h(MomentProvider, { onMoment: (e) => window.__moments.push({ moment: e.moment, source: e.source, t: performance.now() }) },
       h(BottomSheet, { title: 'Comments', count: 40, defaultOpen: true, footer: h('input', { 'aria-label': 'Add a comment' }), ...props },
-        h('ul', null, items))))
+        h('ul', null, items)))))
 }
 `
 
@@ -440,16 +443,23 @@ function Refused() {
   const [open, setOpen] = useState(false)
   return <Sheet name="Refused" open={open} onOpenChange={(next) => (window.asked = (window.asked ?? 0) + 1, next && setOpen(true))}>{rows(40)}</Sheet>
 }
+const Brief = () => {
+  const [open, setOpen] = useState(false)
+  return <><button type="button" onClick={() => setOpen(true)}>Brief</button>{open ? <BottomSheet title="Brief" layout="auto" open onOpenChange={setOpen}>{rows(3)}</BottomSheet> : null}</>
+}
 const cells = {
   short: <Sheet name="Short">{rows(3)}</Sheet>,
   medium: <Sheet name="Medium" footer={send}>{rows(9)}</Sheet>,
   long: <Sheet name="Long" footer={send}>{rows(40)}</Sheet>,
   full: <Sheet name="Options" defaultSnap="full" footer={send}>{rows(9)}</Sheet>,
   field: <Sheet name="Edit"><div style={{ height: 600 }}><input aria-label="Name" /></div></Sheet>,
+  form: <Sheet name="Form" footer={send}>{Array.from({ length: 8 }, (_, i) => <label key={i} style={{ display: 'block', height: 76 }}>Label {i + 1}<input style={{ display: 'block', height: 44 }} /></label>)}</Sheet>,
   note: <Sheet name="Note" footer={<input aria-label="Add a note" />}>{rows(3)}</Sheet>,
   search: <Search />,
   refused: <Refused />,
   side: <Sheet name="Side" layout="auto">{rows(3)}</Sheet>,
+  // The app renders this sheet only while it is open.
+  brief: <Brief />,
 }
 `
 /** Chrome with no screen has no keyboard. The page gives the change of the visual viewport that a phone gives. */
@@ -462,7 +472,7 @@ window.keyboard = (height) => { viewport.height = innerHeight - height; viewport
 describe('Bottom sheet in Chrome: the height of the content', () => {
   let client: Client
   beforeAll(async () => {
-    const cells = Object.fromEntries(['short', 'medium', 'long', 'full', 'field', 'note', 'search', 'refused', 'side'].map((id) => [id, 'data-density="touch"']))
+    const cells = Object.fromEntries(['short', 'medium', 'long', 'full', 'field', 'form', 'note', 'search', 'refused', 'side', 'brief'].map((id) => [id, 'data-density="touch"']))
     client = await openClient(cells, CONTENTS, KEYBOARD)
   }, 60_000)
   afterAll(() => client?.browser.close())
@@ -602,6 +612,24 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     }
   })
 
+  it('bottom-sheet/focus-field: above the keyboard, the field is in the middle of the content, with its label and the next field in view', async () => {
+    const { phone, rest, part } = await openSheet('Form')
+    await phone.getByLabel('Label 4').focus()
+    await phone.evaluate(() => (window as unknown as { keyboard: (px: number) => void }).keyboard(336))
+    await rest()
+    const [content, header, footer] = [await part('content'), await part('header'), await part('footer')]
+    const [label, field, next] = [await phone.getByText('Label 4').boundingBox(), await phone.getByLabel('Label 4').boundingBox(), await phone.getByLabel('Label 5').boundingBox()]
+    expect((field?.y ?? 0) + 22).toBeCloseTo((content.top + content.bottom) / 2, 0)
+    expect(label?.y).toBeGreaterThanOrEqual(header.bottom)
+    expect(next?.y).toBeLessThan(footer.top)
+    // The first and the last field stay where the content ends.
+    await phone.getByLabel('Label 8').focus()
+    await phone.evaluate(() => (window as unknown as { keyboard: (px: number) => void }).keyboard(300))
+    await rest()
+    const last = await phone.getByLabel('Label 8').boundingBox()
+    expect((last?.y ?? 0) + 44).toBeLessThanOrEqual((await part('footer')).top)
+  })
+
   it('bottom-sheet/keyboard-order: a short sheet with an input goes up by the height of the keyboard', async () => {
     const { phone, rest, part } = await openSheet('Note')
     const height = await rest()
@@ -646,6 +674,8 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
       await page.waitForTimeout(100)
       expect(await at()).toEqual([y, 'auto', Number(entries) + 1])
     }
+    // The last way is Back: the page is at its own entry at once, not at a new entry of the sheet that closed.
+    expect(await page.evaluate(() => history.state)).toBe(null)
     // The browser still brings back the position after a different page of the app.
     await page.evaluate(() => (scrollTo(0, 900), history.pushState({}, ''), scrollTo(0, 0)))
     await page.goBack()
@@ -656,7 +686,7 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
    * A page with a side sheet, and an app with more pages: each one is an entry of the history with its own scroll position. The
    * page has an address: a page with no address cannot load again, and it has no history in WebKit.
    */
-  async function sideApp() {
+  async function sideApp(only?: string[]) {
     const first = await client.open()
     const script = await first.evaluate(() => {
       // The app is the largest script. It must not run in the head, where the body is not there.
@@ -669,6 +699,7 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     const page = await client.browser.newPage({ viewport: { width: 1024, height: 600 } })
     await page.route('http://sheet.test/**', (route) => route.fulfill({ contentType: 'text/html', body: html }))
     const start = async () => {
+      if (only) await page.evaluate((ids) => void Object.assign(window, { only: ids }), only)
       await page.addScriptTag({ content: script })
       await page.evaluate(() => (document.body.style.minHeight = '3000px'))
     }
@@ -680,7 +711,12 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
         await page.reload()
         await start()
       },
-      at: () => page.evaluate(() => [scrollY, history.scrollRestoration, (history.state as { page?: string } | null)?.page ?? 'list']),
+      /** The entry `list` has no state. A different state shows that the page is still at the entry of a sheet. */
+      at: () =>
+        page.evaluate(() => {
+          const state = history.state as { page?: string } | null
+          return [scrollY, history.scrollRestoration, state ? (state.page ?? 'sheet') : 'list']
+        }),
       openSide: async () => {
         await page.getByRole('button', { name: 'Side', exact: true }).click()
         await page.getByRole('dialog').waitFor()
@@ -725,6 +761,35 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
       await page.goBack()
       await expect.poll(at, { message: way }).toEqual([40, 'auto', 'list'])
     }
+  })
+
+  it('bottom-sheet/web-back: a Back immediately after the close goes to the page before', async () => {
+    for (const way of ['app', 'user'] as const) {
+      const { page, at, openSide, visit } = await sideApp()
+      await visit(50)
+      await openSide()
+      // A button of the app closes the sheet and goes back, or the user presses Escape and then Back.
+      if (way === 'app') await page.evaluate(() => (document.querySelector<HTMLElement>('[role="dialog"] [data-mono="icon-button"]')!.click(), history.back()))
+      else {
+        await page.keyboard.press('Escape')
+        await page.goBack()
+      }
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await expect.poll(at, { message: way }).toEqual([50, 'auto', 'list'])
+      await page.waitForTimeout(700)
+      expect([way, ...(await at())]).toEqual([way, 50, 'auto', 'list'])
+    }
+  })
+
+  it('bottom-sheet/web-back: a reload goes past the entry of a sheet that the app renders only while it is open', async () => {
+    const { page, at, visit, reload } = await sideApp(['brief'])
+    await visit(60)
+    await page.getByRole('button', { name: 'Brief' }).click()
+    await page.getByRole('dialog').waitFor()
+    await reload()
+    await expect.poll(at).toEqual([0, 'auto', 'next'])
+    await page.goBack()
+    await expect.poll(at).toEqual([60, 'auto', 'list'])
   })
 
   it('bottom-sheet/web-back: each page keeps its own scroll mode', async () => {

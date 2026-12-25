@@ -12,8 +12,9 @@ import { useTextError } from '../combobox/combobox.error'
 import { type ComboboxFieldProps, ComboboxFrame } from '../combobox/combobox.field'
 import { axesOf, NO_AXES } from '../combobox/combobox.popup'
 import { useSystemPicker } from '../select/select.native'
+import { Tooltip } from '../tooltip/tooltip'
 import { Calendar, viewOf } from './date-picker.calendar'
-import { clampDay, currentDay, isWhole } from './date-picker.iso'
+import { clampDay, currentDay, dayOf, isWhole } from './date-picker.iso'
 import type { DatePickerWeekday } from './date-picker.locale'
 import { SystemMarks, useSystemInput } from './date-picker.native'
 import { CalendarPopup } from './date-picker.popup'
@@ -27,11 +28,17 @@ export interface DatePickerProps extends ComboboxFieldProps {
   defaultValue?: string | null
   /** Called at the change of the date. null: the field is empty, or its text is not a permitted date. A reset has no moment. */
   onValueChange?: (value: string | null) => void
-  /** The first permitted day, in ISO 8601 (date-picker/limits). */
+  /**
+   * The first permitted day, in ISO 8601 (date-picker/limits). When it moves past the date, for example with the first day of a
+   * stay, the form does not send, and the field shows the error (date-picker/value).
+   */
   min?: string
-  /** The last permitted day, in ISO 8601 (date-picker/limits). */
+  /** The last permitted day, in ISO 8601 (date-picker/limits). It stops the form as `min` does. */
   max?: string
-  /** Tells that a day is not available, for example a day with no delivery (date-picker/limits). */
+  /**
+   * Tells that a day is not available, for example a day with no delivery (date-picker/limits). It stops the form only for a date
+   * that the user selected: a saved date stays, also when the app gets the list of the days later (date-picker/value).
+   */
   isDateUnavailable?: (date: string) => boolean
   /**
    * The locale of the names, the digits, and the sequence (date-picker/locale). The default is the locale of the runtime.
@@ -83,8 +90,9 @@ export function DatePicker(props: DatePickerProps) {
   // the system is complete: its error shows immediately.
   const textError = useTextError({ root: focus.root, input, wrong, form })
   const shows = textError.shown || (native && isWhole(typed?.iso))
+  const own = wrong && shows ? state.problem(typed ? typed.iso : selected) : undefined
   // The error of the app is about the date that it got. It is not about a text with no date.
-  const error = disabled ? undefined : wrong ? (shows ? state.problem(typed?.iso ?? null) : undefined) : props.error
+  const error = disabled ? undefined : typed && wrong ? own : (props.error || own)
   /** The user ends the typing: a date shows with the month as a word, and a wrong text stays with its error. */
   const settle = () => {
     // A text that is not a date stays while the field is disabled.
@@ -101,7 +109,7 @@ export function DatePicker(props: DatePickerProps) {
     focus,
     onChange: (next) => {
       if (next) {
-        const now = props.today ?? currentDay()
+        const now = dayOf(props.today) ?? currentDay()
         setAxes(axesOf(box.current, input.current))
         setToday(now)
         setView(viewOf(formats, selected ?? clampDay(now, limits), 1))
@@ -184,9 +192,11 @@ export function DatePicker(props: DatePickerProps) {
           <SystemMarks placeholder={typed || selected ? undefined : state.placeholder} />
         ) : (
           <Base.Root open={open} onOpenChange={change} triggerId={triggerId}>
-            <Base.Trigger id={triggerId} disabled={focus.off} aria-disabled={focus.held || undefined} data-part="open" aria-label={messages.open} className={datePickerButton}>
-              <IconChevron />
-            </Base.Trigger>
+            <Tooltip label={messages.open}>
+              <Base.Trigger id={triggerId} disabled={focus.off} aria-disabled={focus.held || undefined} data-part="open" aria-label={messages.open} className={datePickerButton}>
+                <IconChevron />
+              </Base.Trigger>
+            </Tooltip>
             <CalendarPopup axes={axes} focus={focus} anchor={box} labelledBy={labelId}>
               <Calendar
                 formats={formats}

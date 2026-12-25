@@ -25,10 +25,9 @@ const part = (name: string) => document.querySelector(`[data-part="${name}"]`)
 const isOpen = () => input().getAttribute('aria-expanded') === 'true'
 const option = (name: string) => screen.getByRole('option', { name })
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
-/** A phone. The result turns it: then the window has the width of a tablet. */
-function phone() {
+/** A phone in portrait, or in landscape. The result turns it: a phone in landscape has the width of a tablet. */
+function phone(narrow = true) {
   const listeners = new Set<() => void>()
-  let narrow = true
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: narrow && query === '(width < 768px)',
     addEventListener: (_type: string, run: () => void) => listeners.add(run),
@@ -36,7 +35,7 @@ function phone() {
   }))
   return () =>
     act(() => {
-      narrow = false
+      narrow = !narrow
       for (const run of listeners) run()
     })
 }
@@ -441,6 +440,33 @@ describe('MultiCombobox', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect([chips(), input().tagName, document.activeElement]).toEqual([['Coast'], 'INPUT', input()])
+  })
+
+  it('multi-combobox/screen: after a phone turns, the text of the search goes away with the list, and Tab goes to the next field', async () => {
+    const turn = phone()
+    const user = userEvent.setup()
+    const calls: string[] = []
+    render(
+      <>
+        <Regions container={undefined} onFocus={() => calls.push('focus')} onBlur={() => calls.push('blur')} />
+        <input aria-label="After" />
+      </>,
+    )
+    await user.click(input())
+    const search = within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('combobox')
+    await user.type(search, 'coa')
+    turn()
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await wait(50)
+    expect([input().tagName, input().value, document.activeElement]).toEqual(['INPUT', '', input()])
+    // The list is open in the popover, and the phone turns back.
+    await user.keyboard('{ArrowDown}')
+    await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(1))
+    turn()
+    await user.tab()
+    await wait(50)
+    expect([document.activeElement?.getAttribute('aria-label'), calls]).toEqual(['After', ['focus', 'blur']])
   })
 
   it('multi-combobox/screen: two fast keys on the closed field are in the search, in their sequence', async () => {

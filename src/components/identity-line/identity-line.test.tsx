@@ -43,6 +43,25 @@ describe('Identity line', () => {
     expect([avatar().dataset.size, avatar().dataset.variant]).toEqual(['md', 'organization'])
   })
 
+  it('identity-line/verified: the sign comes after the name, and assistive technology reads its meaning', async () => {
+    const { container, rerender } = render(<IdentityLine name="Alex Kim" handle="@alexkim" verified />)
+    const sign = screen.getByRole('img', { name: 'Verified account' })
+    const part = (name: string) => container.querySelector(`[data-part="${name}"]`) as HTMLElement
+    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    expect([follows(part('name'), sign), follows(sign, part('handle')), part('name').contains(sign)]).toEqual([true, true, false])
+    expect(part('name').textContent).toBe('Alex Kim')
+    expect(await violations(container)).toEqual([])
+    rerender(<IdentityLine name="Alex Kim" handle="@alexkim" />)
+    expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  it('identity-line/verified: the sign is a part of the name of a link, with the text of the app', async () => {
+    const { container } = render(<IdentityLine name="North Studio" handle="@north" href="#north" verified verifiedLabel="Verified seller" />)
+    // jsdom has no layout, and it removes the space before the sign. The browser test examines the full name.
+    expect(screen.getByRole('link', { name: /^North Studio ?Verified seller @north$/ })).toBe(container.firstElementChild)
+    expect(await violations(container)).toEqual([])
+  })
+
   it('identity-line/link: the full line is one link with the name and the handle as its name', async () => {
     const { container } = render(<IdentityLine name="Alex Kim" handle="@alexkim" href="#alex" />)
     const link = screen.getByRole('link', { name: 'Alex Kim @alexkim' })

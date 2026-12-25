@@ -52,6 +52,7 @@ describe('Chip', () => {
       'chip/menu-moment', 'chip/no-direct-feedback', 'chip/gap', 'chip/clear', 'chip/tv', 'chip/tv-keys', 'chip/xr',
       'chip/input-role', 'chip/input-look', 'chip/input-remove', 'chip/input-target', 'chip/input-keyboard', 'chip/input-focus',
       'chip/input-disabled', 'chip/input-moment', 'chip/trigger', 'chip/long-label', 'chip/set-focus',
+      'chip/forced-colors',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })

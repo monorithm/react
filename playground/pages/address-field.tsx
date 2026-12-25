@@ -131,6 +131,15 @@ export default function AddressFieldPage() {
       <Section title="The country sets the fields" column>
         <Delivery />
       </Section>
+      <Section title="An error of the server" column>
+        <AddressField
+          label="Delivery address"
+          formats={formats}
+          locale="en-DE"
+          defaultValue={{ country: 'DE', values: { name: 'Sam Lee', line1: '12 Long Street', postalCode: '10115', city: 'Berlin', phone: '+4930123456' } }}
+          errors={{ postalCode: 'We do not deliver to this postal code.' }}
+        />
+      </Section>
       <Section title="Disabled" column>
         <AddressField label="Billing address" formats={formats} defaultValue={{ country: 'DE', values: { name: 'Sam Lee', line1: '12 Long Street', postalCode: '10115', city: 'Berlin' } }} disabled disabledReason="The invoice has this address. Make a new invoice to change it." />
       </Section>

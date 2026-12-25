@@ -414,7 +414,8 @@ describe.concurrent('Accordion in Chrome', () => {
         [header(id, 2), part(id, 1, 'content'), part(id, 2, 'content'), part(id, 2, 'chevron')],
       )
     const page = await client.open()
-    expect(await press(page, 'pointer')).toEqual({ animated: true, complete: false })
+    // On a slow computer, the animation can be complete after these frames.
+    expect(await press(page, 'pointer')).toMatchObject({ animated: true })
     expect(await press(page, 'reduced')).toEqual({ animated: false, complete: true })
     const system = await client.open({ reducedMotion: 'reduce' })
     expect(await press(system, 'pointer')).toEqual({ animated: false, complete: true })

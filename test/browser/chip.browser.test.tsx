@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Chip } from '@monorithm/react/components/chip/chip'
 import { ChipGroup } from '@monorithm/react/components/chip/chip.group'
 import { box, cell, openPage, style } from './harness'
+import { forceColors, styles } from './navigation'
 
 let browser: Browser
 let page: Page
@@ -474,12 +475,25 @@ describe('Chip in Chrome', () => {
       const chip = `#${id} .short`
       expect((await box(page, chip)).height).toBe(height)
       const remove = await box(page, part(chip, 'remove'))
-      expect([remove.width, remove.height]).toEqual([button, button])
+      // Firefox gives a part of a pixel more or less.
+      for (const size of [remove.width, remove.height]) expect(size).toBeCloseTo(button, 3)
       expect([await style(page, chip, 'background-color'), await style(page, chip, 'color'), await style(page, chip, 'border-radius')]).toEqual([fill, label, '6px'])
       const long = await box(page, `#${id} .long`)
       expect(long.height).toBeGreaterThan(height)
       expect(long.width).toBeLessThanOrEqual(304)
     }
+  })
+
+  it('chip/forced-colors: an outline shows the edge of an input chip, and a filter that is on has its check', async () => {
+    const chip = '#input-pointer .short'
+    const edge = () => styles(page, [chip, 'outline-style'], [chip, 'outline-width'], [chip, 'outline-color'])
+    expect((await edge())[0]).toBe('none')
+    const { CanvasText } = await forceColors(page)
+    expect(await edge()).toEqual(['solid', '1px', CanvasText])
+    // The two filters have the same border, thus the check is the sign.
+    const checks = await Promise.all(['on', 'off'].map((name) => page.locator(part(`#states-pointer .${name}`, 'check')).filter({ visible: true }).count()))
+    expect(checks).toEqual([1, 0])
+    await page.emulateMedia({ forcedColors: 'none' })
   })
 
   it('chip/input-target: the target of the button is 24 px for pointer and 44 px for touch', async () => {

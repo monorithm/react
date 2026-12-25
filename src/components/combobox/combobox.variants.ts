@@ -36,9 +36,12 @@ export const comboboxInput = [
   'placeholder:text-mono-fg-muted disabled:cursor-not-allowed truncate',
 ].join(' ')
 
-/** The trigger of the full-screen search: the look of the input. The target is the full box (combobox/screen). */
+/**
+ * The trigger of the full-screen search: the look of the input. The target is the full box (combobox/screen). A long value
+ * wraps, and the box grows: at a large text size, the full value stays in view.
+ */
 export const comboboxTrigger = [
-  'min-w-0 flex-1 self-stretch truncate px-(--mono-combobox-field-padding) text-start text-mono-body outline-none cursor-pointer',
+  'min-w-0 flex-1 self-stretch wrap-break-word px-(--mono-combobox-field-padding) py-px text-start text-mono-body outline-none cursor-pointer',
   'text-mono-fg data-[placeholder]:text-mono-fg-muted disabled:cursor-not-allowed',
   "after:absolute after:inset-0 after:content-['']",
 ].join(' ')
@@ -140,17 +143,19 @@ export const comboboxOptionHeight = {
   plain: '[--cb-option-height:var(--mono-combobox-option-min-height)]',
   path: '[--cb-option-height:var(--mono-combobox-option-path-min-height)]',
 } as const
-export const comboboxOptionText = 'min-w-0 flex-1'
+/** The name, the note, and the lock. A note that does not fit next to the name goes below it: the name does not break in its words. */
+export const comboboxOptionContent = 'flex min-w-0 flex-1 flex-wrap items-center gap-x-(--mono-combobox-option-gap)'
+export const comboboxOptionText = 'min-w-[min(100%,6em)] flex-1'
 /** The name. A locked option has the second text color (combobox/locked). A name with its own language has the line height of its script. */
 export const comboboxName = 'leading-(--mono-line-height-body) text-mono-fg in-data-[disabled]:text-mono-fg-2 wrap-break-word'
 /** The matched part of the name: the bold weight and the strong text color, no other color (combobox/match-sign). */
 export const comboboxHit = 'font-mono-bold text-mono-fg-strong'
 // combobox/path: on the selected fill, the muted text color has a contrast of less than 4.5 to 1.
 const muted = 'not-in-data-[highlighted]:text-mono-fg-muted in-data-[highlighted]:text-mono-fg-2'
-export const comboboxPath = `truncate text-mono-caption ${muted}`
-export const comboboxDetail = `shrink-0 text-mono-small tabular-nums ${muted}`
+export const comboboxPath = `wrap-break-word text-mono-caption ${muted}`
+export const comboboxDetail = `min-w-0 wrap-break-word text-mono-small tabular-nums ${muted}`
 export const comboboxLock =
-  'inline-flex shrink-0 items-center gap-(--mono-combobox-lock-gap) text-mono-caption text-mono-warning-text [&>svg]:size-(--mono-combobox-lock-icon)'
+  'inline-flex min-w-0 items-center gap-(--mono-combobox-lock-gap) wrap-anywhere text-mono-caption text-mono-warning-text [&>svg]:size-(--mono-combobox-lock-icon) [&>svg]:shrink-0'
 export const comboboxCheck = 'inline-flex size-(--mono-size-icon) shrink-0 items-center justify-center text-mono-accent-text [&>svg]:size-full'
 
 /** The message in the list: no result, loading, or an error (combobox/no-result, combobox/loading, combobox/list-error). */

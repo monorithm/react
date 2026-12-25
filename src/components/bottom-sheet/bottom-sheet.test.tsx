@@ -168,7 +168,7 @@ describe('BottomSheet', () => {
       'bottom-sheet/web-back', 'bottom-sheet/web-height', 'bottom-sheet/tv', 'bottom-sheet/tv-close', 'bottom-sheet/car',
       'bottom-sheet/watch', 'bottom-sheet/xr', 'bottom-sheet/xr-close',
       'bottom-sheet/lost-origin', 'bottom-sheet/layout-focus', 'bottom-sheet/overlay', 'bottom-sheet/focus-view',
-      'bottom-sheet/lines', 'bottom-sheet/close-refused',
+      'bottom-sheet/lines', 'bottom-sheet/close-refused', 'bottom-sheet/focus-field',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
   })
@@ -1635,19 +1635,65 @@ describe('BottomSheet', () => {
     expect(screen.getByRole('region').className).not.toContain('z-(--mono-layer-dialog)')
   })
 
-  it('bottom-sheet/focus-view: in Safari on a phone, a field is above the window for the first frame of its focus', () => {
+  it('bottom-sheet/focus-field: in Safari on a phone, a field is above the window until the first frame of its focus is over', async () => {
     fakeClock()
     vi.stubGlobal('CSS', { supports: (name: string) => name === '-webkit-touch-callout' })
     render(<Comments defaultOpen />)
     const input = screen.getByRole('textbox', { name: 'Add a comment' })
-    act(() => input.focus())
-    // Safari does not move the window for a field that is above it. The sheet makes the space for the keyboard.
-    expect(input.style.translate).toBe('0px -200vh')
+    input.style.translate = '1px'
+    // Safari does not move the window for a field that is above it. The sheet makes the space for the keyboard. Safari reads the
+    // position at the end of the frame. The app can give the focus a second time before that.
+    act(() => {
+      input.focus()
+      input.blur()
+      input.focus()
+    })
+    const inFrame: string[] = []
+    requestAnimationFrame(() => inFrame.push(input.style.translate))
     advance(20)
-    expect(input.style.translate).toBe('')
+    expect(inFrame).toEqual(['0px -200vh'])
+    // After the timers of each focus, the field has its own style again.
+    await act(() => new Promise((done) => setTimeout(done, 20)))
+    expect(input.style.translate).toBe('1px')
   })
 
-  it('bottom-sheet/focus-view: in a different browser, a field stays at its place at the focus', () => {
+  it('bottom-sheet/focus-field: above the keyboard, a field goes to the middle of the content, and a high field only into view', async () => {
+    const viewport = Object.assign(new EventTarget(), { height: 768, offsetTop: 0, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    const nearest = vi.fn()
+    HTMLElement.prototype.scrollIntoView = nearest
+    render(
+      <BottomSheet title="Delivery" layout="bottom" history={false} defaultOpen>
+        <input aria-label="Street" />
+        <input aria-label="City" />
+        <textarea aria-label="Note" />
+      </BottomSheet>,
+    )
+    const content = part('content')
+    const scroll = scrollable(content)
+    const place = (el: Element, top: number, height: number) => vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 400, height))
+    place(content, 100, 300)
+    const [street, city, note] = ['Street', 'City', 'Note'].map((name) => place(screen.getByRole('textbox', { name }), 0, 0) && screen.getByRole('textbox', { name })) as [HTMLElement, HTMLElement, HTMLElement]
+    place(street, 330, 40)
+    act(() => street.focus())
+    expect(scroll.top).toBe(0)
+    act(() => void Object.assign(viewport, { height: 468 }).dispatchEvent(new Event('resize')))
+    // The middle of the field is at 350 px, and the middle of the content is at 250 px.
+    expect(scroll.top).toBe(100)
+    // Safari, with the keyboard open: the next field.
+    vi.stubGlobal('CSS', { supports: (name: string) => name === '-webkit-touch-callout' })
+    place(city, 280, 40)
+    act(() => city.focus())
+    await waitFor(() => expect(scroll.top).toBe(150))
+    nearest.mockClear()
+    place(note, 380, 160)
+    act(() => note.focus())
+    await waitFor(() => expect(nearest.mock.contexts).toEqual([note]))
+    expect(nearest).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(scroll.top).toBe(150)
+  })
+
+  it('bottom-sheet/focus-field: in a different browser, a field stays at its place at the focus', () => {
     fakeClock()
     vi.stubGlobal('CSS', { supports: () => false })
     render(<Comments defaultOpen />)

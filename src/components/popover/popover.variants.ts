@@ -1,6 +1,7 @@
 // The look of the Popover (contract: popover). The tokens give the colors and the text sizes, and --mono-popover-*
 // gives the geometry (components.css).
 import { cx } from '@monorithm/react/lib/cx'
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 /** md: a small task. lg: a list, for example the notifications (popover/width). */
@@ -11,7 +12,7 @@ export const popoverPositioner = 'outline-none'
 
 /**
  * popover/trigger-look: while the popover is open, a button of the language keeps its hover look. It does not read data-popup-open:
- * a tooltip on the trigger also sets it, while only the tip shows.
+ * a tooltip of Base UI on the trigger also sets it, while only the tip shows.
  */
 export const popoverTrigger = [
   '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar],[data-mono=chip])]:bg-[color:var(--btn-fill-hover,var(--btn-fill,transparent))]',
@@ -35,6 +36,8 @@ const surface = [
   // popover/motion-reduced: no move and no scale. The fade stays.
   'motion-reduce:[--pop-still-scale:1] motion-reduce:[--pop-still-move:0px]',
   '[[data-motion=reduced]_&]:[--pop-still-scale:1] [[data-motion=reduced]_&]:[--pop-still-move:0px]',
+  // popover/forced-colors: the browser removes the shadow. An outline then shows the edge.
+  EDGE,
   // The surface gets the focus when its content has no control.
   FOCUS,
 ].join(' ')

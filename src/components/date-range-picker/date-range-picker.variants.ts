@@ -17,12 +17,13 @@ export const rangeTrigger = [
   fieldBox,
   boxFocus,
   'flex w-full min-h-(--mono-size-control-md) min-w-0 items-center gap-(--mono-date-range-picker-field-icon-gap)',
-  'px-(--mono-date-range-picker-field-padding) text-start text-mono-body outline-none',
+  'px-(--mono-date-range-picker-field-padding) py-px text-start text-mono-body outline-none',
   'not-data-[disabled]:cursor-pointer data-[disabled]:cursor-not-allowed',
 ].join(' ')
 export const rangeIcon = 'flex shrink-0 items-center text-mono-fg-2 [&>svg]:size-(--mono-size-icon)'
 export const rangeChevron = 'flex shrink-0 items-center text-mono-fg-muted [&>svg]:size-(--mono-size-icon)'
-export const rangeText = `min-w-0 flex-1 truncate text-mono-fg tabular-nums data-[placeholder]:text-mono-fg-muted ${textOfLocale}`
+/** The dates wrap, and the field grows: at a large text size, the two dates stay in view (date-range-picker/field). */
+export const rangeText = `min-w-0 flex-1 wrap-break-word text-mono-fg tabular-nums data-[placeholder]:text-mono-fg-muted ${textOfLocale}`
 /** The dates have the language of the locale. Thus they have the line height of its script, also in a page in a different language. */
 export const rangeDates = 'leading-(--mono-line-height-body)'
 
@@ -37,7 +38,7 @@ export const rangePresets = [
   'border-e-(length:--mono-date-range-picker-divider-width) border-mono-line-subtle',
 ].join(' ')
 export const rangePreset = [
-  'min-h-(--mono-size-control-md) shrink-0 rounded-mono-sm px-(--mono-date-range-picker-preset-padding-inline) text-start text-mono-small',
+  'min-h-(--mono-size-control-md) shrink-0 rounded-mono-sm px-(--mono-date-range-picker-preset-padding-inline) py-1 text-start text-mono-small',
   'not-aria-pressed:text-mono-fg aria-pressed:bg-mono-selected aria-pressed:font-mono-strong aria-pressed:text-mono-fg-strong',
   'not-disabled:cursor-pointer not-disabled:not-aria-pressed:hover:bg-mono-hover disabled:cursor-not-allowed disabled:opacity-(--mono-opacity-disabled)',
   // date-range-picker/forced-colors: the browser removes the fill. The system colors then show the selected preset.

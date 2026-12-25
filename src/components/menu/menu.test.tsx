@@ -884,6 +884,35 @@ describe('Menu', () => {
     expect(element.getAttribute('aria-expanded')).toBe('true')
   })
 
+  it.each(['menu', 'action-sheet'] as const)('menu/trigger-tooltip: a trigger with only an icon shows its name, or the reason, with the container %s', async (container) => {
+    const user = userEvent.setup()
+    const menu = (props: Partial<MenuProps>) => <Menu {...({ label: 'More actions', icon: <Dots />, container, items: [{ label: 'Print' }], ...props } as MenuProps)} />
+    const { rerender } = render(menu({}))
+    const texts = () => screen.queryAllByRole('tooltip', { hidden: true }).map((el) => el.textContent)
+    await user.tab()
+    expect(texts()).toEqual(['More actions'])
+    // The name is in the trigger already: assistive technology reads it one time.
+    const element = screen.getByRole('button', { name: 'More actions' })
+    expect(element.hasAttribute('aria-describedby')).toBe(false)
+    await user.click(element)
+    await waitFor(() => expect(element.getAttribute('aria-expanded')).toBe('true'))
+    expect(texts()).toEqual([])
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(element))
+    // The app moves the focus back, thus no tip shows.
+    expect(texts()).toEqual([])
+    act(() => element.blur())
+    rerender(menu({ disabled: true, disabledReason: 'Select a row first' }))
+    await user.tab()
+    expect(texts()).toEqual(['Select a row first'])
+    expect(screen.getByRole('button', { name: 'More actions', description: 'Select a row first' })).toBe(element)
+    // A trigger that shows its label needs no tip.
+    act(() => element.blur())
+    rerender(menu({ icon: undefined }))
+    await user.tab()
+    expect([document.activeElement?.textContent, texts()]).toEqual([expect.stringContaining('More actions'), []])
+  })
+
   it.each(['menu', 'action-sheet'] as const)('menu/trigger: an open tooltip does not give the look of an open menu, with the container %s', async (container) => {
     render(
       <Tooltip label="All the actions">

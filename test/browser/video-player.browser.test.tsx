@@ -221,6 +221,16 @@ describe('Video player in Chrome', () => {
     const b = await root().boundingBox()
     expect([b?.width, b?.height, await root().evaluate((el) => getComputedStyle(el).borderRadius)]).toEqual([...size, '0px'])
     await expect.poll(() => part('full').getAttribute('aria-label')).toBe('Exit full screen')
+    // tooltip/layer and tooltip/stay: the tip of a control is above the video, and the pointer can go onto it. The browser makes
+    // each element out of the full screen inert.
+    await part('sound').hover()
+    const tip = page.locator('[role="tooltip"]')
+    await tip.waitFor()
+    const at = (await tip.boundingBox()) as { x: number; y: number; width: number; height: number }
+    const middle = [at.x + at.width / 2, at.y + at.height / 2] as const
+    await page.mouse.move(...middle, { steps: 6 })
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[role="tooltip"]')?.textContent, middle)).toBe('Turn off sound')
     await page.keyboard.press('f')
     await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull()
   })

@@ -61,7 +61,7 @@ describe('CommandMenu', () => {
       [
         'role', 'open-keys', 'open-block', 'slash-off', 'trigger', 'focus', 'keyboard', 'escape', 'pointer', 'select', 'match', 'match-sign', 'no-result',
         'loading', 'count', 'reset', 'commands', 'danger', 'look', 'position', 'active', 'end', 'density', 'hints', 'phone', 'direction', 'motion',
-        'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'car', 'watch', 'xr',
+        'motion-reduced', 'moment', 'no-direct-feedback', 'forced-colors', 'tv', 'car', 'watch', 'xr',
       ].map((id) => `command-menu/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])

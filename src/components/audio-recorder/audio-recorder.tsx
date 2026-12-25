@@ -13,6 +13,7 @@ import { Button } from '../button/button'
 import { IconButton } from '../icon-button/icon-button'
 import { Announcer } from '../progress/progress.announcer'
 import { Spinner } from '../progress/progress.spinner'
+import { Tooltip } from '../tooltip/tooltip'
 import { useHold } from './audio-recorder.hold'
 import type { AudioRecorderError } from './audio-recorder.media'
 import { type AudioRecorderMessages, ENGLISH } from './audio-recorder.messages'
@@ -236,36 +237,38 @@ export function AudioRecorder({
       ) : (
         <span className={microphonePlace}>
           {form === 'hold' ? (
-            <Base
-              ref={microphoneRef}
-              type="button"
-              data-part="microphone"
-              data-state={state}
-              aria-label={messages.record}
-              {...handlers}
-              // A long press opens no menu: the finger records.
-              onContextMenu={(event) => event.preventDefault()}
-              // audio-recorder/error: the text above the row can move the microphone away from the finger. The browser then
-              // gives the mouse events of the touch to the text, and the field loses the focus. A hold needs no click.
-              onTouchEnd={(event) => {
-                if (!shared || !held.current || !event.cancelable) return
-                event.preventDefault()
-                held.current = false
-              }}
-              onClick={(event) => {
-                // audio-recorder/keyboard: a click with no hold is a key, a screen reader, or a switch.
-                const pressed = held.current
-                held.current = false
-                if (pressed && event.detail > 0) return
-                emit('press')
-                void start('controls')
-              }}
-              className={microphone}
-            >
-              <span aria-hidden="true" data-part="icon" className={microphoneIcon}>
-                {icon}
-              </span>
-            </Base>
+            <Tooltip label={messages.record}>
+              <Base
+                ref={microphoneRef}
+                type="button"
+                data-part="microphone"
+                data-state={state}
+                aria-label={messages.record}
+                {...handlers}
+                // A long press opens no menu: the finger records.
+                onContextMenu={(event) => event.preventDefault()}
+                // audio-recorder/error: the text above the row can move the microphone away from the finger. The browser then
+                // gives the mouse events of the touch to the text, and the field loses the focus. A hold needs no click.
+                onTouchEnd={(event) => {
+                  if (!shared || !held.current || !event.cancelable) return
+                  event.preventDefault()
+                  held.current = false
+                }}
+                onClick={(event) => {
+                  // audio-recorder/keyboard: a click with no hold is a key, a screen reader, or a switch.
+                  const pressed = held.current
+                  held.current = false
+                  if (pressed && event.detail > 0) return
+                  emit('press')
+                  void start('controls')
+                }}
+                className={microphone}
+              >
+                <span aria-hidden="true" data-part="icon" className={microphoneIcon}>
+                  {icon}
+                </span>
+              </Base>
+            </Tooltip>
           ) : (
             <IconButton ref={microphoneRef} label={messages.record} icon={icon} size="sm" onClick={() => void start('controls')} />
           )}

@@ -2,9 +2,9 @@
 // (test/browser/phone-field.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, type ReactNode, useState } from 'react'
+import { createRef, type ReactNode, StrictMode, useState } from 'react'
 import { renderToString } from 'react-dom/server'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
@@ -33,10 +33,9 @@ async function paste(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.paste(text)
 }
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
-/** A phone. The result turns it: then the window has the width of a tablet. */
-function phone() {
+/** A phone in portrait, or in landscape. The result turns it: a phone in landscape has the width of a tablet. */
+function phone(narrow = true) {
   const listeners = new Set<() => void>()
-  let narrow = true
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: narrow && query === '(width < 768px)',
     addEventListener: (_type: string, run: () => void) => listeners.add(run),
@@ -44,7 +43,7 @@ function phone() {
   }))
   return () =>
     act(() => {
-      narrow = false
+      narrow = !narrow
       for (const run of listeners) run()
     })
 }
@@ -216,6 +215,24 @@ describe('PhoneField', () => {
     expect(sent()).toBe('+12025550143')
     await reset()
     expect([country().textContent, input().value, sent()]).toEqual(['DE +49', '', ''])
+  })
+
+  it('phone-field/reset: a first number that is not complete stays, but its error goes away until the form sends again', async () => {
+    const user = userEvent.setup()
+    render(
+      <Form>
+        <Phone defaultValue="+4930" />
+      </Form>,
+    )
+    const send = () => user.click(screen.getByRole('button', { name: 'Send' }))
+    await send()
+    expect(part('error')).toBeTruthy()
+    act(() => screen.getByRole('button', { name: 'Reset' }).focus())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(part('error')).toBeNull())
+    expect(input().value).toContain('30')
+    await send()
+    expect(part('error')).toBeTruthy()
   })
 
   it('phone-field/reset: a number that the app gives at the reset stays, and it is the new first number', async () => {
@@ -776,6 +793,59 @@ describe('PhoneField', () => {
     expect([input().value, incomplete.mock.calls]).toEqual(['', [[true], [false], [true], [false]]])
   })
 
+  it('phone-field/incomplete: the app gets a message also when its own number replaces the text', async () => {
+    const user = userEvent.setup()
+    const incomplete = vi.fn()
+    const { rerender } = render(<Phone value={null} onIncompleteChange={incomplete} />)
+    await user.type(input(), '30')
+    rerender(<Phone value="+4930123456" onIncompleteChange={incomplete} />)
+    expect([input().value, incomplete.mock.calls]).toEqual(['30 123456', [[true], [false]]])
+  })
+
+  it.each([false, true])('phone-field/incomplete, phone-field/early-text: one message for a text from before the page ran (strict mode: %s)', async (strict) => {
+    const incomplete = vi.fn()
+    const field = <Phone onIncompleteChange={incomplete} />
+    const { control } = typeEarly(strict ? <StrictMode>{field}</StrictMode> : field, '30', true)
+    await wait(50)
+    expect([control.value, incomplete.mock.calls]).toEqual(['30', [[true]]])
+  })
+
+  it('phone-field/incomplete: a form in a shadow root also does not send such a number', async () => {
+    const container = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' }).appendChild(document.createElement('div'))
+    const onSend = vi.fn()
+    render(
+      <>
+        <Form onSend={onSend}>
+          <Phone />
+        </Form>
+        <Phone id="outside" name="other" form="own" />
+        <form id="own" onSubmit={onSend} />
+      </>,
+      { container },
+    )
+    const [first, second] = [...container.querySelectorAll<HTMLInputElement>('[data-part="input"]')]
+    const [form, own] = [...container.querySelectorAll('form')]
+    for (const control of [first, second]) fireEvent.change(control as Element, { target: { value: '30' } })
+    act(() => form?.requestSubmit())
+    expect([onSend.mock.calls, container.querySelectorAll('[data-part="error"]').length]).toEqual([[], 1])
+    act(() => own?.requestSubmit())
+    expect([onSend.mock.calls, container.querySelectorAll('[data-part="error"]').length]).toEqual([[], 2])
+  })
+
+  it('phone-field/error-timing: when the app stops the reset of the form, the error of the text shows as usual', async () => {
+    const user = userEvent.setup()
+    render(
+      <form onReset={(event) => event.preventDefault()}>
+        <Phone />
+        <button type="reset">Reset</button>
+      </form>,
+    )
+    await user.type(input(), '30')
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    await waitFor(() => expect(part('error')).toBeTruthy())
+    expect(input().value).toBe('30')
+  })
+
   it('phone-field/incomplete: a disabled field also has the number that is not complete, and the app gets no message', () => {
     const incomplete = vi.fn()
     const { rerender } = render(<Phone defaultValue="+4930" onIncompleteChange={incomplete} />)
@@ -968,6 +1038,24 @@ describe('PhoneField', () => {
     await user.keyboard('{Enter}')
     await waitFor(() => expect(country().textContent).toContain('+233'))
     await waitFor(() => expect(document.activeElement).toBe(input()))
+  })
+
+  it('phone-field/field-focus: after a phone turns, the focus is in the field from the start of the fade of the list', async () => {
+    const turn = phone()
+    const user = userEvent.setup()
+    render(<Phone container={undefined} />)
+    await user.click(country())
+    await search()
+    turn()
+    // The list stays in the page, the same as during its fade. jsdom has no transitions.
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', { configurable: true, value: () => [{ finished: new Promise(() => {}) }] })
+    onTestFinished(() => void Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations'))
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await wait(50)
+    expect(document.querySelector('[role="listbox"]')).toBeTruthy()
+    expect(document.activeElement).toBe(country())
+    await user.tab()
+    expect(document.activeElement).toBe(input())
   })
 
   it('phone-field/layer: in a dialog, the country list has the layer of the dialog', async () => {

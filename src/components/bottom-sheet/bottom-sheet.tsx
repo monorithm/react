@@ -172,21 +172,42 @@ const opensKeyboard = (el: EventTarget | null): boolean =>
   (el instanceof HTMLInputElement && !NO_KEYBOARD.has(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable)
 
+/** Safari on a phone or a tablet. */
+const isTouchSafari = (): boolean => typeof CSS !== 'undefined' && !!CSS.supports?.('-webkit-touch-callout', 'none')
+
+/** The fields that are above the window at this moment. */
+const held = new WeakSet<HTMLElement>()
+
 /**
- * bottom-sheet/focus-view: at the focus of a field, Safari on a phone moves the window up by the distance that the field
+ * bottom-sheet/focus-field: at the focus of a field, Safari on a phone moves the window up by the distance that the field
  * needs at that moment. The sheet goes to Full at the same time. The two moves together put the field above the window, out
- * of view. Safari does not move the window for a field that is above it. Thus the field is there for one frame, and the
- * sheet alone makes the space for the keyboard.
+ * of view. Safari does not move the window for a field that is above it. Thus the field is there for one frame, and the sheet
+ * alone makes the space for the keyboard. The field comes back after that frame, not in it: when the user goes to the field with
+ * an arrow above the keyboard, Safari reads the position at the end of the frame.
  */
-function holdWindow(field: HTMLElement) {
-  if (typeof CSS === 'undefined' || !CSS.supports?.('-webkit-touch-callout', 'none')) return
+function holdWindow(field: HTMLElement, done: () => void) {
+  if (held.has(field)) return
   const { translate } = field.style
+  held.add(field)
   field.style.translate = '0 -200vh'
-  requestAnimationFrame(() => {
-    field.style.translate = translate
-    // With the keyboard open, the height of the content does not change. Thus the field comes into view here.
-    if (keyboardInset()) field.scrollIntoView({ block: 'nearest' })
-  })
+  requestAnimationFrame(() =>
+    setTimeout(() => {
+      held.delete(field)
+      field.style.translate = translate
+      done()
+    }),
+  )
+}
+
+/**
+ * bottom-sheet/focus-field: above the keyboard, the field goes to the middle of the content. Thus its label is in view, and also
+ * the next field: the arrows above the keyboard of Safari go only to a field that is in view.
+ */
+function toMiddle(field: HTMLElement, content: HTMLElement) {
+  if (held.has(field)) return
+  field.scrollIntoView?.({ block: 'nearest' })
+  const [box, view] = [field.getBoundingClientRect(), content.getBoundingClientRect()]
+  if (box.height < view.height / 2) content.scrollTop += (box.top + box.bottom - view.top - view.bottom) / 2
 }
 
 /**
@@ -296,7 +317,7 @@ function useSheet(o: SheetOptions) {
     const content = contentRef.current
     if (!content || !kb) return
     const focused = document.activeElement
-    if (focused instanceof HTMLElement && content.contains(focused)) focused.scrollIntoView?.({ block: 'nearest' })
+    if (focused instanceof HTMLElement && content.contains(focused)) toMiddle(focused, content)
     else if (atBottom.current) content.scrollTop = content.scrollHeight
   }, [kb])
 
@@ -410,7 +431,12 @@ function useSheet(o: SheetOptions) {
      */
     onFocus: (event: FocusEvent<HTMLElement>) => {
       if (!isIn(event) || !bottom || !point) return
-      if (opensKeyboard(event.target)) holdWindow(event.target)
+      const field = event.target
+      if (opensKeyboard(field) && isTouchSafari())
+        // With the keyboard open, the height of the content does not change. Thus the field comes into view here.
+        holdWindow(field, () => {
+          if (keyboardInset() && contentRef.current?.contains(field)) toMiddle(field, contentRef.current)
+        })
       const need = opensKeyboard(event.target) ? Infinity : event.target.matches(':focus-visible') ? heightOf(event.target, contentRef.current) + kb : 0
       if (need <= point.x + 0.5) return
       const next = points.find((p) => p.x >= need) ?? points.at(-1)

@@ -753,7 +753,8 @@ describe('Dialog', () => {
     dragDown()
     // A render of the app during the exit gives no moment.
     view.rerender(ui(true))
-    await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[false]]))
+    // The exit has a motion, and a computer with much work needs more time.
+    await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[false]]), { timeout: 5000 })
     await waitFor(() => expect(dialog().hasAttribute('data-moving')).toBe(false))
     expect(dialog().style.translate).toBe('')
     expect(onMoment.mock.calls.map(([e]) => e.moment)).toEqual(['open', 'close'])

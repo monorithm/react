@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { box, style } from './harness'
+import { forceColors } from './navigation'
 
 let client: Client
 
@@ -72,7 +73,9 @@ afterAll(async () => {
 
 const MENU = '[data-mono="command-menu"] [data-part="surface"]'
 const part = (name: string) => `${MENU} [data-part="${name}"]`
-const still = (page: Page) => page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, MENU)
+/** The end of the movement. Before the first frame, the menu has the styles of the start, and it does not move. */
+const still = (page: Page) =>
+  page.waitForFunction((s) => document.querySelector(s)?.matches(':not([data-starting-style])') && document.querySelector(s)?.getAnimations().length === 0, MENU)
 async function show(page: Page, id: string) {
   await page.click(`#${id} button`)
   await page.waitForSelector(MENU)
@@ -112,7 +115,7 @@ describe.concurrent('CommandMenu in Chrome', () => {
     expect(active.y + active.height).toBeLessThanOrEqual(list.y + list.height)
   })
 
-  it('command-menu/active: the selected fill and a line of 1 px, and a command at hover becomes active', async () => {
+  it('command-menu/active and command-menu/forced-colors: the selected fill and a line of 1 px, and a command at hover becomes active', async () => {
     const look = async (page: Page, n: number) => {
       const item = page.locator(part('item')).nth(n)
       return item.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow.includes('inset') && /0px 0px 0px 1px inset/.test(getComputedStyle(el).boxShadow)])
@@ -140,6 +143,15 @@ describe.concurrent('CommandMenu in Chrome', () => {
     await light.keyboard.press('ArrowDown')
     expect(await light.$eval(part('item'), (el) => el.matches(':active:not([data-highlighted])'))).toBe(true)
     expect([await detail(), await style(light, part('item'), 'background-color')]).toEqual(['rgb(82, 82, 82)', 'rgb(224, 224, 224)'])
+    // The browser removes the fills and the shadows: an outline shows the menu, and the one active command.
+    const forced = await client.open()
+    await show(forced, 'light')
+    const outlines = (selector: string) => forced.$$eval(selector, (all) => all.map((el) => getComputedStyle(el)).map((css) => (css.outlineStyle === 'none' ? '' : `${css.outlineWidth} ${css.outlineColor}`)))
+    expect([...(await outlines(MENU)), ...(await outlines(part('item')))].filter(Boolean)).toEqual([])
+    const { CanvasText, Highlight } = await forceColors(forced)
+    expect(await outlines(MENU)).toEqual([`1px ${CanvasText}`])
+    expect((await outlines(part('item'))).filter(Boolean)).toEqual([`2px ${Highlight}`])
+    expect(await outlines(`${part('item')}[data-highlighted]`)).toEqual([`2px ${Highlight}`])
   })
 
   it('command-menu/keyboard: the active command stays active and in view when a group comes above it', async () => {

@@ -246,7 +246,13 @@ export function PhoneField(props: PhoneFieldProps) {
     props.onIncompleteChange?.(next)
   }
   const onPartial = useEffectEvent(() => tellIncomplete(partial))
-  useEffect(() => onPartial(), [partial])
+  // The first effects run before the render that has an early text, and the strict mode of React runs them two times.
+  const shown = useRef(false)
+  useEffect(() => {
+    if (shown.current === partial) return
+    shown.current = partial
+    onPartial()
+  }, [partial])
 
   // phone-field/reset: the first country and the first number come back. A number that the app gives in its own handler of
   // the reset stays.
@@ -255,7 +261,6 @@ export function PhoneField(props: PhoneFieldProps) {
     (setByApp) => {
       if (setByApp) setFirst({ ...first, value })
       else update(contentOf(defaultValue === undefined ? first.value : defaultValue, first.country))
-      textError.clear()
       setQuery('')
     },
     form,

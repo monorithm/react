@@ -102,8 +102,14 @@ export function useFocusAfter(ref: RefObject<HTMLElement | null>, near?: (elemen
     let pressed = false
     const end = new AbortController()
     for (const type of ['pointerdown', 'keydown']) element?.addEventListener(type, () => (pressed = type === 'pointerdown'), { capture: true, signal: end.signal })
+    // The strict mode of React runs this effect two times for a new component. The component does not go away then.
+    let isNew = true
+    queueMicrotask(() => {
+      isNew = false
+    })
     return () => {
       end.abort()
+      if (isNew) return
       const page = element?.ownerDocument
       const lost = page?.activeElement
       if (!page || !lost || !element.contains(lost)) return

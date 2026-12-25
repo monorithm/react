@@ -139,7 +139,7 @@ describe.concurrent('AddressField in Chrome', () => {
     await page.keyboard.type('20 12')
     await page.evaluate(() => document.querySelector<HTMLFormElement>('#light form')?.reset())
     await page.waitForFunction((input) => document.querySelector<HTMLInputElement>(input)?.value === '', phone)
-    expect(await page.inputValue(`${part('light', 'city')} input`)).toBe('')
+    await page.waitForFunction((field) => document.querySelector<HTMLInputElement>(field)?.value === '', `${part('light', 'city')} input`, { timeout: 5000 })
     expect(await focused()).toEqual(['INPUT', 'phone'])
   })
 
