@@ -14,6 +14,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { build, type Rolldown } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { BottomSheet, type BottomSheetProps } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
+import { type Client, openClient } from './bundle'
 import { buildCss } from './harness'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
@@ -332,7 +333,7 @@ describe('Bottom sheet in Chrome: the live page', () => {
     // The scrim: x / Half.
     const shown = PHONE.height - (top0 + 128)
     expect(Number(await css$('[data-part="scrim"]', 'opacity'))).toBeCloseTo(shown / (PHONE.height / 2), 2)
-    expect((await moments()).map((m) => m.moment)).toEqual(['open', 'drag-start'])
+    expect((await moments()).map((m) => m.moment)).toEqual(['open', 'drag-start', 'threshold'])
     await page.mouse.move(x, y)
     await page.waitForTimeout(80)
     await page.mouse.up()
@@ -399,7 +400,7 @@ describe('Bottom sheet in Chrome: the live page', () => {
     await page.mouse.move(x, y + 120)
     await page.waitForTimeout(80)
     await page.mouse.up()
-    expect((await moments()).map((m) => m.moment)).toEqual(['open', 'drag-start', 'close'])
+    expect((await moments()).map((m) => m.moment)).toEqual(['open', 'drag-start', 'threshold', 'close'])
     await page.waitForTimeout(800)
     expect(await page.locator('[role="dialog"]').count()).toBe(0)
   })
@@ -418,5 +419,235 @@ describe('Bottom sheet in Chrome: the live page', () => {
     expect(await page.locator('[data-part="scrim"]').count()).toBe(0)
     await liveSheet({ 'data-theme': 'dark', 'data-density': 'touch' }, {}, { width: 767, height: 700 })
     expect(await page.locator(SHEET).getAttribute('data-layout')).toBe('bottom')
+  })
+})
+
+/** Sheets with contents of different heights. Each test opens one sheet with its trigger, in its own page. */
+const CONTENTS = `
+import { useRef, useState } from 'react'
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
+const rows = (n) => Array.from({ length: n }, (_, i) => <div key={i} style={{ height: 50 }}><button style={{ height: 44 }} onClick={() => (window.pressed = i + 1)}>Row {i + 1}</button></div>)
+const Sheet = ({ name, children, ...rest }) => <BottomSheet title={name} layout="bottom" trigger={<button>{name}</button>} {...rest}>{children}</BottomSheet>
+const send = <button style={{ height: 44 }}>Send</button>
+function Search() {
+  const field = useRef(null)
+  return <Sheet name="Search" initialFocus={field}><div style={{ height: 900 }}><input ref={field} aria-label="Find" /></div></Sheet>
+}
+function Refused() {
+  const [open, setOpen] = useState(false)
+  return <Sheet name="Refused" open={open} onOpenChange={(next) => (window.asked = (window.asked ?? 0) + 1, next && setOpen(true))}>{rows(40)}</Sheet>
+}
+const cells = {
+  short: <Sheet name="Short">{rows(3)}</Sheet>,
+  medium: <Sheet name="Medium" footer={send}>{rows(9)}</Sheet>,
+  long: <Sheet name="Long" footer={send}>{rows(40)}</Sheet>,
+  full: <Sheet name="Options" defaultSnap="full" footer={send}>{rows(9)}</Sheet>,
+  field: <Sheet name="Edit"><div style={{ height: 600 }}><input aria-label="Name" /></div></Sheet>,
+  note: <Sheet name="Note" footer={<input aria-label="Add a note" />}>{rows(3)}</Sheet>,
+  search: <Search />,
+  refused: <Refused />,
+  side: <Sheet name="Side" layout="auto">{rows(3)}</Sheet>,
+}
+`
+/** Chrome with no screen has no keyboard. The page gives the change of the visual viewport that a phone gives. */
+const KEYBOARD = `<script>
+const viewport = Object.assign(new EventTarget(), { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 })
+Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true })
+window.keyboard = (height) => { viewport.height = innerHeight - height; viewport.dispatchEvent(new Event('resize')) }
+</script>`
+
+describe('Bottom sheet in Chrome: the height of the content', () => {
+  let client: Client
+  beforeAll(async () => {
+    const cells = Object.fromEntries(['short', 'medium', 'long', 'full', 'field', 'note', 'search', 'refused', 'side'].map((id) => [id, 'data-density="touch"']))
+    client = await openClient(cells, CONTENTS, KEYBOARD)
+  }, 60_000)
+  afterAll(() => client?.browser.close())
+
+  /** Opens one sheet on a phone. The page records the smallest top of the sheet in each frame. */
+  async function openSheet(name: string) {
+    const phone = await client.open({ ...PHONE, hasTouch: true })
+    await phone.evaluate(() => {
+      const look = () => {
+        const sheet = document.querySelector('[role="dialog"]')
+        const w = window as unknown as { highest: number }
+        if (sheet) w.highest = Math.min(w.highest ?? Infinity, sheet.getBoundingClientRect().top)
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await phone.getByRole('button', { name, exact: true }).tap()
+    const sheet = phone.getByRole('dialog')
+    /** The height in view, after the motion. The sheet goes through a correct place at the start of a wrong motion. */
+    const rest = async () => {
+      const top = () => sheet.evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().top))
+      let last = -1
+      for (let now = await top(); now !== last; now = await top()) {
+        last = now
+        await phone.waitForTimeout(200)
+      }
+      return last
+    }
+    const part = (id: string) => sheet.locator(`[data-part="${id}"]`).first().evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom, height: el.getBoundingClientRect().height }))
+    const line = (id: 'header' | 'footer') => sheet.locator(`[data-part="${id}"]`).evaluate((el, pseudo) => getComputedStyle(el, pseudo).display, id === 'header' ? '::after' : '::before')
+    return { phone, sheet, rest, part, line }
+  }
+
+  it('bottom-sheet/short-content: the sheet is as high as its handle, its header, and its content, and it does not go higher', async () => {
+    const { phone, sheet, rest, part, line } = await openSheet('Short')
+    const height = await rest()
+    const last = await phone.getByRole('button', { name: 'Row 3' }).locator('..').boundingBox()
+    expect((last?.y ?? 0) + (last?.height ?? 0)).toBe(PHONE.height)
+    expect(height).toBe(Math.round((await part('handle-row')).height + (await part('header')).height + 150))
+    expect(await phone.evaluate(() => innerHeight - (window as unknown as { highest: number }).highest)).toBe(height)
+    expect(await sheet.getAttribute('data-snap')).toBe('half')
+    expect(await line('header')).toBe('none')
+  })
+
+  it('bottom-sheet/short-content and bottom-sheet/lines: Full is the height of a content that is higher than Half', async () => {
+    const { phone, sheet, rest, part, line } = await openSheet('Medium')
+    expect(await rest()).toBe(PHONE.height / 2)
+    expect([await line('header'), await line('footer')]).toEqual(['block', 'block'])
+    const color = (id: string, pseudo: string, side: string) => sheet.locator(`[data-part="${id}"]`).evaluate((el, [p, s]) => getComputedStyle(el, p).getPropertyValue(`border-${s}-color`), [pseudo, side])
+    const subtle = await phone.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.color = 'var(--mono-color-role-line-subtle)'
+      return getComputedStyle(probe).color
+    })
+    expect(await color('header', '::after', 'bottom')).toBe(subtle)
+    expect(await color('footer', '::before', 'top')).toBe(subtle)
+    await phone.getByRole('button', { name: 'Resize the sheet' }).tap()
+    const height = await rest()
+    expect(await sheet.getAttribute('data-snap')).toBe('full')
+    expect(height).toBe(Math.round((await part('handle-row')).height + (await part('header')).height + 450 + (await part('footer')).height))
+    expect((await phone.getByRole('button', { name: 'Row 9' }).locator('..').boundingBox())?.y).toBe((await part('footer')).top - 50)
+    expect([await line('header'), await line('footer')]).toEqual(['none', 'none'])
+  })
+
+  it('bottom-sheet/snap-only: a sheet of the options opens at Full, at the height of its content', async () => {
+    const { sheet, rest, part } = await openSheet('Options')
+    expect(await rest()).toBe(Math.round((await part('handle-row')).height + (await part('header')).height + 450 + (await part('footer')).height))
+    expect(await sheet.getAttribute('data-snap')).toBe('full')
+  })
+
+  it('bottom-sheet/focus-view: Tab to a control behind the footer or below the screen: the sheet shows it', async () => {
+    const { phone, sheet, rest, part } = await openSheet('Long')
+    await rest()
+    const inView = async (name: string) => {
+      await rest()
+      const at = await phone.getByRole('button', { name, exact: true }).boundingBox()
+      expect(at?.y).toBeGreaterThanOrEqual((await part('header')).bottom)
+      expect((at?.y ?? 0) + (at?.height ?? 0)).toBeLessThanOrEqual((await part('footer')).top)
+      return sheet.getAttribute('data-snap')
+    }
+    const footer = (await part('footer')).top
+    // The close button, then the rows.
+    await phone.keyboard.press('Tab')
+    let row = 0
+    for (; row < 40; ) {
+      await phone.keyboard.press('Tab')
+      row += 1
+      const bottom = (await phone.getByRole('button', { name: `Row ${row}`, exact: true }).boundingBox()) ?? { y: 0, height: 0 }
+      if (bottom.y + bottom.height > footer) break
+      expect(await sheet.getAttribute('data-snap')).toBe('half')
+    }
+    expect(row).toBeGreaterThan(2)
+    expect(await inView(`Row ${row}`)).toBe('full')
+    // The last row is out of view also at Full: the content scrolls to it.
+    await phone.getByRole('button', { name: 'Send' }).focus()
+    await phone.keyboard.press('Shift+Tab')
+    expect(await inView('Row 40')).toBe('full')
+  })
+
+  it('bottom-sheet/focus-view: a press on a control that is partly in view operates it, and the sheet stays at Half', async () => {
+    const { phone, sheet, rest, part } = await openSheet('Long')
+    await rest()
+    const footer = (await part('footer')).top
+    const rowTop = async (n: number) => (await phone.getByRole('button', { name: `Row ${n}`, exact: true }).boundingBox())?.y ?? 0
+    let row = 1
+    while ((await rowTop(row)) + 44 <= footer) row += 1
+    const top = await rowTop(row)
+    expect(top).toBeLessThan(footer - 2)
+    await phone.mouse.click(30, (top + footer) / 2)
+    expect(await phone.evaluate(() => (window as unknown as { pressed: number }).pressed)).toBe(row)
+    await rest()
+    expect(await sheet.getAttribute('data-snap')).toBe('half')
+  })
+
+  it('bottom-sheet/focus-open: the field of the app gets the focus at the open, and the sheet goes to Full', async () => {
+    const { phone, sheet, rest } = await openSheet('Search')
+    await rest()
+    expect(await phone.getByLabel('Find').evaluate((el) => el === document.activeElement)).toBe(true)
+    expect(await sheet.getAttribute('data-snap')).toBe('full')
+  })
+
+  it('bottom-sheet/keyboard-order: the sheet is between the top gap and the keyboard, also after the keyboard closes', async () => {
+    const { phone, sheet, rest } = await openSheet('Edit')
+    const edges = () => sheet.evaluate((el) => [el.getBoundingClientRect().top, el.getBoundingClientRect().bottom].map(Math.round))
+    await phone.getByLabel('Name').focus()
+    for (const height of [336, 300, 0]) {
+      await phone.evaluate((px) => (window as unknown as { keyboard: (px: number) => void }).keyboard(px), height)
+      await rest()
+      // The content has 600 px: with the keyboard, the sheet is at the top gap. With no keyboard, its last pixel is at the edge.
+      const [top, bottom] = (await edges()) as [number, number]
+      if (height) expect([top, bottom], `a keyboard of ${height} px`).toEqual([16, PHONE.height - height])
+      else expect(top).toBeGreaterThan(16)
+    }
+  })
+
+  it('bottom-sheet/keyboard-order: a short sheet with an input goes up by the height of the keyboard', async () => {
+    const { phone, rest, part } = await openSheet('Note')
+    const height = await rest()
+    await phone.getByLabel('Add a note').focus()
+    await phone.evaluate(() => (window as unknown as { keyboard: (px: number) => void }).keyboard(336))
+    expect(await rest()).toBe(height + 336)
+    expect((await part('footer')).bottom).toBe(PHONE.height - 336)
+    // The rows stay between the header and the footer.
+    expect((await phone.getByRole('button', { name: 'Row 1' }).boundingBox())?.y).toBeGreaterThanOrEqual((await part('header')).bottom)
+    await phone.evaluate(() => (window as unknown as { keyboard: (px: number) => void }).keyboard(0))
+    expect(await rest()).toBe(height)
+  })
+
+  it('bottom-sheet/close-refused: a sheet that the app keeps open comes back after a drag, and it can move again', async () => {
+    const { phone, rest, part } = await openSheet('Refused')
+    expect(await rest()).toBe(PHONE.height / 2)
+    for (const times of [2, 3]) {
+      const { top } = await part('header')
+      await phone.mouse.move(100, top + 10)
+      await phone.mouse.down()
+      await phone.mouse.move(100, top + 120, { steps: 4 })
+      await phone.mouse.move(100, top + 300, { steps: 4 })
+      await phone.mouse.up()
+      await expect.poll(() => phone.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(times)
+      expect(await rest()).toBe(PHONE.height / 2)
+    }
+  })
+
+  it('bottom-sheet/web-back: the page next to a side sheet keeps its scroll position when the sheet closes', async () => {
+    const page = await client.open({ width: 1024, height: 600 })
+    await page.evaluate(() => (document.body.style.minHeight = '3000px'))
+    const at = () => page.evaluate(() => [scrollY, history.scrollRestoration, history.length])
+    const [, , entries] = await at()
+    const ways = [() => page.keyboard.press('Escape'), () => page.getByRole('button', { name: 'Close' }).click(), () => page.goBack()]
+    for (const [i, close] of ways.entries()) {
+      await page.getByRole('button', { name: 'Side', exact: true }).click()
+      await page.getByRole('dialog').waitFor()
+      // The trigger stays in view, thus the return of the focus does not move the page.
+      const y = 20 + i * 10
+      await page.evaluate((top) => scrollTo(0, top), y)
+      await close()
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await page.waitForTimeout(100)
+      expect(await at()).toEqual([y, 'auto', Number(entries) + 1])
+    }
+    // The browser still brings back the position after a different page of the app.
+    await page.evaluate(() => (scrollTo(0, 900), history.pushState({}, ''), scrollTo(0, 0)))
+    await page.goBack()
+    await expect.poll(at).toEqual([900, 'auto', Number(entries) + 1])
+  })
+
+  it('bottom-sheet/carousel: a vertical pan of the content stays with the sheet; a horizontal pan and a zoom stay with the browser', async () => {
+    const { sheet } = await openSheet('Long')
+    expect(await sheet.locator('[data-part="content"]').evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-x pinch-zoom')
   })
 })

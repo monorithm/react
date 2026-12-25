@@ -30,31 +30,34 @@ export interface SheetMeasure {
   ratio: number
   /** The height of Peek: --mono-size-sheet-peek. */
   peek: number
-  /** The height of the sheet with all its content, or 0 when the height is not known. */
+  /** The height of the sheet with all its content and with no keyboard, or 0 when the height is not known. */
   natural: number
+  /** The height of the virtual keyboard. The default is 0. */
+  kb?: number
 }
 
 /**
+ * bottom-sheet/short-content: a content that is higher than Half by less than one row (44 px) adds no second snap point.
+ * Else the sheet hides only a part of its last row.
+ */
+export const ROW = 44
+
+/**
  * The snap points of a variant, from low to high (bottom-sheet/snap-values, bottom-sheet/modal-snaps,
- * bottom-sheet/persistent-snaps). If the content is shorter than Half, the sheet has one snap point at the height of
- * the content (bottom-sheet/short-content).
+ * bottom-sheet/persistent-snaps). A sheet is never higher than its content: with a content shorter than Half, it has one
+ * snap point at the height of the content, and with a content shorter than the screen, Full is the height of the content
+ * (bottom-sheet/short-content). The content stays above the keyboard (bottom-sheet/keyboard-order).
  */
 export function snapPoints(variant: 'modal' | 'persistent', m: SheetMeasure): SnapPoint[] {
-  const full = Math.max(0, m.full)
-  const half = Math.min(full, m.viewport * m.ratio)
-  if (m.natural > 0 && m.natural < half) return [{ name: 'half', x: m.natural }]
-  const points: SnapPoint[] =
-    variant === 'persistent'
-      ? [
-          { name: 'peek', x: Math.min(m.peek, half) },
-          { name: 'half', x: half },
-          { name: 'full', x: full },
-        ]
-      : [
-          { name: 'half', x: half },
-          { name: 'full', x: full },
-        ]
-  return points
+  const top = Math.max(0, m.full)
+  const half = Math.min(top, m.viewport * m.ratio)
+  const full = m.natural > 0 ? Math.min(top, m.natural + (m.kb ?? 0)) : top
+  if (m.natural > 0 && m.natural < half + ROW) return [{ name: 'half', x: full }]
+  const points: SnapPoint[] = [
+    { name: 'half', x: half },
+    { name: 'full', x: full },
+  ]
+  return variant === 'persistent' ? [{ name: 'peek', x: Math.min(m.peek, half) }, ...points] : points
 }
 
 /** bottom-sheet/projection: the projected point P = x + v * 0.4995 s. */

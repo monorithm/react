@@ -72,7 +72,10 @@ export function SheetSurface(props: SheetSurfaceProps) {
         onPointerDown={bottom ? (event) => props.onPointerDown(event, 'content') : undefined}
         onClickCapture={props.onClickCapture}
       >
-        <div ref={props.innerRef}>{props.children}</div>
+        {/* bottom-sheet/short-content: this element has the height of the content, with the margins of its first and last child. */}
+        <div ref={props.innerRef} className="flow-root">
+          {props.children}
+        </div>
       </div>
       {props.footer ? (
         <div data-part="footer" className={bottom ? sheetFooter.bottom : sheetFooter.side}>
