@@ -272,6 +272,8 @@ export function RichTextEditor(props: RichTextEditorProps) {
             <button
               {...names}
               type="button"
+              // With its default setting, Safari goes past a native button with no tabindex.
+              tabIndex={0}
               data-part="open"
               aria-label={messages.edit(label)}
               aria-haspopup="dialog"

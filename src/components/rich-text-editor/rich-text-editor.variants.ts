@@ -1,5 +1,6 @@
 // The look of the Rich text editor (contract: ir/contracts/rich-text-editor.json). The text has the look of prose, and the
 // box has the shared look of a field. Each other size comes from --mono-rich-text-editor-* (components.css).
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 import { prose } from '../prose/prose.variants'
 import { fieldBox } from '../text-field/text-field.variants'
@@ -10,7 +11,12 @@ export const vars = [
   '[--field-icon:var(--mono-rich-text-editor-error-icon)] [--field-icon-gap:var(--mono-rich-text-editor-error-icon-gap)]',
 ].join(' ')
 
-export const box = `relative flex min-w-0 flex-col ${fieldBox}`
+/**
+ * The focus with forced colors (rich-text-editor/forced-colors): the browser removes the soft ring, and each line has the same
+ * color. An outline then shows the focus.
+ */
+const boxFocus = 'forced-colors:focus-within:outline-solid forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[Highlight]'
+export const box = `relative flex min-w-0 flex-col ${fieldBox} ${boxFocus}`
 
 const bar = 'flex items-center gap-(--mono-rich-text-editor-toolbar-gap) overflow-x-auto overscroll-x-contain [scrollbar-width:none] outline-none'
 /** The bar above the on-screen keyboard: on a tablet and in the full-screen editor. */
@@ -40,16 +46,20 @@ export const toolbars: Record<ToolbarPlace, string> = {
 /** A button of the toolbar or of the menu at the selection. One variable for each state: the pressed fill is above the fill of a format that is on. */
 export const formatButton = [
   'inline-flex size-(--mono-size-control-md) shrink-0 cursor-pointer select-none items-center justify-center rounded-(--rte-radius)',
-  'bg-[color:var(--fb-down,var(--fb-on,var(--fb-hover,transparent)))] text-[color:var(--fb-text,var(--rte-icon,var(--mono-color-role-fg-2)))]',
+  'bg-[color:var(--fb-system,var(--fb-down,var(--fb-on,var(--fb-hover,transparent))))]',
+  'text-[color:var(--fb-system-text,var(--fb-text,var(--rte-icon,var(--mono-color-role-fg-2))))]',
   '[&>svg]:size-(--mono-size-icon)',
   'aria-pressed:[--fb-on:var(--mono-color-role-selected)] aria-pressed:[--fb-text:var(--mono-color-role-fg-strong)]',
+  // rich-text-editor/forced-colors: only the fill shows that a format is on. The browser keeps a color of the system. The two
+  // colors go together, also below the pointer and during a press.
+  'forced-colors:aria-pressed:[--fb-system:Highlight] forced-colors:aria-pressed:[--fb-system-text:HighlightText]',
   'not-data-[disabled]:hover:[--fb-hover:var(--mono-color-role-hover)] not-data-[disabled]:hover:[--fb-text:var(--mono-color-role-fg-strong)]',
   'not-data-[disabled]:active:[--fb-down:var(--mono-color-role-pressed)]',
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-(--mono-opacity-disabled)',
   'transition-[background-color,color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   FOCUS,
 ].join(' ')
-export const separator = 'mx-(--mono-rich-text-editor-separator-margin) h-(--rte-line) w-(--mono-rich-text-editor-separator-width) shrink-0 bg-mono-line'
+export const separator = 'mx-(--mono-rich-text-editor-separator-margin) h-(--rte-line) w-(--mono-rich-text-editor-separator-width) shrink-0 bg-mono-line forced-colors:bg-[CanvasText]'
 
 /** The text and the placeholder have the same padding. */
 const textPadding = 'pt-(--rte-top) px-(--rte-side) pb-(--rte-bottom)'
@@ -72,29 +82,30 @@ const text = [
   'selection:bg-mono-accent-soft selection:underline selection:decoration-mono-accent',
 ].join(' ')
 export const texts = {
-  // rich-text-editor/size: 480 px, or half of the screen on a touch device. Then the text scrolls.
+  // rich-text-editor/size: 480 px, or half of the screen on a touch device. Then the text scrolls. On paper, all of it shows.
   field: [
     text,
-    'relative min-h-(--mono-rich-text-editor-text-min-height) max-h-(--rte-max) overflow-y-auto',
+    'relative min-h-(--mono-rich-text-editor-text-min-height) max-h-(--rte-max) overflow-y-auto print:max-h-none',
     '[--rte-max:var(--mono-rich-text-editor-text-max-height)] pointer-coarse:[--rte-max:50dvh]',
   ].join(' '),
   screen: `${text} min-h-full`,
 } as const
 export const placeholder = `pointer-events-none absolute inset-x-0 top-0 text-mono-prose text-mono-fg-muted ${textPadding}`
 
-const status = 'flex justify-between gap-(--mono-rich-text-editor-footer-gap) text-mono-caption text-mono-fg-muted tabular-nums'
+/** rich-text-editor/count: when the line has no space for the formats and the count, the count goes to the next line. */
+const status = 'flex flex-wrap justify-between gap-x-(--mono-rich-text-editor-footer-gap) text-mono-caption text-mono-fg-muted tabular-nums'
 export const footers = {
   field: `${status} border-t-(length:--mono-rich-text-editor-footer-line) border-mono-line-subtle px-(--mono-rich-text-editor-footer-padding-inline) py-(--mono-rich-text-editor-footer-padding-block)`,
   screen: `${status} mt-(--mono-rich-text-editor-screen-footer-gap) px-(--mono-rich-text-editor-screen-text-padding-inline) pb-(--mono-rich-text-editor-screen-text-padding-bottom)`,
 } as const
 /** The count is at the end side, also when no format shows. */
-export const count = 'ms-auto shrink-0'
+export const count = 'ms-auto text-end'
 export const countOver = 'text-mono-danger-text'
 
 /** rich-text-editor/screen: the button covers the box. The ring of the box shows its focus. */
 export const openButton = 'absolute inset-0 cursor-pointer rounded-mono-md outline-none'
 /** The text of the field on a phone: the full-screen editor shows the rest. */
-export const preview = `${fieldPadding} ${textPadding} min-h-(--mono-rich-text-editor-text-min-height) relative max-h-[50dvh] overflow-hidden`
+export const preview = `${fieldPadding} ${textPadding} min-h-(--mono-rich-text-editor-text-min-height) relative max-h-[50dvh] overflow-hidden print:max-h-none`
 
 const popupMotion = [
   // rich-text-editor/motion: a fade in for 150 ms with ease-out, and a fade out for 100 ms with ease-in.
@@ -106,7 +117,8 @@ const popupMotion = [
 /** The menu at the selection (rich-text-editor/selection-menu). */
 export const selectionMenu = [
   'flex items-center gap-(--mono-rich-text-editor-selection-menu-gap) p-(--mono-rich-text-editor-selection-menu-padding)',
-  'rounded-(--mono-rich-text-editor-selection-menu-radius) bg-mono-raised shadow-mono-overlay outline-none [--rte-radius:var(--mono-radius-sm)]',
+  'rounded-(--mono-rich-text-editor-selection-menu-radius) bg-mono-raised shadow-mono-overlay [--rte-radius:var(--mono-radius-sm)]',
+  `outline-none ${EDGE}`,
   'origin-(--transform-origin) [transition-property:opacity,scale,translate]',
   popupMotion,
   // It starts 4 px nearer to the selection, at scale 0.98.

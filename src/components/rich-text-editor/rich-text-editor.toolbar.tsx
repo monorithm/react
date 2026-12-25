@@ -31,6 +31,14 @@ export const FORMAT_ICONS: Record<RichTextEditorFormat, ReactElement> = {
 
 /** A press with a pointer does not move the focus: the text keeps it with its selection. */
 export const keepFocus = (event: MouseEvent) => event.preventDefault()
+/**
+ * The same for a press between two buttons (rich-text-editor/toolbar-keys): on a phone, the keyboard closes when the text loses
+ * the focus. The events of the More menu, which is in a portal, come here too.
+ */
+const keepFocusBetween = (event: MouseEvent) => {
+  const target = event.target as Element
+  if (event.currentTarget.contains(target) && !target.closest('button')) event.preventDefault()
+}
 
 /** A press on a format, with its moment (rich-text-editor/moment). */
 export function usePressFormat(engine: Engine): (format: RichTextEditorFormat) => void {
@@ -79,8 +87,11 @@ export interface EditorToolbarProps {
   ref?: Ref<HTMLDivElement>
 }
 
+/** The button that the Tab key goes to. */
+export const tabStop = (toolbar: HTMLElement | null) => toolbar?.querySelector<HTMLElement>('[tabindex="0"]')
+
 /** Moves the focus to the button that the Tab key goes to. */
-export const focusToolbar = (toolbar: HTMLElement | null) => toolbar?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
+export const focusToolbar = (toolbar: HTMLElement | null) => tabStop(toolbar)?.focus()
 
 export function EditorToolbar({ engine, messages, isScreen = false, aboveKeyboard = false, textId, inert, className, ref }: EditorToolbarProps) {
   const place: ToolbarPlace = isScreen ? 'screen' : aboveKeyboard ? 'keyboard' : 'field'
@@ -169,6 +180,9 @@ export function EditorToolbar({ engine, messages, isScreen = false, aboveKeyboar
         ref={setRef}
         data-part="toolbar"
         data-place={place}
+        // Firefox makes a box that scrolls a stop of the Tab key.
+        tabIndex={-1}
+        onMouseDown={keepFocusBetween}
         aria-label={messages.toolbar}
         aria-controls={textId}
         inert={inert}
