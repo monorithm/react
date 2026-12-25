@@ -9,7 +9,8 @@ import type { NavigationProps } from '../sidebar/sidebar.link'
 import { TabBar, type TabBarDestination, type TabBarDestinations } from '../tab-bar'
 import { IconSidebar } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
-import { focusContent, useBarFocus, useTabBarHeight } from './app-shell.hooks'
+import { FOCUS } from '@monorithm/react/lib/row'
+import { focusContent, useShellFocus, useTabBarHeight } from './app-shell.hooks'
 import { body, contents, headers, main, mainBottoms, rails, SCROLL, shell, sidebars, skip, tabBar, toggle, tops } from './app-shell.variants'
 
 /** A destination: the same data as a destination of the Tab bar. */
@@ -57,7 +58,8 @@ export interface AppShellProps extends NavigationProps, Omit<HTMLAttributes<HTML
   sidebarFooter?: ReactNode
   /**
    * The content of the screen. To scroll to a place of it, use a heading, a section, a component, or an element with an id.
-   * A different element can go below the app bar while the focus is in a bar.
+   * A different element can go below the app bar while the focus is in a bar. If a list of the app scrolls by itself and stops
+   * at its items, give the items the inline style `scrollMarginBlock: 0`.
    */
   children: ReactNode
   className?: string
@@ -72,6 +74,11 @@ interface ShellState {
 
 const ShellContext = createContext<ShellState | null>(null)
 
+/**
+ * The frame of an app. Use one shell for all the screens, for example in the layout of the router. The state of the toggle and
+ * the scroll position of the bars then stay. When a different screen opens, the content gets the focus of the old screen
+ * (app-shell/new-screen). The app can then move it to a better place.
+ */
 export function AppShell({
   label,
   groups,
@@ -125,7 +132,7 @@ export function AppShell({
     [collapsed, onCollapsedChange, navigationId],
   )
 
-  useBarFocus(root, content, current)
+  useShellFocus(root, content, current, detail)
   useTabBarHeight(bar, hasTabBar)
 
   return (
@@ -138,7 +145,7 @@ export function AppShell({
         <a
           href={`#${contentId}`}
           data-part="skip"
-          className={skip}
+          className={cx(skip, FOCUS)}
           onClick={(event: MouseEvent) => {
             // The address does not change. Thus a router that uses the hash does not open a different screen.
             event.preventDefault()
@@ -148,12 +155,12 @@ export function AppShell({
           {skipLabel}
         </a>
         {header ? (
-          <div data-part="header" className={headers[phoneHeader ? 'wide' : 'all']}>
+          <div data-part="header" data-phone={phoneHeader ? undefined : ''} className={headers[phoneHeader ? 'wide' : 'all']}>
             {header}
           </div>
         ) : null}
         {phoneHeader ? (
-          <div data-part="phone-header" className={headers.phone}>
+          <div data-part="phone-header" data-phone="" className={headers.phone}>
             {phoneHeader}
           </div>
         ) : null}

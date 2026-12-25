@@ -2,8 +2,12 @@
 // window (app-shell/layouts). Thus the HTML of a server is correct for each width, and no layout flashes.
 import { media } from '@monorithm/react/hooks/use-media-query'
 
-/** app-shell/safe-area: the left and the right edges of the device do not change with the direction of the text. */
-export const shell = 'flex min-h-dvh flex-col bg-mono-bg text-mono-fg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]'
+/**
+ * app-shell/safe-area: the left and the right edges of the device do not change with the direction of the text. The margin is the
+ * space of an open side sheet: the shell is next to it (app-shell/side-sheet).
+ */
+export const shell =
+  'me-[var(--bottom-sheet-side,0px)] flex min-h-dvh flex-col bg-mono-bg text-mono-fg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]'
 
 /**
  * The height that the app bar covers at the top. The sidebar and the rail start below it (app-shell/sticky). With no app bar,
@@ -24,10 +28,13 @@ const belowTabBar = `calc(var(--app-shell-tab-bar, var(--mono-size-tab-bar) + en
 /** The head of a page has a data-part. It can also show with no shell. */
 const page = ':root:has([data-mono="app-shell"]:not([data-part]))'
 const inBar = ':has(:focus:not(main, main *))'
-/** What a link or the app scrolls to. An option has an id for the field of its list, and the list scrolls by itself. */
-const places = 'main :is([id],[data-mono],h1,h2,h3,h4,h5,h6,section,article):not([role="option"])'
 /**
- * The space that the bars cover, as a scroll padding of the document: the browser scrolls an element with the focus out from
+ * What a link or the app scrolls to. A list that scrolls by itself is not in the rule: the options of a field, and the video
+ * feed, which stops at each post. With a margin, such a list moves when the focus goes to a bar.
+ */
+const places = 'main :is([id],[data-mono],h1,h2,h3,h4,h5,h6,section,article):not([role="option"],[data-part="feed"] *)'
+/**
+ * The space that the bars cover, as a scroll padding of the document. Thus the browser scrolls an element with the focus out from
  * below the bars (app-shell/focus-hidden). When the focus is in a bar, there is no padding. Without this, the browser also
  * scrolls the page to show the element of the bar (app-shell/scroll-stays). Then the places of the content have a margin: a
  * link in a bar, or the app, can scroll to them.
@@ -43,7 +50,7 @@ export const SCROLL = [
 export const skip = [
   'not-focus:sr-only focus:fixed focus:z-30 start-(--mono-app-shell-skip-offset) top-(--mono-app-shell-skip-offset)',
   'focus:mt-[env(safe-area-inset-top)] focus:mr-[env(safe-area-inset-right)] focus:ml-[env(safe-area-inset-left)]',
-  'inline-flex h-(--mono-size-control-md) items-center rounded-mono-md px-(--mono-app-shell-skip-padding)',
+  'inline-flex min-h-(--mono-size-control-md) items-center rounded-mono-md px-(--mono-app-shell-skip-padding)',
   'bg-mono-primary text-mono-body font-mono-strong text-mono-primary-fg no-underline',
 ].join(' ')
 
@@ -101,15 +108,22 @@ export const tabBar = 'sticky bottom-0 z-20 mono-tablet:hidden'
 export const toggle = 'hidden mono-desktop:flex'
 
 /**
- * app-shell/page-head: the actions are at the end side of the texts. Below 768 px, they are below the texts. The texts have
- * one third of the width or more: if the actions leave less, they also go below the texts.
+ * app-shell/page-actions: the actions are at the end side of the texts. Below 768 px, they are below the texts. The texts have
+ * one third of the width or more, 14 times the text size or more, and the longest word. If the actions leave less, they also go
+ * below the texts.
  */
 export const pageHead = [
   'flex min-w-0 flex-col gap-(--mono-app-shell-page-head-column-gap) pb-(--mono-app-shell-page-head-padding-end)',
   'mono-tablet:flex-row mono-tablet:flex-wrap mono-tablet:items-start',
   'border-b-(length:--mono-app-shell-page-head-line) border-solid border-mono-line-subtle',
 ].join(' ')
-/** app-shell/page-head: in the phone layout, the app bar can have the title of the page. Then it does not show two times. */
-export const inPhoneBar = 'max-mono-tablet:[[data-mono=app-shell]:has([data-part=phone-header]_h1)_&]:hidden'
-export const pageTexts = 'flex min-w-0 flex-col gap-(--mono-app-shell-page-head-gap) mono-tablet:min-w-1/3 mono-tablet:flex-1'
+/**
+ * app-shell/page-title: in the phone layout, the app bar can have the title of the page. Then it does not show two times.
+ * data-phone is on the app bar of this layout: the phoneHeader, or the one app bar for each width.
+ */
+export const inPhoneBar = 'max-mono-tablet:[[data-mono=app-shell]:has(>[data-phone]_h1)_&]:hidden'
+export const pageTexts = [
+  'flex min-w-0 flex-col gap-(--mono-app-shell-page-head-gap)',
+  'mono-tablet:min-w-[max(100%/3,min(100%,var(--mono-app-shell-page-head-text-min-width)))] mono-tablet:grow mono-tablet:basis-[min-content]',
+].join(' ')
 export const pageActions = 'flex max-w-full min-w-0 flex-wrap items-center gap-(--mono-app-shell-page-head-actions-gap)'
