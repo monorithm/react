@@ -1,23 +1,51 @@
 // A file name that the layout cuts in the middle (contract: ir/contracts/document-row.json, document-row/name-cut). The
 // document viewer and the file upload use it too.
+import type { ClipboardEvent } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
 import { splitFileName } from './document-row.format'
-import { nameEnd, nameLine, nameStart } from './document-row.variants'
+import { nameExtension, nameKept, nameLine, nameStart, nameWhole } from './document-row.variants'
+
+/**
+ * document-row/name-cut: a copy of the name gives the full name. The parts of the name are boxes, and the browser puts a line
+ * break between two boxes. Three clicks select only one box.
+ */
+function onCopy(event: ClipboardEvent<HTMLElement>, name: string) {
+  const line = event.currentTarget
+  const selection = line.ownerDocument.getSelection()
+  if (!selection?.rangeCount) return
+  const range = selection.getRangeAt(0)
+  const { startContainer, endContainer, endOffset } = range
+  if (!line.contains(startContainer)) return
+  // Some letters of one box have no line break: the copy is the letters.
+  if (startContainer === endContainer && range.toString() !== startContainer.textContent) return
+  // Three clicks can end at the start of the next element. If there is text after the name, the copy has more than the name.
+  const after = line.ownerDocument.createRange()
+  after.setStartAfter(line)
+  after.setEnd(endContainer, endOffset)
+  if (after.toString()) return
+  event.clipboardData.setData('text/plain', name)
+  event.preventDefault()
+}
 
 export function FileName({ name, className }: { name: string; className?: string }) {
-  const [start, end] = splitFileName(name)
+  const { start, kept, extension, canCut } = splitFileName(name)
   return (
     // The title shows the full name when the pointer is on it. Assistive technology reads the text with no cut.
-    <span data-part="name" dir="auto" title={name} className={cx(nameLine, className)}>
+    <span data-part="name" dir="auto" title={name} onCopy={(event) => onCopy(event, name)} className={cx(nameLine, className)}>
       <span className="sr-only">{name}</span>
-      {start ? (
-        <span aria-hidden="true" className={nameStart}>
-          {start}
+      <span aria-hidden="true" className={canCut ? nameStart : nameWhole}>
+        {start}
+      </span>
+      {kept ? (
+        <span aria-hidden="true" className={nameKept}>
+          {kept}
         </span>
       ) : null}
-      <span aria-hidden="true" className={nameEnd}>
-        {end}
-      </span>
+      {extension ? (
+        <span aria-hidden="true" className={nameExtension}>
+          {extension}
+        </span>
+      ) : null}
     </span>
   )
 }

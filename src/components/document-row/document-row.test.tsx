@@ -1,26 +1,26 @@
 // The tests of the Document row. Each name starts with the id of a clause of ir/contracts/document-row.json. The cut of
 // the name in a narrow row and the height are in the browser test.
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { DocumentList, DocumentRow } from './document-row'
-import { fileType, formatAmount, formatFileSize, formatPercent, isViewable, splitFileName } from './document-row.format'
+import { fileType, formatAmount, formatFileSize, formatPercent, isViewable, splitFileName, uploadFraction } from './document-row.format'
 
 const contract = loadContract('document-row')
 const part = (name: string, root: ParentNode = document) => root.querySelector(`[data-part="${name}"]`) as HTMLElement | null
-
-afterEach(() => vi.unstubAllGlobals())
 
 describe('DocumentRow', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
       [
         'role', 'details', 'name-cut', 'direction', 'view', 'action-name', 'uploading', 'not-done', 'examining', 'refused', 'failed',
-        'announce', 'size', 'density', 'no-direct-feedback',
+        'announce', 'focus', 'size', 'density', 'no-direct-feedback',
       ].map((c) => `document-row/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -44,7 +44,7 @@ describe('DocumentRow', () => {
         <DocumentRow key="1" name="report.pdf" size={240_000} details="3 pages" onView={() => {}} onDownload={() => {}} />
         <DocumentRow key="2" name="note.pdf" size={240_000} state="uploading" uploaded={96_000} onCancel={() => {}} />
         <DocumentRow key="3" name="photo.jpg" state="examining" />
-        <DocumentRow key="4" name="list.docx" state="refused" message="You cannot use this file type. Use PDF, JPG, or PNG." onRemove={() => {}} />
+        <DocumentRow key="4" name="list.docx" state="refused" error="You cannot use this file type. Use PDF, JPG, or PNG." onRemove={() => {}} />
         <DocumentRow key="5" name="scan.pdf" state="failed" onRetry={() => {}} onRemove={() => {}} />
       </DocumentList>,
     )
@@ -57,6 +57,12 @@ describe('DocumentRow', () => {
     expect(part('details')?.textContent).toBe('PDF \u00b7 240 KB \u00b7 3 pages')
   })
 
+  it('document-row/action-name: the app gives the texts in the language of the user', () => {
+    render(<DocumentRow name="rapport.pdf" state="failed" onRemove={() => {}} messages={{ failed: 'Envoi incomplet.', remove: 'Retirer', removeName: (name) => `Retirer ${name}` }} />)
+    expect(part('message')?.textContent).toBe('Envoi incomplet.')
+    expect(screen.getByRole('button', { name: 'Retirer rapport.pdf' }).textContent).toBe('Retirer')
+  })
+
   it('document-row/details: the size has the unit and the digits of the language of the user', () => {
     expect([0, 1, 999, 18_000, 1_440_000, 15_000_000, 2_000_000_000].map((b) => formatFileSize(b, { locale: 'en' }))).toEqual([
       '0 KB', '1 KB', '1 KB', '18 KB', '1.4 MB', '15 MB', '2 GB',
@@ -67,12 +73,37 @@ describe('DocumentRow', () => {
     expect(fileType('README')).toBe('')
   })
 
-  it('document-row/name-cut: the second part keeps the end of the name and the extension', () => {
-    expect(splitFileName('payout-statement-october-2026.pdf')).toEqual(['payout-statement-october-', '2026.pdf'])
-    expect(splitFileName('a.pdf')).toEqual(['', 'a.pdf'])
-    expect(splitFileName('no extension here')).toEqual(['no extension ', 'here'])
-    // A letter with an accent stays in one piece.
-    expect(splitFileName('re\u0301sume\u0301.pdf')).toEqual(['re\u0301', 'sume\u0301.pdf'])
+  it('document-row/name-cut: a copy of the name gives the full name one time', () => {
+    const name = 'payout-statement-october-2026.pdf'
+    render(<DocumentRow name={name} size={240_000} locale="en" />)
+    const [start, kept, extension] = [...(part('name')?.querySelectorAll('[aria-hidden]') ?? [])].map((el) => el.firstChild as Text) as [Text, Text, Text]
+    const details = part('details')?.querySelector('bdi')?.firstChild as Text
+    /** The text that the row puts in the copy. With null, the browser copies the selection. */
+    const copy = (from: Text, at: number, to: Text, end: number) => {
+      getSelection()?.setBaseAndExtent(from, at, to, end)
+      const setData = vi.fn()
+      const byBrowser = fireEvent.copy(part('name') as HTMLElement, { clipboardData: { setData } })
+      return byBrowser ? null : setData.mock.calls
+    }
+    const full = [['text/plain', name]]
+    // The full name, and three clicks on each part: the selection ends at the start of the next element.
+    expect(copy(start, 0, extension, 4)).toEqual(full)
+    expect([copy(start, 0, kept, 0), copy(kept, 0, extension, 0), copy(extension, 0, details, 0), copy(kept, 0, kept, 4)]).toEqual([full, full, full, full])
+    // Some letters of one part, and a selection with more than the name.
+    expect([copy(start, 0, start, 6), copy(start, 0, details, 3)]).toEqual([null, null])
+  })
+
+  it('document-row/name-cut: the last characters and the extension are parts of their own', () => {
+    const parts = (name: string) => {
+      const { start, kept, extension, canCut } = splitFileName(name)
+      return [start, kept, extension, canCut]
+    }
+    expect(parts('payout-statement-october-2026.pdf')).toEqual(['payout-statement-october-', '2026', '.pdf', true])
+    expect(parts('no extension here')).toEqual(['no extension ', 'here', '', true])
+    // A letter with an accent is one letter.
+    expect(parts('re\u0301sume\u0301-04.pdf')).toEqual(['re\u0301sum', 'e\u0301-04', '.pdf', true])
+    // A name with no space for a start: the three dots come before the extension. A name of five letters is not cut.
+    expect([parts('photo12.pdf'), parts('clips.mp4')]).toEqual([['photo12', '', '.pdf', true], ['clips', '', '.mp4', false]])
   })
 
   it('document-row/name-cut: assistive technology reads the full name one time', () => {
@@ -86,6 +117,16 @@ describe('DocumentRow', () => {
   it('document-row/direction: the name has the direction of its own text', () => {
     render(<DocumentRow name="report.pdf" />)
     expect(part('name')?.getAttribute('dir')).toBe('auto')
+  })
+
+  it('document-row/direction: each fact, the amount, and the message have their own direction', () => {
+    const { rerender } = render(<DocumentRow name="report.pdf" size={240_000} details="3 pages" locale="en" />)
+    const isolated = (name: string) => [...(part(name)?.querySelectorAll('bdi') ?? [])].map((el) => el.textContent)
+    expect(isolated('details')).toEqual(['PDF', '240 KB', '3 pages'])
+    rerender(<DocumentRow name="report.pdf" size={240_000} state="uploading" uploaded={96_000} locale="en" />)
+    expect(part('amount')?.tagName).toBe('BDI')
+    rerender(<DocumentRow name="report.pdf" state="refused" error="Use PDF, JPG, or PNG." />)
+    expect(isolated('message')).toEqual(['Use PDF, JPG, or PNG.'])
   })
 
   it('document-row/view: PDF files and images have the view action; the other types have only download', () => {
@@ -104,7 +145,7 @@ describe('DocumentRow', () => {
     rerender(<DocumentRow name="report.pdf" size={10} state="uploading" uploaded={1} onCancel={() => calls.push('cancel')} />)
     await userEvent.click(screen.getByRole('button', { name: 'Cancel the upload of report.pdf' }))
     rerender(<DocumentRow name="report.pdf" state="failed" onRetry={() => calls.push('retry')} onRemove={() => calls.push('remove')} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Try the upload of report.pdf again' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Try again: report.pdf' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove report.pdf' }))
     expect(calls).toEqual(['view', 'download', 'cancel', 'retry', 'remove'])
   })
@@ -124,6 +165,15 @@ describe('DocumentRow', () => {
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('99')
   })
 
+  it('document-row/not-done: when the server has each byte, the row shows 99 % until the app gives the next state', () => {
+    const { rerender, container } = render(<DocumentRow name="note.pdf" size={9_990_000} state="uploading" uploaded={9_990_000} locale="en" />)
+    expect([screen.getByRole('progressbar').getAttribute('aria-valuenow'), part('amount')?.textContent]).toEqual(['99', '99% \u00b7 10 of 10 MB'])
+    expect((part('bar')?.firstElementChild as HTMLElement).style.getPropertyValue('--document-fraction')).toBe('0.99')
+    expect([uploadFraction(5, 0), uploadFraction(-1, 10), uploadFraction(4, 10)]).toEqual([0, 0, 0.4])
+    rerender(<DocumentRow name="note.pdf" size={9_990_000} state="examining" locale="en" />)
+    expect(container.textContent).not.toContain('99')
+  })
+
   it('document-row/examining: the text shows, and no action opens the file', () => {
     render(<DocumentRow name="photo.jpg" state="examining" onView={() => {}} onDownload={() => {}} />)
     expect(screen.getByText('Examining the file')).toBeTruthy()
@@ -131,7 +181,7 @@ describe('DocumentRow', () => {
   })
 
   it('document-row/refused: the problem is in the text, and the row has the action Remove', () => {
-    render(<DocumentRow name="list.docx" state="refused" message="You cannot use this file type. Use PDF, JPG, or PNG." onView={() => {}} onRemove={() => {}} />)
+    render(<DocumentRow name="list.docx" state="refused" error="You cannot use this file type. Use PDF, JPG, or PNG." onView={() => {}} onRemove={() => {}} />)
     expect(part('message')?.textContent).toBe('You cannot use this file type. Use PDF, JPG, or PNG.')
     expect(part('page')?.className).toContain('danger-text')
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Remove'])
@@ -159,6 +209,50 @@ describe('DocumentRow', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
+  it('document-row/focus: at a new state, the focus goes to the first action of the row, or to the row', () => {
+    const actions = { onDownload: () => {}, onCancel: () => {}, onRetry: () => {}, onRemove: () => {} }
+    const { rerender } = render(<DocumentRow name="scan.pdf" size={10} state="uploading" uploaded={1} {...actions} />)
+    screen.getByRole('button', { name: 'Cancel the upload of scan.pdf' }).focus()
+    rerender(<DocumentRow name="scan.pdf" state="failed" {...actions} />)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again: scan.pdf' }))
+    rerender(<DocumentRow name="scan.pdf" state="examining" {...actions} />)
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'scan.pdf' }))
+    // The row is not a stop of the Tab key.
+    expect(screen.getByRole('group').tabIndex).toBe(-1)
+  })
+
+  it('document-row/focus: a change of the state does not take the focus', () => {
+    const { rerender } = render(<DocumentRow name="scan.pdf" size={10} state="uploading" uploaded={1} onCancel={() => {}} />)
+    rerender(<DocumentRow name="scan.pdf" size={10} onDownload={() => {}} />)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('document-row/focus: when a row goes away, the focus goes to the next row, then to the previous row, then out of the list', async () => {
+    function Files() {
+      const [names, setNames] = useState(['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf'])
+      return (
+        <>
+          <DocumentList label="Files">
+            {names.map((name) => (
+              <DocumentRow key={name} name={name} state="failed" onRemove={() => setNames((all) => all.filter((n) => n !== name))} />
+            ))}
+          </DocumentList>
+          <button type="button">Add a file</button>
+        </>
+      )
+    }
+    render(<Files />)
+    const remove = (name: string) => screen.getByRole('button', { name: `Remove ${name}` })
+    await userEvent.click(remove('a.pdf'))
+    expect(document.activeElement).toBe(remove('b.pdf'))
+    await userEvent.click(remove('d.pdf'))
+    expect(document.activeElement).toBe(remove('c.pdf'))
+    await userEvent.keyboard('{Enter}')
+    expect(document.activeElement).toBe(remove('b.pdf'))
+    await userEvent.keyboard('{Enter}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add a file' }))
+  })
+
   it('document-row/size and document-row/density: the page has the height of the contract, and the actions have the control size', () => {
     render(<DocumentRow name="report.pdf" onDownload={() => {}} />)
     expect(part('page')?.className).toContain('h-(--mono-document-row-page-height)')
@@ -167,8 +261,7 @@ describe('DocumentRow', () => {
   })
 
   it('document-row/no-direct-feedback: only the buttons emit a moment, and nothing starts a haptic or a sound', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const feedback = watchFeedback()
     const events: MomentEvent[] = []
     render(
       <MomentProvider onMoment={(e) => events.push(e)}>
@@ -177,6 +270,6 @@ describe('DocumentRow', () => {
     )
     await userEvent.click(screen.getByRole('button'))
     expect(events.map((e) => e.source)).toEqual(['icon-button'])
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 })

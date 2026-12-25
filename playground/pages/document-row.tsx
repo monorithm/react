@@ -32,7 +32,7 @@ function LiveUpload() {
   return state === 'uploading' ? (
     <DocumentRow {...row} state="uploading" uploaded={uploaded} onCancel={() => setState('failed')} />
   ) : state === 'failed' ? (
-    <DocumentRow {...row} state="failed" message="You stopped the upload." onRetry={restart} onRemove={restart} />
+    <DocumentRow {...row} state="failed" error="You stopped the upload." onRetry={restart} onRemove={restart} />
   ) : (
     <DocumentRow {...row} state={state} />
   )
@@ -44,7 +44,7 @@ export default function DocumentRowPage() {
     <DocumentRow key="2" name="orders-october-2026.csv" size={18_000} details="214 rows" onView={nothing} onDownload={nothing} />,
     <DocumentRow key="3" name="delivery-note-10482.pdf" size={240_000} state="uploading" uploaded={96_000} onCancel={nothing} />,
     <DocumentRow key="4" name="receipt-10482.jpg" state="examining" />,
-    <DocumentRow key="5" name="price-list.docx" state="refused" message="You cannot use this file type. Use PDF, JPG, or PNG." onRemove={nothing} />,
+    <DocumentRow key="5" name="price-list.docx" state="refused" error="You cannot use this file type. Use PDF, JPG, or PNG." onRemove={nothing} />,
     <DocumentRow key="6" name="contract-signed.pdf" size={1_440_000} state="failed" onRetry={nothing} onRemove={nothing} />,
   ]
   return (
