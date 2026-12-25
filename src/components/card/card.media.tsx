@@ -4,7 +4,7 @@ import { type HTMLAttributes, type ReactNode, type Ref, useContext } from 'react
 import { cx } from '@monorithm/react/lib/cx'
 import { isEmpty } from '@monorithm/react/lib/is-empty'
 import { CardContext } from './card.context'
-import { cardMedia, cardMediaBadge, cardMediaCounter, cardMediaLabel, cardShape } from './card.variants'
+import { cardMedia, cardMediaBadge, cardMediaCounter, cardMediaLabel, cardMediaLabels, cardShape } from './card.variants'
 
 /** The other attributes, for example data-testid, go to the root of the part. */
 export interface CardMediaProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
@@ -27,14 +27,18 @@ export function CardMedia({ children, counter, badge, className, ref, ...native 
     // card/loading: the photo is one shape, with the radius of the photo.
     <div {...native} ref={ref} data-part="media" className={cx(cardMedia, loading && cardShape, className)}>
       {children}
-      {isEmpty(counter) ? null : (
-        <span data-part="counter" className={cx(cardMediaLabel, cardMediaCounter)}>
-          {counter}
-        </span>
-      )}
-      {isEmpty(badge) ? null : (
-        <span data-part="badge" className={cx(cardMediaLabel, cardMediaBadge)}>
-          {badge}
+      {isEmpty(counter) && isEmpty(badge) ? null : (
+        <span data-part="labels" className={cardMediaLabels}>
+          {isEmpty(counter) ? null : (
+            <span data-part="counter" className={cx(cardMediaLabel, cardMediaCounter)}>
+              {counter}
+            </span>
+          )}
+          {isEmpty(badge) ? null : (
+            <span data-part="badge" className={cx(cardMediaLabel, cardMediaBadge)}>
+              {badge}
+            </span>
+          )}
         </span>
       )}
     </div>

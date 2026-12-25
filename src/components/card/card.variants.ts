@@ -93,15 +93,20 @@ export const cardMedia = [
   'relative -mx-(--card-padding) -mt-(--card-padding) overflow-hidden rounded-t-mono-lg',
   '[&_img]:block [&_img]:w-full [&_img]:object-cover',
 ].join(' ')
-/** card/content-counter: the photo counter, and a badge of the app on the photo, are text at the two top corners. */
-export const cardMediaLabel = 'absolute top-(--mono-card-media-inset) rounded-mono-full px-(--mono-card-media-badge-padding-inline) text-mono-caption'
+/**
+ * card/content-counter: the photo counter, and a badge of the app on the photo, are text at the two top corners. In a narrow
+ * card, the badge goes below the counter, thus no label covers the other one. A press on a label goes to the photo.
+ */
+export const cardMediaLabels =
+  'pointer-events-none absolute inset-x-(--mono-card-media-inset) top-(--mono-card-media-inset) flex flex-wrap items-start gap-(--mono-space-1)'
+export const cardMediaLabel = 'min-w-0 rounded-mono-full px-(--mono-card-media-badge-padding-inline) text-mono-caption wrap-anywhere'
 /**
  * The counter is at the start corner, thus at the top right in right-to-left (card/direction). It has the colors of a label
  * on a picture, which are the same in the two themes.
  */
-export const cardMediaCounter = 'start-(--mono-card-media-inset) bg-mono-media-scrim text-mono-media-fg'
+export const cardMediaCounter = 'bg-mono-media-scrim text-mono-media-fg'
 /** The badge is at the end corner, on the surface fill. */
-export const cardMediaBadge = 'end-(--mono-card-media-inset) bg-mono-surface text-mono-fg-strong'
+export const cardMediaBadge = 'ms-auto bg-mono-surface text-mono-fg-strong'
 
 /**
  * card/loading: a shape of the skeleton. The part keeps its layout but does not show, thus the card keeps its size. The
