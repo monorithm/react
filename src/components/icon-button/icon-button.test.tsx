@@ -25,7 +25,7 @@ describe('IconButton', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'icon-button/role', 'icon-button/name', 'icon-button/keyboard', 'icon-button/square', 'icon-button/target',
-      'icon-button/icon', 'icon-button/round', 'icon-button/badge', 'icon-button/direction', 'icon-button/hover',
+      'icon-button/icon', 'icon-button/round', 'icon-button/primary', 'icon-button/destructive', 'icon-button/badge', 'icon-button/direction', 'icon-button/hover',
       'icon-button/press', 'icon-button/focus', 'icon-button/disabled', 'icon-button/motion', 'icon-button/moment',
       'icon-button/no-direct-feedback',
     ])
@@ -40,7 +40,7 @@ describe('IconButton', () => {
   it('icon-button/role: axe finds no violation in each variant, with a badge, and disabled', async () => {
     const { container } = render(
       <div>
-        {(['ghost', 'outline', 'secondary', 'round'] as const).map((v) => (
+        {(['ghost', 'outline', 'secondary', 'round', 'primary', 'destructive'] as const).map((v) => (
           <IconButton key={v} variant={v} label={`Search ${v}`} icon={<Bell />} />
         ))}
         <IconButton label="Notifications" badge="New items" icon={<Bell />} />
@@ -85,6 +85,40 @@ describe('IconButton', () => {
     const icon = screen.getByRole('button').querySelector('[data-part="icon"]') as HTMLElement
     expect(icon.getAttribute('aria-hidden')).toBe('true')
     expect(icon.className).toContain('size-(--mono-size-icon)')
+  })
+
+  it('icon-button/icon: an action with two states has an icon for each state, and tells its state', async () => {
+    const icons = { icon: <svg data-testid="off" />, pressedIcon: <svg data-testid="on" /> }
+    const { rerender } = render(<IconButton label="Save" pressed={false} {...icons} />)
+    const button = screen.getByRole('button', { name: 'Save', pressed: false })
+    const shown = () => [...button.querySelectorAll('[data-current] > svg')].map((el) => el.getAttribute('data-testid'))
+    expect(shown()).toEqual(['off'])
+    rerender(<IconButton label="Save" pressed {...icons} />)
+    expect(screen.getByRole('button', { name: 'Save', pressed: true })).toBe(button)
+    expect([shown(), button.querySelectorAll('svg').length]).toEqual([['on'], 2])
+    expect(button.querySelector('[data-part="icon"]')?.getAttribute('aria-hidden')).toBe('true')
+    // With one icon, the button still tells the state.
+    rerender(<IconButton label="Save" pressed icon={<svg data-testid="off" />} />)
+    expect([screen.getByRole('button', { pressed: true }).querySelectorAll('svg').length]).toEqual([1])
+    expect(await violations(document.body)).toEqual([])
+  })
+
+  it('icon-button/primary: a round button with the primary fill, for the main action of a row with no space for a label', () => {
+    render(<IconButton label="Send" variant="primary" icon={<Bell />} />)
+    const send = screen.getByRole('button', { name: 'Send' })
+    expect(send.dataset.variant).toBe('primary')
+    expect(send.className).toContain('rounded-mono-full')
+    expect(send.className).toContain('[--btn-fill:var(--mono-color-role-primary)]')
+    expect(send.className).toContain('[--btn-label:var(--mono-color-role-primary-fg)]')
+    expect(contract.clauses.find((c: { id: string }) => c.id === 'icon-button/primary')?.level).toBe('SHOULD')
+  })
+
+  it('icon-button/destructive: the soft danger fill and the danger color of the icon, as a destructive button', () => {
+    render(<IconButton label="Delete the photo" variant="destructive" icon={<Bell />} />)
+    const remove = screen.getByRole('button', { name: 'Delete the photo' })
+    expect(remove.className).toContain('[--btn-fill:var(--mono-color-role-danger-soft)]')
+    expect(remove.className).toContain('[--btn-label:var(--mono-color-role-danger-text)]')
+    expect(remove.className).toContain('rounded-mono-md')
   })
 
   it('icon-button/round: ghost is the default; the round variant is round (the use is a rule for the screen)', () => {
@@ -147,6 +181,24 @@ describe('IconButton', () => {
     await user.click(screen.getByRole('button', { name: 'Search' }))
     await user.click(screen.getByRole('button', { name: 'Delete' }))
     expect(onMoment.mock.calls).toEqual([[{ moment: 'press', variant: undefined, source: 'icon-button' }]])
+  })
+
+  it('icon-button/moment: an action with two states emits toggle with its new state, and no press', async () => {
+    const calls: string[] = []
+    const onMoment = ({ moment, variant, source }: MomentEvent) => void calls.push(`${source} ${moment} ${variant}`)
+    const save = (pressed: boolean, disabled?: boolean) => (
+      <MomentProvider onMoment={onMoment}>
+        <IconButton label="Save" pressed={pressed} disabled={disabled} icon={<Bell />} pressedIcon={<Bell />} onClick={() => calls.push('click')} />
+      </MomentProvider>
+    )
+    const { rerender } = render(save(false))
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button'))
+    rerender(save(true))
+    await user.click(screen.getByRole('button'))
+    rerender(save(true, true))
+    await user.click(screen.getByRole('button'))
+    expect(calls).toEqual(['icon-button toggle on', 'click', 'icon-button toggle off', 'click'])
   })
 
   it('icon-button/no-direct-feedback: a press calls no vibration API', async () => {

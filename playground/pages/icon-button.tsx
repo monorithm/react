@@ -5,7 +5,7 @@ import { Section } from '../section'
 export const title = 'Icon button'
 export const group = 'Actions'
 
-const variants = ['ghost', 'outline', 'secondary', 'round'] as const
+const variants = ['ghost', 'outline', 'secondary', 'round', 'primary', 'destructive'] as const
 
 export default function IconButtonPage() {
   return (
