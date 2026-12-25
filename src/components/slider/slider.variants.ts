@@ -21,8 +21,10 @@ export const sliderTarget = [
   'cursor-pointer touch-none select-none',
   // slider/target: 24 px high for pointer, 44 px high for touch. The margins keep the height of the band in the layout.
   'h-(--mono-size-target-min) my-[calc((var(--mono-slider-band-height)-var(--mono-size-target-min))/2)]',
-  // slider/target: at the two ends, half of the thumb and its focus ring are out of the track, and in the target.
-  '[--sl-edge:calc(var(--mono-slider-thumb-size)/2+var(--mono-focus-ring-width)+var(--mono-focus-ring-offset))]',
+  // slider/target: at the two ends, half of the thumb and its focus ring are out of the track, and in the target. Near the
+  // edges of a narrow window, the target ends at the edge: the slider does not make the page wider.
+  '[--sl-side:calc(var(--mono-slider-thumb-size)/2+var(--mono-focus-ring-width)+var(--mono-focus-ring-offset))]',
+  '[--sl-edge:max(--spacing(2),min(var(--sl-side),calc((100vw-100%)/2)))]',
   'px-(--sl-edge) -mx-(--sl-edge)',
   // The carriers go out of the track at the start side. The clip stops a scroll of the page.
   'overflow-clip',

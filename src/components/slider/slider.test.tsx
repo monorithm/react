@@ -55,7 +55,7 @@ describe('Slider', () => {
       [
         'role', 'name', 'value', 'limits', 'help', 'range', 'keyboard', 'larger-step', 'pointer', 'target', 'look', 'density', 'focus',
         'direction', 'disabled', 'disabled-focus', 'form', 'reset', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv',
-        'watch', 'xr',
+        'watch', 'xr', 'one-finger',
       ].map((id) => `slider/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -163,6 +163,8 @@ describe('Slider', () => {
     expect(document.activeElement).toBe(slider('Price Minimum'))
     await user.tab()
     expect(document.activeElement).toBe(slider('Price Maximum'))
+    // With its default setting, Safari goes past a native slider with no tabindex.
+    expect(screen.getAllByRole('slider').map((thumb) => thumb.getAttribute('tabindex'))).toEqual(['0', '0'])
   })
 
   it('slider/keyboard: the arrow keys, Page Up, Page Down, Shift, Home, and End', async () => {
@@ -171,6 +173,34 @@ describe('Slider', () => {
     expect(await press('{ArrowRight}', '{ArrowUp}', '{ArrowLeft}', '{ArrowDown}')).toEqual([250, 260, 250, 240])
     expect(await press('{PageUp}', '{PageDown}', '{Shift>}{ArrowUp}{/Shift}', '{Shift>}{ArrowLeft}{/Shift}')).toEqual([290, 240, 290, 240])
     expect(await press('{Home}', '{ArrowLeft}', '{End}', '{ArrowRight}')).toEqual([0, 0, 500, 500])
+  })
+
+  it('slider/keyboard: from a value between two steps, an arrow key goes to the next full step, and the app gets it', async () => {
+    const committed: unknown[] = []
+    const commit = (value: unknown) => void committed.push(value)
+    const { unmount } = render(<Price defaultValue={25} onValueCommitted={commit} />)
+    slider().focus()
+    expect(await press('{ArrowRight}', '{ArrowRight}')).toEqual([30, 40])
+    unmount()
+    // The other keys go as far as they do from a full step.
+    for (const [key, value] of [['{Shift>}{ArrowRight}{/Shift}', 80], ['{PageUp}', 80], ['{End}', 500], ['{Home}', 0]] as const) {
+      const other = render(<Price defaultValue={25} />)
+      slider().focus()
+      expect([key, await press(key)]).toEqual([key, [value]])
+      other.unmount()
+    }
+    const steps = render(<Slider label="Size" defaultValue={0} step={30} onValueCommitted={commit} />)
+    slider('Size').focus()
+    // 100 is the maximum, and it is not a full step.
+    expect(await press('{End}', '{ArrowLeft}', '{ArrowLeft}', '{End}', '{ArrowRight}')).toEqual([100, 90, 60, 100, 100])
+    steps.unmount()
+    render(<Slider label="Distance" defaultValue={[0.1 + 0.2, 0.95]} max={1} step={0.1} onValueCommitted={commit} />)
+    slider('Distance Minimum').focus()
+    // 0.1 + 0.2 is a little more than 0.3, and it is on a full step.
+    expect(await press('{ArrowLeft}')).toEqual([0.2])
+    slider('Distance Maximum').focus()
+    expect(await press('{ArrowLeft}', '{ArrowLeft}')).toEqual([0.9, 0.8])
+    expect(committed).toEqual([30, 40, 100, 90, 60, 100, [0.2, 0.95], [0.2, 0.9], [0.2, 0.8]])
   })
 
   it('slider/larger-step: a tenth of the distance in full steps, two steps or more, or the step of the app', async () => {
@@ -306,11 +336,15 @@ describe('Slider', () => {
     onRange.mockClear()
     await reset()
     expect(now()).toEqual([240, 100, 400, 5])
+    expect([...document.querySelectorAll('[data-part="value"]')].map((el) => el.textContent)).toEqual(['\u20ac240', '\u20ac100 \u2013 \u20ac400', '5'])
     expect(['max', 'price', 'distance'].map(sent)).toEqual([['240'], ['100', '400'], ['5']])
     expect([onValueChange.mock.calls, onRange.mock.calls, events]).toEqual([[[240]], [[[100, 400]]], []])
     // A second reset changes nothing, thus the app gets nothing.
     await reset()
     expect([onValueChange, onRange].map((handler) => handler.mock.calls.length)).toEqual([1, 1])
+    // The text on the screen follows the value after a reset.
+    await press('{Home}', '{ArrowRight}')
+    expect(slider('Distance').closest('[data-mono]')?.querySelector('[data-part="value"]')?.textContent).toBe('6')
   })
 
   it('slider/reset: an app that gives a new pair at each render gets the start values, and a value that the app sets stays', async () => {
@@ -349,6 +383,13 @@ describe('Slider', () => {
     await press('{ArrowRight}')
     await reset()
     expect(now()).toEqual([200, 400])
+    // The handler of the app then changes nothing: its value is the start value, and not the value of the first render.
+    await reset()
+    expect(now()).toEqual([200, 400])
+    slider('Price Minimum').focus()
+    await press('{ArrowRight}')
+    await reset()
+    expect([now(), changes.slice(2)]).toEqual([[200, 400], [[110, 400], [210, 400]]])
   })
 
   it('slider/keyboard: an app that keeps the value keeps the thumb, and each key calls the two handlers one time', async () => {

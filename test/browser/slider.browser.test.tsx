@@ -27,6 +27,8 @@ beforeAll(async () => {
       saves: at(600, 460),
       // The track ends 20 px from the right edge of the window, and the thumb is at the right end.
       edge: at(860, 640, 'data-density="pointer" dir="rtl"'),
+      // Only 8 px of space at the two sides.
+      near: 'data-density="touch" style="position:absolute;left:8px;right:8px;top:800px"',
     },
     `
 import { useState } from 'react'
@@ -51,7 +53,8 @@ function Saves() {
 }
 const cells = {
   app: <App />, saves: <Saves />, pointer: one(), touch: one(), light: one(), reduced: one(), rtl: one(),
-  range: one({ defaultValue: [100, 400] }),
+  range: one({ defaultValue: [100, 400], onFocus: () => window.moments.push('focus'), onBlur: () => window.moments.push('blur') }),
+  near: one({ defaultValue: 500 }),
   disabled: one({ disabled: true, disabledReason: 'Select a category first.' }),
   nested: <div dir="ltr">{one()}</div>,
   stepped: one({ min: 1, max: 5, step: 1, defaultValue: 1, stepped: true }),
@@ -147,7 +150,7 @@ describe.concurrent('Slider in Chrome', () => {
     for (const name of ['value', 'limits']) expect(await style(page, `#rtl [data-part="${name}"] > bdi`, 'unicode-bidi')).toBe('isolate')
   })
 
-  it('slider/pointer and slider/direction: a press on the track moves the nearest thumb to the press', async () => {
+  it('slider/pointer and slider/direction: a press on the track moves the nearest thumb, and a drag moves the thumb with the pointer', async () => {
     const page = await client.open()
     await page.mouse.click(...(await point(page, 'pointer', 42)))
     await page.mouse.click(...(await point(page, 'range', 40)))
@@ -157,20 +160,46 @@ describe.concurrent('Slider in Chrome', () => {
     // 42 px is 52.5: the nearest step is 50.
     expect([await values(page, 'pointer'), await values(page, 'range')]).toEqual([[50], [50, 450]])
     expect([await values(page, 'rtl'), await values(page, 'nested')]).toEqual([[450], [50]])
-  })
-
-  it('slider/pointer: a press on the thumb does not move it, and a drag moves it with the pointer', async () => {
-    const page = await client.open()
-    // 6 px from the center of the thumb.
-    const [x, y] = await point(page, 'pointer', 198)
+    // A press on the thumb, 6 px from its center, does not move it.
+    const [x, y] = await point(page, 'light', 198)
     await page.mouse.move(x, y)
     await page.mouse.down()
-    expect(await values(page, 'pointer')).toEqual([240])
+    expect(await values(page, 'light')).toEqual([240])
     await page.mouse.move(x + 80, y + 30, { steps: 5 })
-    expect([await values(page, 'pointer'), await centers(page, 'pointer')]).toEqual([[340], [272]])
+    expect([await values(page, 'light'), await centers(page, 'light')]).toEqual([[340], [272]])
     await page.mouse.move(x + 900, y, { steps: 5 })
     await page.mouse.up()
-    expect(await values(page, 'pointer')).toEqual([500])
+    expect(await values(page, 'light')).toEqual([500])
+  })
+
+  it('slider/one-finger: a second finger on the page, or on the other thumb, does not move a thumb', async () => {
+    const page = await client.open({ hasTouch: true })
+    const session = await page.context().newCDPSession(page)
+    const [x, y] = await point(page, 'range', 80)
+    /** The fingers on the screen, each with its place. */
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...fingers: [number, number][]) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints: fingers.map(([px, py], id) => ({ x: px, y: py, id })) })
+    await touch('touchStart', [x, y])
+    await touch('touchMove', [x + 40, y])
+    // The page, far from the slider.
+    await touch('touchStart', [x + 40, y], [900, 700])
+    await touch('touchMove', [x + 40, y], [700, 690])
+    expect(await values(page, 'range')).toEqual([150, 400])
+    await touch('touchEnd')
+    await touch('touchStart', [x + 40, y])
+    await touch('touchMove', [x + 56, y])
+    // The other thumb: the first finger continues with its own thumb.
+    await touch('touchStart', [x + 56, y], [x + 240, y])
+    await touch('touchMove', [x + 56, y], [x + 280, y])
+    expect(await values(page, 'range')).toEqual([170, 400])
+    await touch('touchMove', [x + 80, y], [x + 280, y])
+    expect(await values(page, 'range')).toEqual([200, 400])
+    await touch('touchEnd')
+    // The next finger moves the other thumb.
+    await touch('touchStart', [x + 240, y])
+    await touch('touchMove', [x + 280, y])
+    await touch('touchEnd')
+    expect(await values(page, 'range')).toEqual([200, 450])
   })
 
   it('slider/range: in a drag, a thumb that goes past the other thumb changes its place with it', async () => {
@@ -196,6 +225,13 @@ describe.concurrent('Slider in Chrome', () => {
     await page.keyboard.press('ArrowRight')
     expect(await ring()).toEqual(['solid', '2px'])
     expect([await style(page, `#pointer ${THUMB}`, 'outline-color'), await style(page, `#pointer ${THUMB}`, 'outline-offset')]).toEqual(['rgb(92, 163, 255)', '2px'])
+    // A press on the other thumb keeps the focus in the slider: the app gets no blur.
+    const active = (value: string) => page.waitForFunction((now) => document.activeElement?.getAttribute('aria-valuenow') === now, value)
+    await page.mouse.click(...(await point(page, 'range', 80)))
+    await active('100')
+    await page.mouse.click(...(await point(page, 'range', 320)))
+    await active('400')
+    expect(await page.evaluate(() => (window as unknown as { moments: string[] }).moments)).toEqual(['focus'])
   })
 
   it('slider/motion: spring-control after a press, spring-quick after a key, and no easing in a drag', async () => {
@@ -298,6 +334,7 @@ describe.concurrent('Slider in Chrome', () => {
     expect(await style(page, `#disabled ${TARGET}`, 'cursor')).toBe('not-allowed')
     expect(await centers(page, 'edge')).toEqual([400])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280)
+    expect(await box(page, `#near ${TARGET}`)).toMatchObject({ x: 0, width: 1280 })
   })
 
   it('slider/disabled-focus and slider/form: the thumb keeps the focus while the app saves, and the form gets the value that shows', async () => {
@@ -325,5 +362,10 @@ describe.concurrent('Slider in Chrome', () => {
     await page.keyboard.press('End')
     await saved()
     expect(await state()).toEqual(['500', '500', null])
+    // A press that is shorter than one frame: the app disables the slider before Base UI moves the focus.
+    await page.focus('#range input')
+    await page.mouse.click(...(await point(page, 'saves', 40)))
+    await frame(page)
+    expect(await state()).toEqual(['55', '', 'true'])
   })
 })

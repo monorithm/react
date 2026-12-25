@@ -3,7 +3,7 @@
 // components.css).
 import { DirectionProvider, type TextDirection, useDirection } from '@base-ui/react/direction-provider'
 import { Slider as Base } from '@base-ui/react/slider'
-import { type CSSProperties, type FocusEvent, Fragment, type ReactNode, type Ref, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type FocusEvent, Fragment, type PointerEvent, type ReactNode, type Ref, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -103,6 +103,13 @@ const THUMB: CSSProperties = { insetInlineStart: 'auto', translate: '0 -50%' }
 const largeStepOf = (min: number, max: number, step: number): number =>
   Number((Math.max(2, Math.round((max - min) / 10 / step)) * step).toPrecision(12))
 
+/** The next full step from a value between two steps, or null when the value is on a full step (slider/keyboard). */
+const fullStep = (value: number, up: boolean, min: number, step: number): number | null => {
+  // 0.1 + 0.2 is on a step of 0.1.
+  const count = Number(((value - min) / step).toFixed(9))
+  return Number.isInteger(count) ? null : Number((min + (up ? Math.ceil(count) : Math.floor(count)) * step).toPrecision(12))
+}
+
 /** The direction of the layout of an element: the CSS direction, or the dir attribute of an ancestor. */
 const directionOf = (element: HTMLElement): TextDirection =>
   getComputedStyle(element).direction === 'rtl' || element.closest('[dir]')?.getAttribute('dir')?.toLowerCase() === 'rtl' ? 'rtl' : 'ltr'
@@ -141,7 +148,7 @@ export function Slider<Value extends SliderValue = number>({
   const uid = useId()
   const root = useRef<HTMLDivElement>(null)
   // slider/reset: with no defaultValue, the first value of the app is the start value.
-  const [first] = useState<SliderValue>(value ?? min)
+  const [first, setFirst] = useState<SliderValue>(value ?? min)
   const [inner, setInner] = useState<SliderValue>(defaultValue ?? first)
   const [last, setLast] = useState<Change>({ by: 'press', to: '' })
   const current: SliderValue = value ?? inner
@@ -153,6 +160,10 @@ export function Slider<Value extends SliderValue = number>({
   const latest = useRef<SliderValue>(current)
   latest.current = current
   const dragged = useRef(false)
+  // slider/one-finger: the pointer that moves a thumb, and the thumb of the last change.
+  const finger = useRef<number | null>(null)
+  const refused = useRef(false)
+  const moved = useRef(0)
 
   // slider/direction: Base UI reads the direction from its context. The slider gives it the direction of the layout.
   const contextDirection = useDirection()
@@ -181,13 +192,32 @@ export function Slider<Value extends SliderValue = number>({
     onValueChange?.(given(next))
   }
 
+  /**
+   * slider/keyboard: from a value between two steps, an arrow key goes to the next full step. Base UI goes to the nearest
+   * step first, and then one step more: from 25 to 40 with steps of 10.
+   */
+  const toStep = (next: SliderValue, { key, shiftKey }: KeyboardEvent, index: number): SliderValue => {
+    const from = values[index]
+    const to = typeof next === 'number' ? next : next[index]
+    if (from === undefined || to === undefined || shiftKey || !key.startsWith('Arrow')) return next
+    const nearest = fullStep(from, to > from, min, step)
+    if (nearest === null) return next
+    const near = Math.min(Math.max(nearest, min), max)
+    return typeof next === 'number' ? near : index === 0 ? [near, next[1]] : [next[0], near]
+  }
+
   // slider/reset: a reset is not a change by the user, thus it emits no moment. A pair is a new object at each render: the
-  // text of the value tells if the app or the user changed it.
+  // text of the value tells if the app or the user changed it. A value that the app gives in its own handler of the reset is
+  // the new start value: the next reset, when that handler changes nothing, goes back to it.
   useFormReset(
     root,
     (setByApp) => {
+      if (setByApp) {
+        setFirst(current)
+        return
+      }
       const start = shown(defaultValue ?? first)
-      if (setByApp || String(start) === String(values)) return
+      if (String(start) === String(values)) return
       const next = (range ? start : start[0]) as SliderValue
       setInner(next)
       onValueChange?.(given(next))
@@ -212,6 +242,12 @@ export function Slider<Value extends SliderValue = number>({
     if (!event.currentTarget.contains(event.relatedTarget)) tell?.(event)
   }
 
+  /** The end of the press. The end of the press of a second finger does not stop the drag. */
+  const release = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerId === finger.current) finger.current = null
+    else if (finger.current !== null) event.stopPropagation()
+  }
+
   // slider/motion: a change by the app, after a key, moves as a press. In a drag, the thumb and the fill follow the
   // pointer with no easing. Steps that the user can feel keep the spring.
   const cause = last.by === 'key' && last.to !== String(current) ? 'press' : last.by
@@ -229,12 +265,26 @@ export function Slider<Value extends SliderValue = number>({
         render={range ? undefined : (group) => <div {...group} role={undefined} aria-labelledby={undefined} />}
         value={current}
         onValueChange={(next, details) => {
-          if (disabled) details.cancel()
-          else change(next, details.reason)
+          const { event, reason, activeThumbIndex } = details
+          // slider/one-finger: Base UI listens to each pointer of the page during a drag.
+          const other = finger.current !== null && 'pointerId' in event && event.pointerId !== finger.current
+          if (disabled || other) {
+            details.cancel()
+            return
+          }
+          moved.current = activeThumbIndex
+          change(reason === 'keyboard' ? toStep(next, event as KeyboardEvent, activeThumbIndex) : next, reason)
         }}
-        onValueCommitted={(next) => {
+        onValueCommitted={(next, { reason }) => {
           setLast((l) => (l.by === 'drag' ? { ...l, by: 'press' } : l))
-          onValueCommitted?.(given(next))
+          // slider/disabled-focus: Base UI moves the focus to the thumb one frame after the press. The app can disable the
+          // slider before that frame, at the end of a short press.
+          if (reason !== 'keyboard' && !root.current?.contains(document.activeElement)) {
+            const thumb = root.current?.querySelectorAll<HTMLInputElement>('input[type="range"]')[moved.current]
+            thumb?.focus({ preventScroll: true, focusVisible: false })
+          }
+          // Base UI does not know the step of the key.
+          onValueCommitted?.(given(reason === 'keyboard' ? latest.current : next))
         }}
         min={min}
         max={max}
@@ -253,24 +303,38 @@ export function Slider<Value extends SliderValue = number>({
           <Base.Label data-part="label" className={sliderLabel}>
             <span id={`${uid}-label`}>{label}</span>
           </Base.Label>
-          <Base.Value data-part="value" className={sliderValue}>
-            {() =>
-              values.map((v, i) => (
-                <Fragment key={i}>
-                  {i > 0 ? ' \u2013 ' : null}
-                  {/* slider/direction: each value keeps its order, and the start value is at the start side. */}
-                  <bdi>{text(v)}</bdi>
-                </Fragment>
-              ))
-            }
-          </Base.Value>
+          {/* slider/reset: not an output element. A reset of the form replaces the content of an output, and React then
+              changes a text that is not in the page any more. */}
+          <span data-part="value" className={sliderValue}>
+            {values.map((v, i) => (
+              <Fragment key={i}>
+                {i > 0 ? ' \u2013 ' : null}
+                {/* slider/direction: each value keeps its order, and the start value is at the start side. */}
+                <bdi>{text(v)}</bdi>
+              </Fragment>
+            ))}
+          </span>
         </div>
         <Base.Control
           data-part="target"
           data-by={cause}
-          onPointerDownCapture={() => {
+          onPointerDownCapture={(event) => {
+            // slider/one-finger: a second finger on the slider does not take the thumb from the first one.
+            refused.current = finger.current !== null && finger.current !== event.pointerId && !event.isPrimary
+            if (refused.current) {
+              event.stopPropagation()
+              return
+            }
+            finger.current = event.pointerId
             dragged.current = false
           }}
+          onTouchStartCapture={(event) => {
+            if (refused.current) event.stopPropagation()
+          }}
+          onPointerUpCapture={release}
+          onPointerCancelCapture={release}
+          // The focus goes from one thumb to the other, and not to the body between them. Thus onBlur does not run.
+          onMouseDown={(event) => event.preventDefault()}
           className={sliderTarget}
         >
           <div className={sliderRail}>
@@ -286,6 +350,8 @@ export function Slider<Value extends SliderValue = number>({
                 <Base.Thumb
                   index={i}
                   inputRef={i === 0 ? ref : undefined}
+                  // slider/keyboard: with its default setting, Safari goes past a native slider with no tabindex.
+                  tabIndex={0}
                   data-part="thumb"
                   aria-labelledby={cx(`${uid}-label`, range && `${uid}-name-${i}`)}
                   aria-describedby={describedBy(description, Boolean(help) && `${uid}-help`)}
