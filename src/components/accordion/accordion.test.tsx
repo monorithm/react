@@ -2,9 +2,11 @@
 // (test/browser/accordion.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRef, useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { Accordion, type AccordionItem, type AccordionProps } from './accordion'
@@ -27,14 +29,14 @@ const returns = () => header(/^Returns/)
 const states = () => [care(), delivery(), returns()].map((h) => h.getAttribute('aria-expanded') === 'true')
 const panels = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-part="content"]')]
 
-afterEach(() => vi.unstubAllGlobals())
-
 describe('Accordion', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
       [
         'role', 'heading-level', 'use', 'no-necessary-content', 'one-or-more', 'target', 'keyboard', 'closed', 'find', 'look', 'header',
         'density', 'wrap', 'hover', 'focus', 'direction', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'car', 'watch', 'xr',
+        // The browser test measures in-view.
+        'focus-stays', 'in-view',
       ].map((id) => `accordion/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -244,15 +246,70 @@ describe('Accordion', () => {
     expect(order).toEqual(['open', 'change'])
   })
 
-  it('accordion/no-direct-feedback: the accordion starts no vibration and no audio', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    const audio = vi.fn()
-    vi.stubGlobal('AudioContext', audio)
+  it('accordion/focus-stays: when the section with the focus closes, its header gets the focus', async () => {
+    const user = userEvent.setup()
+    function Steps() {
+      const [open, setOpen] = useState(['care'])
+      const next = (
+        <button type="button" onClick={() => setOpen(['returns'])}>
+          Next
+        </button>
+      )
+      // An accordion in a section: the header of the outer section gets the focus.
+      const inner = <Accordion items={[{ value: 'inner', title: 'Inner', panel: next }]} defaultValue={['inner']} />
+      return <Sample value={open} onValueChange={setOpen} items={items.map((item) => (item.value === 'care' ? { ...item, panel: inner } : item))} />
+    }
+    render(<Steps />)
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    expect(states()).toEqual([false, false, true])
+    expect(document.activeElement).toBe(care())
+  })
+
+  it('accordion/focus-stays: the header of the section that closes gets the focus, also when its place changes', () => {
+    const { rerender } = render(<Sample value={['delivery']} />)
+    screen.getByRole('textbox', { name: 'Note' }).focus()
+    rerender(<Sample value={[]} items={items.slice(1)} />)
+    expect(document.activeElement).toBe(delivery())
+  })
+
+  it('accordion/focus-stays: the focus of the user does not move when a different section closes', async () => {
+    const { rerender } = render(<Sample multiple value={['care', 'delivery']} />)
+    const note = screen.getByRole('textbox', { name: 'Note' })
+    note.focus()
+    rerender(<Sample multiple value={['delivery']} />)
+    expect(document.activeElement).toBe(note)
+    // A press on a header keeps the focus on that header.
+    await userEvent.setup().click(returns())
+    rerender(<Sample multiple value={['returns']} />)
+    expect(document.activeElement).toBe(returns())
+  })
+
+  it('accordion/focus-stays: when the section with the focus goes away, the next header gets the focus, or the last one', () => {
+    const { rerender } = render(<Sample defaultValue={['delivery']} />)
+    screen.getByRole('textbox', { name: 'Note' }).focus()
+    rerender(<Sample items={items.filter((item) => item.value !== 'delivery')} />)
+    expect(document.activeElement).toBe(returns())
+    rerender(<Sample items={items.slice(0, 1)} />)
+    expect(document.activeElement).toBe(care())
+  })
+
+  it('the ref, the id, the class, the description, and the data attributes are on the root', () => {
+    const ref = createRef<HTMLDivElement>()
+    const onFocus = vi.fn()
+    const { container } = render(<Sample ref={ref} id="help" className="from-app" aria-describedby="note" data-testid="help" onFocus={onFocus} />)
+    const root = container.firstElementChild as HTMLElement
+    expect(ref.current).toBe(root)
+    expect([root.id, root.getAttribute('aria-describedby'), root.dataset.testid, root.dataset.mono]).toEqual(['help', 'note', 'help', 'accordion'])
+    expect(root.classList.contains('from-app')).toBe(true)
+    act(() => care().focus())
+    expect(onFocus).toHaveBeenCalledOnce()
+  })
+
+  it('accordion/no-direct-feedback: the accordion starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
     render(<Sample />)
     await userEvent.setup().click(care())
-    expect(vibrate).not.toHaveBeenCalled()
-    expect(audio).not.toHaveBeenCalled()
+    feedback.expectNone()
   })
 
   it('accordion/tv, accordion/car, accordion/watch, and accordion/xr: device classes that this package does not target (review)', () => {

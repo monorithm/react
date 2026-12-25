@@ -2,7 +2,8 @@
 // heading for each section, its state, the keys, and the region of an open section. The tokens and the geometry of the
 // contract give the look (accordion.variants.ts, components.css).
 import { Accordion as Base } from '@base-ui/react/accordion'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type HTMLAttributes, type ReactNode, type Ref, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
@@ -19,6 +20,7 @@ import {
   accordionText,
   accordionTitle,
 } from './accordion.variants'
+import { keepInView } from './accordion.view'
 
 /** The heading level of the headers. The screen sets it: the level after the heading above the accordion. */
 export type AccordionHeadingLevel = 2 | 3 | 4 | 5 | 6
@@ -37,7 +39,7 @@ export interface AccordionItem {
   panel: ReactNode
 }
 
-export interface AccordionProps {
+export interface AccordionProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'defaultValue'> {
   /** The sections, from the top. */
   items: readonly AccordionItem[]
   /** More than one section can be open. The default is one at a time (accordion/one-or-more). */
@@ -50,22 +52,44 @@ export interface AccordionProps {
   onValueChange?: (value: string[]) => void
   /** The heading level of the headers (accordion/heading-level). The default is 3. */
   headingLevel?: AccordionHeadingLevel
-  id?: string
-  className?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 const NONE: readonly string[] = []
 
-export function Accordion({ items, multiple = false, value, defaultValue = NONE, onValueChange, headingLevel = 3, id, className }: AccordionProps) {
+/** The own part of a section. An accordion in the content of the section has the same parts, but they come later. */
+const partOf = (section: Element | undefined, part: 'header' | 'content') => section?.querySelector<HTMLElement>(`[data-part="${part}"]`)
+
+export function Accordion({ items, multiple = false, value, defaultValue = NONE, onValueChange, headingLevel = 3, className, ref, ...native }: AccordionProps) {
   const emit = useMoment('accordion')
+  const root = useRef<HTMLDivElement>(null)
+  useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
   const [inner, setInner] = useState(defaultValue)
   const current = value ?? inner
   // accordion/one-or-more: one at a time never shows two open sections, also when the app gives two values.
   const open = useMemo(() => (multiple ? [...current] : current.slice(0, 1)), [multiple, current])
   const Heading = `h${headingLevel}` as const
+
+  // accordion/focus-stays: the header of the section that closes gets the focus. If the section goes away, the header of
+  // the section in its place gets it.
+  const focused = useRef(0)
+  useKeptFocus(root, (lost) => {
+    const sections = [...(root.current?.children ?? [])]
+    return partOf(sections.find((section) => section.contains(lost)) ?? sections[focused.current] ?? sections.at(-1), 'header')
+  })
+
+  /** accordion/in-view: only a section above the header moves it. */
+  const show = (index: number) => {
+    const sections = [...(root.current?.children ?? [])]
+    const header = partOf(sections[index], 'header')
+    if (!header || !items.slice(0, index).some((item) => open.includes(item.value))) return
+    keepInView(header, sections.flatMap((section) => partOf(section, 'content') ?? []))
+  }
+
   return (
     <Base.Root
-      id={id}
+      {...native}
+      ref={root}
       data-mono="accordion"
       value={open}
       multiple={multiple}
@@ -85,20 +109,28 @@ export function Accordion({ items, multiple = false, value, defaultValue = NONE,
           data-part="section"
           // accordion/moment: Base UI calls this only for the section of the press. Thus a section that closes because a
           // different section opens emits no moment.
-          onOpenChange={(next) => emit(next ? 'open' : 'close')}
+          onOpenChange={(next, { reason }) => {
+            emit(next ? 'open' : 'close')
+            // The search of the browser also opens a section. Then the browser moves the page to the text.
+            if (next && reason === 'trigger-press') show(i)
+          }}
+          onFocus={() => {
+            focused.current = i
+          }}
           className={accordionSection}
         >
           <Base.Header render={<Heading />}>
             <Base.Trigger data-part="header" className={cx(accordionHeader, i === 0 && accordionHeaderFirst, i === items.length - 1 && accordionHeaderLast)}>
               <span className={accordionText}>
+                {/* accordion/direction: a text that starts with a number keeps its order, also in a different direction. */}
                 <span data-part="title" className={accordionTitle}>
-                  {item.title}
+                  <bdi>{item.title}</bdi>
                 </span>
                 {item.summary ? (
                   <>
                     {/* The space divides the title and the summary for assistive technology. */}{' '}
                     <span data-part="summary" className={accordionSummary}>
-                      {item.summary}
+                      <bdi>{item.summary}</bdi>
                     </span>
                   </>
                 ) : null}
