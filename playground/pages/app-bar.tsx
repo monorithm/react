@@ -18,7 +18,7 @@ export default function AppBarPage() {
           end={
             <>
               <IconButton variant="round" label="Search" icon={<IconSearch />} />
-              <AvatarButton name="Ama Mensah" />
+              <AvatarButton name="Alex Kim" />
             </>
           }
         >
