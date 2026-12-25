@@ -21,17 +21,22 @@ beforeAll(async () => {
       top: at(400, 0),
       edge: at(1240, 300),
       reduced: at(800, 300, 'data-density="pointer" data-motion="reduced"'),
+      side: at(500, 500),
+      sheet: at(700, 500),
     },
     `
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
 import { Tooltip } from '@monorithm/react/components/tooltip/tooltip'
+import { Button } from '@monorithm/react/components/button/button'
 import { IconButton } from '@monorithm/react/components/icon-button/icon-button'
 import { IconSidebar } from '@monorithm/react/icons'
 const one = (label, keys) => <Tooltip label={label} keys={keys}><IconButton label="Sidebar" icon={<IconSidebar />} /></Tooltip>
 const text = 'Toggle the sidebar'
+const inSheet = (layout) => <BottomSheet layout={layout} trigger={<Button>Filters</Button>} title="Filters"><div style={{ paddingTop: 60 }}>{one(text)}</div></BottomSheet>
 const cells = {
   pointer: one(text, 'Ctrl B'), touch: one(text, 'Ctrl B'), light: one(text, 'Ctrl B'), rtl: one(text, 'Ctrl B'),
   long: one('The value of the last 7 days, projected to the end of the month from the values of the last 90 days'),
-  top: one(text), edge: one('Show the full list of items'), reduced: one(text),
+  top: one(text), edge: one('Show the full list of items'), reduced: one(text), side: inSheet('side'), sheet: inSheet('bottom'),
 }
 `,
   )
@@ -89,6 +94,23 @@ describe.concurrent('Tooltip in Chrome', () => {
     await show(page, 'edge')
     const tip = await box(page, TIP)
     expect(tip.x + tip.width).toBeLessThanOrEqual(1280)
+  })
+
+  it('tooltip/layer: a tip that opens from a bottom sheet is above the sheet, in its two layouts', async () => {
+    const tops = await Promise.all(
+      ['side', 'sheet'].map(async (id) => {
+        const page = await client.open()
+        await page.click(`#${id} button`)
+        await page.waitForSelector('[data-mono="bottom-sheet"]')
+        await page.waitForTimeout(500)
+        await page.hover('[data-mono="bottom-sheet"] [data-part="content"] button')
+        await page.waitForSelector(TIP)
+        await page.waitForFunction((s) => document.querySelector(s)?.getAnimations().length === 0, TIP)
+        const tip = await box(page, TIP)
+        return page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[data-mono]')?.getAttribute('data-mono'), [tip.x + tip.width / 2, tip.y + tip.height / 2])
+      }),
+    )
+    expect(tops).toEqual(['tooltip', 'tooltip'])
   })
 
   it('tooltip/look and tooltip/density: the padding, the radius, and the text size of the two densities', async () => {
