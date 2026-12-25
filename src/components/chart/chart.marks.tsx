@@ -87,7 +87,7 @@ export function Fill({ slot, id, projected = false, active = false, down = false
   return (
     <span data-part="fill" data-fill={projected ? 'none' : slot} className={cx(barFill[kind], barFrom[down ? 'top' : 'bottom'], barGrow[active ? 'active' : 'rest'], slotColor[slot])}>
       {projected && !thin ? null : (
-        <svg aria-hidden="true" className={cx(barPaint, slotColor[slot])}>
+        <svg aria-hidden="true" className={barPaint}>
           {projected ? (
             <line x1="50%" x2="50%" y1={end} y2={base} className={barDash} />
           ) : (

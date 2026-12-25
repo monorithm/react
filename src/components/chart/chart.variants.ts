@@ -4,18 +4,24 @@
 // The plot has no measured size. The marks give their place as a number from 0 to 100 in the local custom properties --x
 // and --y. The classes put them at this percent of the track. Thus the chart is correct in a page from the server, in the
 // two directions, and at each width.
+import { PLACEHOLDER_EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 export type ChartVariant = 'line' | 'bar' | 'area'
 
+/**
+ * With forced colors, the marks keep the colors of the series (chart/forced-colors). Without this class, Firefox gives each
+ * mark the color of the text. No text is in a mark.
+ */
+const OWN = 'forced-color-adjust-none'
 /** The color of each series: the five colors in the order of the data, then the color of Other (chart/series-limit). */
 export const slotColor = [
-  'text-mono-chart-c1',
-  'text-mono-chart-c2',
-  'text-mono-chart-c3',
-  'text-mono-chart-c4',
-  'text-mono-chart-c5',
-  'text-mono-chart-c-other',
+  `text-mono-chart-c1 ${OWN}`,
+  `text-mono-chart-c2 ${OWN}`,
+  `text-mono-chart-c3 ${OWN}`,
+  `text-mono-chart-c4 ${OWN}`,
+  `text-mono-chart-c5 ${OWN}`,
+  `text-mono-chart-c-other ${OWN}`,
 ] as const
 
 /** The focus ring on the mark, when its button has the keyboard focus (chart/focus): 2 px in the ring color. */
@@ -53,7 +59,7 @@ export const texts = 'flex min-w-0 shrink grow basis-(--mono-chart-plot-min-widt
 export const titleText = 'text-mono-body font-mono-strong text-mono-fg-strong'
 export const summaryText = 'text-mono-body text-mono-fg-2'
 /** The place of the summary while the data loads (chart/states). */
-export const summaryLoading = 'h-lh w-3/4 rounded-mono-xs bg-mono-selected text-mono-body'
+export const summaryLoading = `h-lh w-3/4 rounded-mono-xs bg-mono-selected text-mono-body ${PLACEHOLDER_EDGE}`
 
 export const viewSwitch = [
   'grid min-h-(--mono-size-control-md) shrink-0 auto-cols-fr grid-flow-col gap-(--mono-chart-view-switch-gap)',
@@ -155,7 +161,9 @@ export const along = {
 } as const
 export const plotTrack = '@container absolute inset-x-(--inset) inset-y-0'
 
-const GRID_LINE = 'pointer-events-none absolute inset-x-0 top-[calc(var(--y)*1%)] h-(--mono-chart-grid-width)'
+/** A part with a fill that also shows on paper. Without this class, a browser prints no fill (chart/print). */
+const PRINTS = '[print-color-adjust:exact]'
+const GRID_LINE = `pointer-events-none absolute inset-x-0 top-[calc(var(--y)*1%)] h-(--mono-chart-grid-width) ${PRINTS}`
 export const gridLine = {
   step: `${GRID_LINE} bg-mono-line-subtle`,
   zero: `${GRID_LINE} bg-mono-line-strong forced-colors:bg-[CanvasText]`,
@@ -216,11 +224,11 @@ export const marker = [
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 ].join(' ')
 export const markerShape = [
-  'fill-current stroke-mono-surface [paint-order:stroke] [stroke-linejoin:round] [vector-effect:non-scaling-stroke]',
+  'fill-current stroke-mono-surface forced-colors:stroke-[Canvas] [paint-order:stroke] [stroke-linejoin:round] [vector-effect:non-scaling-stroke]',
   // The ring of the surface color is out of the shape. Half of the stroke is below the fill.
   '[stroke-width:calc(2*var(--mono-chart-marker-ring))]',
 ].join(' ')
-export const markerHole = 'fill-mono-surface'
+export const markerHole = 'fill-mono-surface forced-colors:fill-[Canvas]'
 /** The ring of the selected point: 2 px of the surface, then 2 px of the strong text color (chart/selected). */
 const SELECTED = 'pointer-events-none absolute inset-[calc(-2*var(--mono-chart-marker-ring))] border-(length:--mono-chart-marker-ring) border-mono-fg-strong'
 export const selectedRing = { point: `${SELECTED} rounded-full`, bar: `${SELECTED} rounded-mono-sm` } as const
@@ -249,7 +257,7 @@ export const barFill = {
 } as const
 /** The side of the baseline. An outline is higher than a very small value: it then goes in the direction of the value. */
 export const barFrom = { bottom: 'bottom-(--grow)', top: 'top-(--grow)' } as const
-/** The drawing of the fill. It has the color itself: a page with forced colors then keeps the colors of the series. */
+/** The drawing of the fill. */
 export const barPaint = 'absolute inset-0 size-full'
 /** A thin projected bar: one line with the dashes of a projected line. The drawing cuts it at the two sides of the bar. */
 export const barDash =
@@ -297,7 +305,12 @@ export const scroller = `relative overflow-x-auto rounded-mono-xs ${FOCUS}`
 export const table = 'w-full border-collapse text-mono-small tabular-nums text-mono-fg'
 export const tableCaption = `${AXIS_TEXT} text-start`
 const CELL = 'px-[calc(var(--mono-chart-table-cell-gap)/2)]'
-export const tableRow = 'h-(--mono-chart-table-row-height) border-t border-mono-line-subtle data-[selected]:bg-mono-accent-soft'
+export const tableRow = [
+  'h-(--mono-chart-table-row-height) border-t border-mono-line-subtle data-[selected]:bg-mono-accent-soft',
+  // chart/forced-colors: the browser removes the fill. An outline then shows the selected row.
+  'forced-colors:data-[selected]:outline-solid forced-colors:data-[selected]:outline-2',
+  'forced-colors:data-[selected]:-outline-offset-2 forced-colors:data-[selected]:outline-[Highlight]',
+].join(' ')
 export const tableHeadRow = 'h-(--mono-chart-table-row-height)'
 const TABLE_HEAD = `${CELL} align-middle text-mono-caption font-mono-regular text-mono-fg-muted`
 export const tableHead = { start: `${TABLE_HEAD} text-start`, end: `${TABLE_HEAD} text-end` } as const
@@ -306,8 +319,11 @@ export const tableRowHead = { time: `${ROW_HEAD} whitespace-nowrap`, name: ROW_H
 export const tableProjected = 'ms-(--mono-space-2) text-mono-caption text-mono-fg-muted'
 export const tableCell = `${CELL} text-end whitespace-nowrap`
 
-/** The frame while the data loads: a block with the size of the plot (chart/states). It can get the focus, as the message can. */
-export const loadingBlock = `min-h-(--frame-size) grow rounded-mono-md bg-mono-selected ${FOCUS}`
+/**
+ * The frame while the data loads: a block with the size of the plot (chart/states). It can get the focus, as the message can.
+ * With forced colors, an outline shows the block, and the focus ring takes its place (chart/forced-colors).
+ */
+export const loadingBlock = `min-h-(--frame-size) grow rounded-mono-md bg-mono-selected ${PLACEHOLDER_EDGE} ${FOCUS}`
 export const message = `flex min-h-(--frame-size) grow flex-col items-center justify-center gap-(--mono-space-1) rounded-mono-md text-center ${FOCUS}`
 export const messageTitle = { empty: 'text-mono-body text-mono-fg-muted', error: 'text-mono-body font-mono-strong text-mono-danger-text' } as const
 export const messageHelp = 'text-mono-small text-mono-fg-2'
@@ -318,9 +334,12 @@ export const messageFade = 'transition-opacity duration-(--mono-duration-fast) e
 /** The parts of one total: a bar, and a list below it (chart/share). */
 export const share = 'flex min-w-0 flex-col gap-(--mono-chart-share-list-gap)'
 /** The bar. With no value, it has the fill of an empty track. */
-export const shareBar = 'flex h-(--mono-chart-share-height) gap-(--mono-chart-share-gap) empty:rounded-mono-xs empty:bg-mono-selected'
-/** A very small part has the width of the height of the bar. It keeps its color in a page with forced colors. */
-export const sharePart = 'min-w-(--mono-chart-share-height) basis-0 rounded-mono-xs bg-current forced-color-adjust-none'
+export const shareBar = [
+  'flex h-(--mono-chart-share-height) gap-(--mono-chart-share-gap) empty:rounded-mono-xs empty:bg-mono-selected',
+  'forced-colors:empty:outline-solid forced-colors:empty:outline-1 forced-colors:empty:-outline-offset-1 forced-colors:empty:outline-[GrayText]',
+].join(' ')
+/** A very small part has the width of the height of the bar. */
+export const sharePart = `min-w-(--mono-chart-share-height) basis-0 rounded-mono-xs bg-current ${PRINTS}`
 export const shareList = 'flex flex-col gap-(--mono-chart-share-row-gap)'
 export const shareRow = 'flex min-h-(--mono-chart-share-row-height) items-center gap-(--mono-chart-share-key-gap) text-mono-small'
 export const shareName = 'min-w-0 grow text-mono-fg [overflow-wrap:anywhere]'
