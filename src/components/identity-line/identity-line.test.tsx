@@ -2,9 +2,11 @@
 import fs from 'node:fs'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { IdentityLine } from '.'
@@ -19,15 +21,22 @@ describe('Identity line', () => {
   })
 
   it('identity-line/name-once: assistive technology does not read the avatar', async () => {
-    const { container } = render(<IdentityLine name="Ama Mensah" handle="@amamensah" />)
+    const { container } = render(<IdentityLine name="Alex Kim" handle="@alexkim" />)
     expect(container.querySelector('[data-mono="avatar"]')?.getAttribute('aria-hidden')).toBe('true')
     expect(screen.queryByRole('img')).toBeNull()
-    expect(screen.getAllByText('Ama Mensah')).toHaveLength(1)
+    expect(screen.getAllByText('Alex Kim')).toHaveLength(1)
     expect(await violations(container)).toEqual([])
   })
 
+  it('identity-line/name-once: with no content in the handle, only the name shows', () => {
+    const { container, rerender } = render(<IdentityLine name="Alex Kim" handle="" />)
+    expect(container.querySelector('[data-part="handle"]')).toBeNull()
+    rerender(<IdentityLine name="Alex Kim" handle={false} />)
+    expect(container.querySelector('[data-part="handle"]')).toBeNull()
+  })
+
   it('identity-line/avatar: the size of the variant and the shape of the kind', () => {
-    const { container, rerender } = render(<IdentityLine name="Ama Mensah" />)
+    const { container, rerender } = render(<IdentityLine name="Alex Kim" />)
     const avatar = () => container.querySelector('[data-mono="avatar"]') as HTMLElement
     expect([avatar().dataset.size, avatar().dataset.variant]).toEqual(['xs', 'person'])
     rerender(<IdentityLine name="North Studio" kind="organization" variant="stacked" />)
@@ -35,21 +44,21 @@ describe('Identity line', () => {
   })
 
   it('identity-line/link: the full line is one link with the name and the handle as its name', async () => {
-    const { container } = render(<IdentityLine name="Ama Mensah" handle="@amamensah" href="#ama" />)
-    const link = screen.getByRole('link', { name: 'Ama Mensah @amamensah' })
-    expect(link.getAttribute('href')).toBe('#ama')
+    const { container } = render(<IdentityLine name="Alex Kim" handle="@alexkim" href="#alex" />)
+    const link = screen.getByRole('link', { name: 'Alex Kim @alexkim' })
+    expect(link.getAttribute('href')).toBe('#alex')
     expect(link).toBe(container.firstElementChild)
     expect(await violations(container)).toEqual([])
   })
 
   it('identity-line/link: the render prop gives the link of the router', () => {
-    render(<IdentityLine name="Ama Mensah" render={<a href="#route" data-router="yes" />} />)
-    const link = screen.getByRole('link', { name: 'Ama Mensah' })
+    render(<IdentityLine name="Alex Kim" render={<a href="#route" data-router="yes" />} />)
+    const link = screen.getByRole('link', { name: 'Alex Kim' })
     expect([link.getAttribute('href'), link.dataset.router, link.dataset.mono]).toEqual(['#route', 'yes', 'identity-line'])
   })
 
   it('identity-line/static: with no link, the line gets no focus', async () => {
-    const { container } = render(<IdentityLine name="Ama Mensah" />)
+    const { container } = render(<IdentityLine name="Alex Kim" />)
     expect(container.firstElementChild?.tagName).toBe('SPAN')
     await userEvent.tab()
     expect(document.activeElement).toBe(document.body)
@@ -61,7 +70,7 @@ describe('Identity line', () => {
     render(
       <MomentProvider onMoment={(e) => events.push(e)}>
         <IdentityLine name="Sam Rivera" onClick={onClick} />
-        <IdentityLine name="Ama Mensah" href="#ama" onClick={onClick} />
+        <IdentityLine name="Alex Kim" href="#alex" onClick={onClick} />
       </MomentProvider>,
     )
     await userEvent.click(screen.getByText('Sam Rivera'))
@@ -71,11 +80,17 @@ describe('Identity line', () => {
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
-  it('identity-line/no-direct-feedback: a press starts no vibration', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    render(<IdentityLine name="Ama Mensah" href="#ama" />)
+  it('identity-line/no-direct-feedback: a press starts no haptic and no sound', async () => {
+    const feedback = watchFeedback()
+    render(<IdentityLine name="Alex Kim" href="#alex" />)
     await userEvent.click(screen.getByRole('link'))
-    expect(vibrate).not.toHaveBeenCalled()
+    feedback.expectNone()
+  })
+
+  it('the id, the class, the description, and the other attributes are on the root', () => {
+    const ref = createRef<HTMLElement>()
+    render(<IdentityLine name="Alex Kim" ref={ref} id="one" className="order-1" aria-describedby="note" data-testid="root" />)
+    const root = screen.getByTestId('root')
+    expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'one', true, 'note', 'identity-line'])
   })
 })

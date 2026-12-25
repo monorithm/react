@@ -9,17 +9,17 @@ import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
 let page: Page
-const person = { name: 'Ama Mensah', handle: '@amamensah' }
+const person = { name: 'Alex Kim', handle: '@alexkim' }
 const set = renderToStaticMarkup(
   <>
-    <IdentityLine className="link" {...person} href="#ama" />
+    <IdentityLine className="link" {...person} href="#alex" />
     <br />
     <IdentityLine className="inline" {...person} />
     <br />
     <IdentityLine className="stacked" {...person} variant="stacked" />
   </>,
 )
-const long = renderToStaticMarkup(<IdentityLine name="Ama Mensah" handle={'@' + 'a-very-long-handle-'.repeat(4)} />)
+const long = renderToStaticMarkup(<IdentityLine name="Alex Kim" handle={'@' + 'a-very-long-handle-'.repeat(4)} />)
 const longer = renderToStaticMarkup(<IdentityLine name={'A long name '.repeat(8)} handle="@short" variant="stacked" />)
 
 beforeAll(async () => {
