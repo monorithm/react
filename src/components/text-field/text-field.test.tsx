@@ -1,11 +1,12 @@
 // The tests of the Text field. Each name starts with the id of a clause of ir/contracts/text-field.json. The browser test
 // (test/browser/text-field.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { type FormEvent, useState } from 'react'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { TextField } from './text-field'
@@ -46,7 +47,8 @@ describe('TextField', () => {
       'text-field/not-obscured', 'text-field/foldable', 'text-field/tv', 'text-field/tv-reduced-motion', 'text-field/tv-fields',
       'text-field/car', 'text-field/watch', 'text-field/watch-target', 'text-field/xr-target',
       'text-field/money-value', 'text-field/money-currency', 'text-field/money-format', 'text-field/money-input', 'text-field/money-error',
-      'text-field/money-no-round', 'text-field/money-form',
+      'text-field/money-no-round', 'text-field/money-form', 'text-field/money-negative', 'text-field/money-limit',
+      'text-field/save', 'text-field/reset', 'text-field/required', 'text-field/disabled-focus', 'text-field/press',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -163,7 +165,7 @@ describe('TextField', () => {
   })
 
   it('text-field/optional: the word optional can come in the language of the app', () => {
-    render(<TextField label="Instructions de livraison" optional optionalText="(facultatif)" />)
+    render(<TextField label="Instructions de livraison" optional optionalLabel="(facultatif)" />)
     expect(input('Instructions de livraison (facultatif)')).toBeTruthy()
   })
 
@@ -547,6 +549,113 @@ describe('TextField', () => {
     expect(box.className).toContain('data-[disabled]:bg-mono-bg')
   })
 
+  it('text-field/disabled-focus: a field that becomes disabled keeps the focus, and the user cannot change or send it', async () => {
+    const user = userEvent.setup()
+    const { onMoment, moments } = withMoments()
+    const [onSubmit, onSave, validate] = [vi.fn((e: FormEvent) => e.preventDefault()), vi.fn(), vi.fn(() => USER_NAME_ERROR)]
+    const sample = (disabled: boolean) => (
+      <MomentProvider onMoment={onMoment}>
+        <form aria-label="Shop" onSubmit={onSubmit}>
+          <TextField label="Name" name="name" defaultValue="Sam" disabled={disabled} validate={validate} onSave={onSave} />
+          <TextField label="Note" name="note" defaultValue="Red" variant="multi-line" disabled={disabled} />
+          <MoneyField label="Price" name="price" currency="EUR" locale="en" defaultValue={2550} disabled={disabled} />
+          <button type="submit">Send</button>
+        </form>
+      </MomentProvider>
+    )
+    const { rerender } = render(sample(false))
+    const sent = () => [...new FormData(screen.getByRole('form')).entries()]
+    const state = (field: HTMLInputElement) => [field.disabled, field.readOnly, field.getAttribute('aria-disabled')]
+    for (const name of ['Name', 'Note', /^Price/]) {
+      input(name).focus()
+      rerender(sample(true))
+      expect([document.activeElement, state(input(name)), sent()]).toEqual([input(name), [false, true, 'true'], []])
+      expect(input(name).closest('[data-part="input"]')?.hasAttribute('data-disabled')).toBe(true)
+      const before = input(name).value
+      await user.keyboard('9')
+      expect(input(name).value).toBe(before)
+      // The app enables the field again, and the user continues.
+      rerender(sample(false))
+      expect([document.activeElement, state(input(name)), sent().length]).toEqual([input(name), [false, false, null], 3])
+    }
+    // Enter does not send the form from a disabled field.
+    input('Name').focus()
+    onMoment.mockClear()
+    validate.mockClear()
+    rerender(sample(true))
+    await user.keyboard('{Enter}')
+    // When the focus goes out, the field is a usual disabled field, with no validation, no save, and no moment.
+    act(() => input('Name').blur())
+    expect(state(input('Name'))).toEqual([true, false, null])
+    expect([onSubmit, onSave, validate].map((handler) => handler.mock.calls.length)).toEqual([0, 0, 0])
+    expect(moments()).toEqual([])
+    expect(screen.queryByText(USER_NAME_ERROR)).toBeNull()
+  })
+
+  it('text-field/press: the error at the blur waits for the end of the press, and the save does not', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn()
+    const pressed: string[] = []
+    render(
+      <>
+        <TextField label="User name" validate={userName} />
+        <TextField label="Shop" onSave={onSave} />
+        <button type="button" onClick={() => pressed.push(screen.queryByText(USER_NAME_ERROR) ? 'error' : 'no error')}>
+          Next
+        </button>
+      </>,
+    )
+    const next = screen.getByRole('button', { name: 'Next' })
+    const press = (keys: '[MouseLeft>]' | '[/MouseLeft]') => user.pointer({ keys, target: next })
+    await user.type(input('User name'), 'ama k')
+    await press('[MouseLeft>]')
+    expect([document.activeElement === next, screen.queryByText(USER_NAME_ERROR)]).toEqual([true, null])
+    await press('[/MouseLeft]')
+    expect(pressed).toEqual(['no error'])
+    expect(await screen.findByText(USER_NAME_ERROR)).toBeTruthy()
+    // The press can remove the field. Thus the field saves at the blur.
+    await user.type(input('Shop'), 'Corner shop')
+    await press('[MouseLeft>]')
+    await waitFor(() => expect(onSave.mock.calls).toEqual([['Corner shop']]))
+    await press('[/MouseLeft]')
+    // With the keyboard, there is no press: the error shows at the blur.
+    await user.clear(input('User name'))
+    await user.type(input('User name'), 'a b')
+    await user.tab()
+    expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
+  })
+
+  it('text-field/press: the message after the press is the message of that time', async () => {
+    const user = userEvent.setup()
+    const { onMoment, moments } = withMoments()
+    const sample = (error?: string, onClick?: () => void) => (
+      <MomentProvider onMoment={onMoment}>
+        {onClick === remove ? null : <TextField label="User name" error={error} validate={userName} />}
+        <button type="button" onClick={onClick}>
+          Next
+        </button>
+      </MomentProvider>
+    )
+    const remove = () => {}
+    const press = (keys: '[MouseLeft>]' | '[/MouseLeft]') => user.pointer({ keys, target: screen.getByRole('button', { name: 'Next' }) })
+    const { rerender } = render(sample('This name is in use.'))
+    // The app removes its error during the press.
+    await user.click(input('User name'))
+    await press('[MouseLeft>]')
+    rerender(sample(undefined))
+    await press('[/MouseLeft]')
+    await act(() => new Promise((resolve) => setTimeout(resolve)))
+    expect(screen.queryByText('This name is in use.')).toBeNull()
+    // The app removes the field at the click.
+    rerender(sample(undefined, () => rerender(sample(undefined, remove))))
+    await user.type(input('User name'), 'a b')
+    await press('[MouseLeft>]')
+    await press('[/MouseLeft]')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await act(() => new Promise((resolve) => setTimeout(resolve)))
+    expect(moments()).toEqual([])
+  })
+
   it('text-field/read-only: the user can focus and select the value of a read-only input, but cannot change it', async () => {
     render(<TextField label="Order number" defaultValue="A-1042" readOnly />)
     const field = input('Order number')
@@ -604,6 +713,28 @@ describe('TextField', () => {
     await user.click(input('User name'))
     await user.tab()
     expect(moments()).toEqual(['error'])
+  })
+
+  it('text-field/moment-error: a new text of the same error emits nothing, and an error after a correct value emits again', async () => {
+    const { onMoment, moments } = withMoments()
+    const check = (v: string) => (v.length < 3 ? 'Use 3 letters or more.' : userName(v))
+    render(
+      <MomentProvider onMoment={onMoment}>
+        <TextField label="User name" validate={check} />
+      </MomentProvider>,
+    )
+    const user = userEvent.setup()
+    await user.type(input('User name'), 'a')
+    await user.tab()
+    await user.type(input('User name'), ' b c')
+    await user.tab()
+    expect([screen.getByText(USER_NAME_ERROR) !== null, moments()]).toEqual([true, ['error']])
+    await user.clear(input('User name'))
+    await user.type(input('User name'), 'ama')
+    expect(screen.queryByText(USER_NAME_ERROR)).toBeNull()
+    await user.type(input('User name'), ' k')
+    await user.tab()
+    expect(moments()).toEqual(['error', 'error'])
   })
 
   it('text-field/moment-error: the field emits error when the form sends and the error shows', async () => {
@@ -681,6 +812,211 @@ describe('TextField', () => {
     expect(moments()).toEqual([])
   })
 
+  it('text-field/save: a value that comes from the app is not a change of the user', async () => {
+    const { onMoment, moments } = withMoments()
+    const onSave = vi.fn(async () => {})
+    const Name = ({ value }: { value: string }) => (
+      <MomentProvider onMoment={onMoment}>
+        <TextField label="Full name" value={value} onSave={onSave} />
+      </MomentProvider>
+    )
+    const { rerender } = render(<Name value="" />)
+    const user = userEvent.setup()
+    // The value loads, and then the user visits the field.
+    rerender(<Name value="Sam" />)
+    await user.click(input('Full name'))
+    await user.tab()
+    // The value loads while the user is in the field.
+    await user.click(input('Full name'))
+    rerender(<Name value="Sam K." />)
+    await user.keyboard('{Enter}')
+    await user.tab()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(moments()).toEqual([])
+  })
+
+  it('text-field/save: after a save that fails, the next blur saves again; after a save, it does not', async () => {
+    const onSave = vi.fn<(value: string) => Promise<void>>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue()
+    render(<TextField label="Full name" onSave={onSave} />)
+    const user = userEvent.setup()
+    await user.type(input('Full name'), 'Sam')
+    await user.tab()
+    for (let visit = 0; visit < 3; visit += 1) {
+      await user.click(input('Full name'))
+      await user.tab()
+    }
+    expect(onSave.mock.calls).toEqual([['Sam'], ['Sam']])
+  })
+
+  it('text-field/save: a new value of the app is the saved value', async () => {
+    const onSave = vi.fn<(value: string) => Promise<void>>().mockResolvedValue()
+    function Name() {
+      const [value, setValue] = useState('Ama')
+      return (
+        <>
+          <TextField label="Full name" value={value} onValueChange={setValue} onSave={onSave} />
+          <button type="button" onClick={() => setValue('Sam')}>Load</button>
+        </>
+      )
+    }
+    render(<Name />)
+    const user = userEvent.setup()
+    const load = () => user.click(screen.getByRole('button', { name: 'Load' }))
+    // The user writes the value from before the load again: it is a change.
+    await load()
+    await user.clear(input('Full name'))
+    await user.type(input('Full name'), 'Ama')
+    await user.tab()
+    expect(onSave.mock.calls).toEqual([['Ama']])
+    // A save fails, and then the app loads its value: a visit to the field saves nothing.
+    onSave.mockRejectedValueOnce(new Error('offline'))
+    await user.type(input('Full name'), ' K.')
+    await user.tab()
+    await load()
+    await user.click(input('Full name'))
+    await user.tab()
+    expect(onSave.mock.calls).toEqual([['Ama'], ['Ama K.']])
+  })
+
+  it('text-field/save: an autofill of a field that does not have the focus is a change of the user', async () => {
+    const onSave = vi.fn()
+    render(<TextField label="Full name" onSave={onSave} />)
+    fireEvent.input(input('Full name'), { target: { value: 'Sam' } })
+    const user = userEvent.setup()
+    await user.click(input('Full name'))
+    await user.tab()
+    expect(onSave).toHaveBeenCalledExactlyOnceWith('Sam')
+  })
+
+  it('text-field/reset: a reset of the form brings the first value back, removes the message, and tells the app', async () => {
+    const onValueChange = vi.fn()
+    const { onMoment, moments } = withMoments()
+    function Names() {
+      const [last, setLast] = useState('Mensah')
+      return (
+        <form id="names">
+          <TextField label="First name" name="first" defaultValue="Ama" validate={userName} onValueChange={onValueChange} />
+          <TextField label="Last name" name="last" value={last} onValueChange={setLast} />
+          <TextField label="Note" name="note" variant="multi-line" limit={10} counterFrom={1} />
+          <button type="reset">Reset</button>
+        </form>
+      )
+    }
+    const { container } = render(
+      <MomentProvider onMoment={onMoment}>
+        <Names />
+        <TextField label="City" name="city" form="names" defaultValue="Accra" />
+      </MomentProvider>,
+    )
+    const user = userEvent.setup()
+    const type = async (name: string, text: string) => {
+      await user.clear(input(name))
+      await user.type(input(name), text)
+      await user.tab()
+    }
+    await type('First name', 'A B')
+    await type('Last name', 'Owusu')
+    await type('Note', 'Ring')
+    await type('City', 'Tema')
+    expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
+    expect(screen.getByText('4 / 10')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    expect([...new FormData(container.querySelector('form') as HTMLFormElement).entries()]).toEqual([
+      ['first', 'Ama'],
+      ['last', 'Mensah'],
+      ['note', ''],
+      ['city', 'Accra'],
+    ])
+    expect(['First name', 'Last name', 'Note', 'City'].map((name) => input(name).value)).toEqual(['Ama', 'Mensah', '', 'Accra'])
+    expect(screen.queryByText(USER_NAME_ERROR)).toBeNull()
+    expect(screen.queryByText('4 / 10')).toBeNull()
+    expect(onValueChange).toHaveBeenLastCalledWith('Ama')
+    expect(moments()).toEqual(['error'])
+  })
+
+
+  it('text-field/reset: a value that the app gives in its own reset stays, and the next reset brings it back', async () => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    let given: string | undefined = 'Osei'
+    function Names() {
+      const [last, setLast] = useState('Mensah')
+      const change = (next: string) => {
+        onValueChange(next)
+        setLast(next)
+      }
+      return (
+        <form onReset={() => given !== undefined && setLast(given)}>
+          <TextField label="Last name" value={last} onValueChange={change} />
+          <button type="reset">Reset</button>
+        </form>
+      )
+    }
+    render(<Names />)
+    const reset = async () => {
+      await user.click(screen.getByRole('button', { name: 'Reset' }))
+      await act(() => new Promise((resolve) => setTimeout(resolve)))
+      return input('Last name').value
+    }
+    await user.type(input('Last name'), 's')
+    onValueChange.mockClear()
+    expect(await reset()).toBe('Osei')
+    expect(onValueChange).not.toHaveBeenCalled()
+    given = undefined
+    await user.type(input('Last name'), 's')
+    expect(input('Last name').value).toBe('Oseis')
+    expect(await reset()).toBe('Osei')
+  })
+
+  it('text-field/required: the browser does no check of a necessary field', () => {
+    const { container } = render(
+      <form>
+        <TextField label="Email" type="email" required />
+        <TextField label="Note" variant="multi-line" required />
+        <MoneyField label="Price" currency="EUR" required />
+      </form>,
+    )
+    expect((container.querySelector('form') as HTMLFormElement).checkValidity()).toBe(true)
+    for (const name of [/^Email/, /^Note/, /^Price/]) {
+      expect(input(name).required).toBe(false)
+      expect(input(name).getAttribute('aria-required')).toBe('true')
+    }
+  })
+
+  it('the ref, the id, the description, and the data attributes are on the input; the class is on the root', () => {
+    const taken = vi.fn()
+    const ref = vi.fn((element: HTMLElement | null) => () => taken(element))
+    const props = { id: 'code', className: 'from-app', 'aria-describedby': 'rule', 'data-testid': 'field', ref }
+    for (const field of [
+      <TextField key="1" label="Code" {...props} />,
+      <TextField key="2" label="Code" variant="multi-line" {...props} />,
+      <MoneyField key="3" label="Code" currency="EUR" {...props} />,
+    ]) {
+      const { container, unmount } = render(field)
+      const control = input(/^Code/)
+      expect([control.id, control.dataset.testid, container.querySelectorAll('[data-testid]').length]).toEqual(['code', 'field', 1])
+      expect(control.getAttribute('aria-describedby')?.split(' ')).toContain('rule')
+      expect(container.querySelector('[data-mono=text-field]')?.classList.contains('from-app')).toBe(true)
+      expect(ref).toHaveBeenLastCalledWith(control)
+      unmount()
+      expect(taken).toHaveBeenLastCalledWith(control)
+    }
+  })
+
+  it('text-field/error-timing: the message goes when the app gives a correct value', async () => {
+    const Name = ({ value }: { value: string }) => <TextField label="User name" value={value} validate={userName} />
+    const { rerender } = render(<Name value="a b" />)
+    const user = userEvent.setup()
+    await user.click(input('User name'))
+    await user.tab()
+    expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
+    rerender(<Name value="a_b" />)
+    expect(screen.queryByText(USER_NAME_ERROR)).toBeNull()
+    // A new value never adds a message.
+    rerender(<Name value="a b" />)
+    expect(screen.queryByText(USER_NAME_ERROR)).toBeNull()
+  })
+
   it('text-field/no-key-moment: the keys emit no moment, before and after an error shows', async () => {
     const { onMoment, moments } = withMoments()
     render(
@@ -718,18 +1054,13 @@ describe('TextField', () => {
   })
 
   it('text-field/no-direct-feedback: an error starts no vibration and no audio', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    const AudioCtx = vi.fn()
-    vi.stubGlobal('AudioContext', AudioCtx)
+    const feedback = watchFeedback()
     render(<TextField label="User name" validate={userName} />)
     const user = userEvent.setup()
     await user.type(input('User name'), 'ama k')
     await user.tab()
     expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
-    expect(vibrate).not.toHaveBeenCalled()
-    expect(AudioCtx).not.toHaveBeenCalled()
-    vi.unstubAllGlobals()
+    feedback.expectNone()
   })
 
   it('text-field/voice: the field does not block the input events of dictation and voice input', () => {
@@ -846,9 +1177,48 @@ describe('TextField', () => {
         ['1.234', 'KWD', 'ar-KW', 1234],
         ['.5', 'EUR', 'en', 50],
         ['25.', 'EUR', 'en', 2500],
+        // No group starts with a zero: thus the sign is the decimal sign of a different locale.
+        ['0,500', 'KWD', 'en', 500],
+        ['0.750', 'KWD', 'de', 750],
+        ['00,500', 'KWD', 'en', 500],
+        // The signs of an amount in the locale, which are not the signs of its numbers.
+        ['1.234', 'JPY', 'de-AT', 1234],
+        ['1,234.50', 'EUR', 'en-DE', 123450],
+        // The symbol or the code, before or after the number.
+        ['GHS 1,234.50', 'GHS', 'en-GH', 123450],
+        ['1\u202f500 F\u202fCFA', 'XOF', 'fr', 1500],
+        ['1 500 F CFA', 'XOF', 'fr', 1500],
+        ['100,00 kr.', 'DKK', 'da', 10000],
+        ['SOS 500', 'SOS', 'so', 500],
+        ['AUD$ 5.00', 'AUD', 'to', 500],
+        // One minus sign before the number, as each locale writes it.
+        ['-5', 'EUR', 'en', -500],
+        ['\u22125,00', 'EUR', 'sv', -500],
+        ['-\u20ac5.50', 'EUR', 'en', -550],
+        ['\u20ac -5,50', 'EUR', 'nl', -550],
+        ['-0', 'EUR', 'en', 0],
       ] as const) {
         expect([text, locale, parseMinor(text, currency, locale)]).toEqual([text, locale, minor])
       }
+    })
+
+    it('text-field/money-input: the field reads each amount that it writes, in each locale and with its symbol', () => {
+      const wrong: string[] = []
+      const locales = ['en', 'en-IN', 'de', 'de-AT', 'de-CH', 'fr', 'sv', 'he', 'ar-EG', 'fa', 'hi', 'my', 'pt-CV', 'fy', 'ja', 'en-DE']
+      for (const locale of locales) {
+        for (const currency of ['EUR', 'JPY', 'KWD', 'INR', 'CVE', 'AED', 'XOF']) {
+          for (const minor of [0, 1, 50, 500, 1000, 1234, 123456, 1234567, 100000000, -1, -50, -500, -1234, -1234567]) {
+            const text = formatMinor(minor, currency, locale)
+            if (parseMinor(text, currency, locale) !== minor) wrong.push(`${locale} ${currency} ${minor}: ${text}`)
+          }
+          const digits = formatMinor(0, currency, 'en').split('.')[1]?.length ?? 0
+          for (const currencyDisplay of ['symbol', 'code'] as const) {
+            const text = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay }).format(-1234567 / 10 ** digits)
+            if (parseMinor(text, currency, locale) !== -1234567) wrong.push(`${locale} ${currency}: ${text}`)
+          }
+        }
+      }
+      expect(wrong).toEqual([])
     })
 
     it('text-field/money-no-round: an amount with too many digits, wrong groups, or other characters is not an amount', () => {
@@ -858,11 +1228,28 @@ describe('TextField', () => {
         ['1,50', 'JPY', 'en'],
         ['1234,567', 'EUR', 'en'],
         ['1,2,3', 'EUR', 'en'],
-        ['-5', 'EUR', 'en'],
         ['5e3', 'EUR', 'en'],
         ['.', 'EUR', 'en'],
         ['', 'EUR', 'en'],
         ['99999999999999999', 'EUR', 'en'],
+        // Three decimal digits after a zero. It is not 125 or 123,456.
+        ['0,125', 'EUR', 'en'],
+        ['0.125', 'EUR', 'de'],
+        ['0,123,456', 'EUR', 'en'],
+        // A symbol in the middle can be a decimal sign: 5.50, not 550.
+        ['5\u20ac50', 'EUR', 'fr'],
+        ['1\u20ac234', 'EUR', 'en'],
+        // A space divides groups of three digits only.
+        ['25 50', 'EUR', 'fr'],
+        ['1 2345', 'EUR', 'fr'],
+        ['25, 50', 'EUR', 'en'],
+        ['1,23,456,789', 'EUR', 'en'],
+        // A minus sign at a different place, or two of them.
+        ['5-', 'EUR', 'en'],
+        ['5-3', 'EUR', 'en'],
+        ['--5', 'EUR', 'en'],
+        ['-\u20ac-5', 'EUR', 'en'],
+        ['-', 'EUR', 'en'],
       ] as const) {
         expect([text, parseMinor(text, currency, locale)]).toEqual([text, null])
       }
@@ -878,7 +1265,7 @@ describe('TextField', () => {
       expect(price().value).toBe('2.555')
       expect(price().getAttribute('aria-invalid')).toBe('true')
       unmount()
-      render(<Price validate={(minor) => (minor === null || minor < 100 ? 'The minimum is 1.00.' : null)} invalidText={(sample) => `Betrag, z. B. ${sample}`} locale="de" />)
+      render(<Price validate={(minor) => (minor === null || minor < 100 ? 'The minimum is 1.00.' : null)} invalidLabel={(sample) => `Betrag, z. B. ${sample}`} locale="de" />)
       await user.type(price(), '0,5')
       await user.tab()
       expect(screen.getByText('The minimum is 1.00.')).toBeTruthy()
@@ -886,6 +1273,19 @@ describe('TextField', () => {
       await user.type(price(), 'x')
       await user.tab()
       expect(screen.getByText('Betrag, z. B. 25,50')).toBeTruthy()
+    })
+
+    it('text-field/money-format: the locale can be a list or an Intl.Locale', async () => {
+      const user = userEvent.setup()
+      const { rerender } = render(<MoneyField label="Price" currency="EUR" locale={['de-DE', 'en']} defaultValue={123450} />)
+      expect(input(/^Price/).value).toBe('1.234,50')
+      await user.clear(input(/^Price/))
+      await user.type(input(/^Price/), '9,5')
+      // A new list with the same locales keeps the text of the user.
+      rerender(<MoneyField label="Price" currency="EUR" locale={['de-DE', 'en']} defaultValue={123450} />)
+      expect(input(/^Price/).value).toBe('9,5')
+      rerender(<MoneyField label="Price" currency="EUR" locale={new Intl.Locale('en-IE')} defaultValue={123450} />)
+      expect(input(/^Price/).value).toBe('9.50')
     })
 
     it('text-field/money-form: the form sends the integer, and a reset brings the first amount back', async () => {
@@ -905,6 +1305,49 @@ describe('TextField', () => {
       expect(new FormData(form).get('price')).toBe('1000')
     })
 
+    it('text-field/money-form: an amount that the app gives in its own reset stays', async () => {
+      const user = userEvent.setup()
+      const onValueChange = vi.fn()
+      function Sale() {
+        const [amount, setAmount] = useState<number | null>(1000)
+        const change = (next: number | null) => {
+          onValueChange(next)
+          setAmount(next)
+        }
+        return (
+          <form onReset={() => setAmount(3000)}>
+            <Price name="price" value={amount} onValueChange={change} />
+            <button type="reset">Reset</button>
+          </form>
+        )
+      }
+      const { container } = render(<Sale />)
+      await user.clear(price())
+      await user.type(price(), '25.5')
+      onValueChange.mockClear()
+      await user.click(screen.getByRole('button', { name: 'Reset' }))
+      await act(() => new Promise((resolve) => setTimeout(resolve)))
+      expect(price().value).toBe('30.00')
+      expect(new FormData(container.querySelector('form') as HTMLFormElement).get('price')).toBe('3000')
+      expect(onValueChange).not.toHaveBeenCalled()
+    })
+
+    it('text-field/money-form: a reset removes a text that is not an amount, and its error', async () => {
+      const user = userEvent.setup()
+      render(
+        <form>
+          <Price />
+          <button type="reset">Reset</button>
+        </form>,
+      )
+      await user.type(price(), 'abc')
+      await user.tab()
+      expect(price().getAttribute('aria-invalid')).toBe('true')
+      await user.click(screen.getByRole('button', { name: 'Reset' }))
+      expect(price().value).toBe('')
+      expect(price().getAttribute('aria-invalid')).toBeNull()
+    })
+
     it('text-field/money-form: a field that saves its own value gives the amount one time; axe finds no violation', async () => {
       const onSave = vi.fn()
       const user = userEvent.setup()
@@ -913,6 +1356,183 @@ describe('TextField', () => {
       await user.tab()
       expect(onSave).toHaveBeenCalledExactlyOnceWith(2550)
       expect(await violations(container)).toEqual([])
+    })
+
+    it('text-field/save: the format at the blur is not a change of the amount', async () => {
+      const onSave = vi.fn()
+      const user = userEvent.setup()
+      render(<Price onSave={onSave} />)
+      await user.type(price(), '1234')
+      for (let visit = 0; visit < 3; visit += 1) {
+        await user.tab()
+        await user.click(price())
+      }
+      expect(price().value).toBe('1,234.00')
+      expect(onSave.mock.calls).toEqual([[123400]])
+    })
+
+    /** A field with its form, and an app that gives the value. It returns the amount that the form sends. */
+    function renderPrice(app: (props: { set: (value: number | null) => void; value: number | null }) => Partial<MoneyFieldProps>, first: number | null) {
+      const change: { set: (value: number | null) => void } = { set: () => {} }
+      function App() {
+        const [value, set] = useState(first)
+        change.set = set
+        return (
+          <form>
+            <Price name="price" value={value} {...app({ value, set })} />
+          </form>
+        )
+      }
+      const { container } = render(<App />)
+      return { sent: () => new FormData(container.querySelector('form') as HTMLFormElement).get('price'), change }
+    }
+    const retype = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+      await user.clear(price())
+      await user.type(price(), text)
+    }
+
+    it('text-field/money-limit: an amount that the app limits shows and goes to the form as the app has it', async () => {
+      const onSave = vi.fn()
+      const { sent } = renderPrice(({ set }) => ({ onSave, onValueChange: (minor) => set(minor === null ? null : Math.min(minor, 5000)) }), 5000)
+      const user = userEvent.setup()
+      await retype(user, '900')
+      // The text stays while the user types, also when the limit changes the value.
+      expect(price().value).toBe('900')
+      expect(sent()).toBe('5000')
+      await user.tab()
+      expect(price().value).toBe('50.00')
+      expect(sent()).toBe('5000')
+      expect(onSave).not.toHaveBeenCalled()
+      await retype(user, '30')
+      await user.tab()
+      expect([price().value, sent()]).toEqual(['30.00', '3000'])
+      expect(onSave.mock.calls).toEqual([[3000]])
+    })
+
+    it('text-field/money-limit: an amount that the app refuses does not stay in the field', async () => {
+      const onSave = vi.fn()
+      const onValueChange = vi.fn()
+      const { sent } = renderPrice(() => ({ onSave, onValueChange }), 5000)
+      const user = userEvent.setup()
+      for (const [text, leave] of [
+        ['7', '{Tab}'],
+        ['7', '{Enter}'],
+        ['', '{Tab}'],
+      ] as const) {
+        await user.clear(price())
+        if (text) await user.type(price(), text)
+        expect(sent()).toBe('5000')
+        await user.keyboard(leave)
+        expect([price().value, sent()]).toEqual(['50.00', '5000'])
+      }
+      expect(onValueChange).toHaveBeenCalledWith(700)
+      expect(onSave).not.toHaveBeenCalled()
+    })
+
+    it('text-field/money-limit: the validation examines the amount that the field keeps', async () => {
+      const checked: (number | null)[] = []
+      const validate = (minor: number | null) => void checked.push(minor)
+      renderPrice(({ set }) => ({ validate, onValueChange: (minor) => set(minor === null ? null : Math.min(minor, 5000)) }), 100)
+      const user = userEvent.setup()
+      await retype(user, '900')
+      await user.tab()
+      expect(price().value).toBe('50.00')
+      expect(checked).toEqual([5000])
+    })
+
+    it('text-field/money-value: a new value replaces a text that is not an amount, and its error goes', async () => {
+      const { sent, change } = renderPrice(({ set }) => ({ onValueChange: set }), 100)
+      const user = userEvent.setup()
+      await retype(user, 'abc')
+      await user.tab()
+      expect([price().value, sent()]).toEqual(['abc', ''])
+      expect(price().getAttribute('aria-invalid')).toBe('true')
+      act(() => change.set(2550))
+      expect([price().value, sent()]).toEqual(['25.50', '2550'])
+      expect(price().getAttribute('aria-invalid')).toBeNull()
+    })
+
+    it('text-field/money-value: a number that is not an integer does not show, and the form does not send it', () => {
+      const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+      onTestFinished(() => report.mockRestore())
+      for (const wrong of [1.1 * 100, 25.5, Number.NaN]) {
+        const { container, unmount } = render(
+          <form>
+            <Price name="price" value={wrong} />
+          </form>,
+        )
+        expect(price().value).toBe('')
+        expect(new FormData(container.querySelector('form') as HTMLFormElement).get('price')).toBe('')
+        expect(report).toHaveBeenLastCalledWith(`MoneyField: ${wrong} is not an integer of the minor unit. The field shows no amount.`)
+        expect([formatMinor(wrong, 'EUR', 'en'), formatMinor(wrong, 'JPY', 'en')]).toEqual(['NaN', 'NaN'])
+        unmount()
+      }
+    })
+
+    it('text-field/money-currency: a new value with a new currency shows the new value', () => {
+      const { rerender } = render(<Price value={2550} />)
+      rerender(<Price value={1500} currency="JPY" locale="ja-JP" />)
+      expect(price().value).toBe('1,500')
+      rerender(<Price value={1234567} currency="KWD" locale="de" />)
+      expect(price().value).toBe('1.234,567')
+    })
+
+    it('text-field/money-currency: a new locale or currency keeps the amount of the user, and its text changes', async () => {
+      const onValueChange = vi.fn()
+      const { rerender } = render(<Price locale="de" onValueChange={onValueChange} />)
+      const user = userEvent.setup()
+      await user.type(price(), '1.234')
+      expect(onValueChange).toHaveBeenLastCalledWith(123400)
+      rerender(<Price locale="en" onValueChange={onValueChange} />)
+      expect(price().value).toBe('1,234.00')
+      expect(onValueChange).toHaveBeenLastCalledWith(123400)
+      // A text that is not an amount in euros is an amount in dinars.
+      await retype(user, '2.555')
+      await user.tab()
+      expect(price().getAttribute('aria-invalid')).toBe('true')
+      expect(onValueChange).toHaveBeenLastCalledWith(null)
+      rerender(<Price locale="en" currency="KWD" onValueChange={onValueChange} />)
+      expect(price().value).toBe('2.555')
+      expect(onValueChange).toHaveBeenLastCalledWith(2555)
+      expect(price().getAttribute('aria-invalid')).toBeNull()
+    })
+
+    it('text-field/money-negative: a negative amount of the app shows and goes to the form, and a visit gives no error', async () => {
+      const onSave = vi.fn()
+      const user = userEvent.setup()
+      for (const [locale, text] of [['en-IE', '-5.00'], ['sv', '\u22125,00']] as const) {
+        const { container, unmount } = render(
+          <form>
+            <Price name="refund" locale={locale} defaultValue={-500} onSave={onSave} />
+          </form>,
+        )
+        const sent = () => new FormData(container.querySelector('form') as HTMLFormElement).get('refund')
+        expect([price().value, sent()]).toEqual([text, '-500'])
+        await user.click(price())
+        await user.tab()
+        expect([price().value, sent()]).toEqual([text, '-500'])
+        expect(price().getAttribute('aria-invalid')).toBeNull()
+        unmount()
+      }
+      expect(onSave).not.toHaveBeenCalled()
+    })
+
+    it('text-field/money-negative: a price refuses a minus sign; a field for a refund accepts it, with its key on the keyboard', async () => {
+      const onValueChange = vi.fn()
+      const user = userEvent.setup()
+      const { unmount } = render(<Price onValueChange={onValueChange} />)
+      expect(price().inputMode).toBe('decimal')
+      await user.type(price(), '-5')
+      await user.tab()
+      expect(screen.getByText('Type an amount, for example 25.50.')).toBeTruthy()
+      expect(onValueChange).not.toHaveBeenCalled()
+      unmount()
+      render(<Price negative onValueChange={onValueChange} />)
+      expect(price().inputMode).toBe('text')
+      await user.type(price(), '-5')
+      await user.tab()
+      expect(onValueChange.mock.calls).toEqual([[-500]])
+      expect(price().value).toBe('-5.00')
     })
   })
 })
