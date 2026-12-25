@@ -22,7 +22,7 @@ export default function CodeEntryPage() {
         />
       </Section>
       <Section title="States" column>
-        <CodeEntry label="Some digits" defaultValue="123" />
+        <CodeEntry label="Some digits" defaultValue="123" help="We sent the code to your email address" />
         <CodeEntry label="An error" defaultValue="123450" error="Type the code again, or get a new code" />
         <CodeEntry label="Disabled" disabled disabledReason="Wait 30 seconds, then get a new code" />
         <CodeEntry label="Four boxes" length={4} />

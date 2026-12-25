@@ -28,7 +28,7 @@ beforeAll(async () => {
     sized('error-light', 400, 'data-density="pointer" data-theme="light"', html(<CodeEntry label="Code" defaultValue="000000" error={REFUSED} />)),
     sized('timer', 400, 'data-density="pointer"', html(<CodeEntry label="Code" defaultValue="000000" timer={TIMER} />)),
     sized('disabled', 400, 'data-density="pointer"', html(<CodeEntry label="Code" disabled disabledReason="Wait for the new code" />)),
-    sized('rtl', 400, 'data-density="pointer" dir="rtl"', html(<CodeEntry label="رمز لمرة واحدة" defaultValue="482913" timer={TIMER} />)),
+    sized('rtl', 400, 'data-density="pointer" dir="rtl"', html(<CodeEntry label={'\u0631\u0645\u0632 \u0644\u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629'} defaultValue="482913" timer={TIMER} />)),
     sized('narrow', 316, 'data-density="touch"', html(<CodeEntry label="Code" />)),
     sized('tiny', 200, 'data-density="touch"', html(<CodeEntry label="Code" />)),
     sized('reduced', 400, 'data-density="pointer" data-motion="reduced"', html(<CodeEntry label="Code" error={REFUSED} />)),

@@ -25,7 +25,7 @@ export const codeEntryBox = [
   // code-entry/digit: at the center, with tabular figures, the strong weight, and the size title-2.
   'text-center text-mono-title-2 font-mono-strong tabular-nums text-mono-fg',
   // code-entry/hover: Tailwind puts hover: in @media (hover: hover). Thus only a device with hover shows it.
-  'enabled:not-focus:not-aria-invalid:hover:border-mono-fg-muted',
+  'not-aria-disabled:not-focus:not-aria-invalid:hover:border-mono-fg-muted',
   // code-entry/focus: the focus of a field for each input method. Thus focus:, not focus-visible:.
   'not-aria-invalid:focus:border-mono-ring',
   'not-aria-invalid:focus:[box-shadow:0_0_0_var(--mono-focus-field-ring-width)_var(--mono-color-role-accent-soft)]',
@@ -37,7 +37,7 @@ export const codeEntryBox = [
   'transition-[border-color,box-shadow] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
   // code-entry/disabled
-  'disabled:cursor-not-allowed disabled:opacity-(--mono-opacity-disabled)',
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-(--mono-opacity-disabled)',
 ].join(' ')
 
 /** The line below the boxes. It keeps the height of one line, thus the error text moves nothing (code-entry/motion). */
@@ -50,8 +50,8 @@ export const codeEntryError = [
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 ].join(' ')
 
-/** The cause of the disabled state, in the line of the error text (code-entry/disabled). */
-export const codeEntryReason = 'col-start-1 row-start-1 text-mono-fg-muted'
+/** The help text or the cause of the disabled state, in the line of the error text (code-entry/help, code-entry/disabled). */
+export const codeEntryHelp = 'col-start-1 row-start-1 text-mono-fg-muted'
 
 /** The timer: the muted text with tabular figures (code-entry/timer). It follows the direction of the layout. */
 export const codeEntryTimer = 'text-mono-small text-mono-fg-muted tabular-nums'
