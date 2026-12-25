@@ -1,0 +1,229 @@
+// The look of the Chart (contract: ir/contracts/chart.json): each size comes from --mono-chart-* (components.css) and from
+// the tokens of the density.
+//
+// The plot has no measured size. The marks give their place as a number from 0 to 100 in the local custom properties --x
+// and --y. The classes put them at this percent of the track. Thus the chart is correct in a page from the server, in the
+// two directions, and at each width.
+import { FOCUS } from '@monorithm/react/lib/row'
+
+export type ChartVariant = 'line' | 'bar' | 'area'
+
+/** The color of each series: the five colors in the order of the data, then the color of Other (chart/series-limit). */
+export const slotColor = [
+  'text-mono-chart-c1',
+  'text-mono-chart-c2',
+  'text-mono-chart-c3',
+  'text-mono-chart-c4',
+  'text-mono-chart-c5',
+  'text-mono-chart-c-other',
+] as const
+
+/** The focus ring on the mark, when its button has the keyboard focus (chart/focus): 2 px in the ring color. */
+const MARK_FOCUS =
+  'outline-offset-(--ring-offset) group-focus-visible/point:outline-solid group-focus-visible/point:outline-(length:--mono-focus-ring-width) group-focus-visible/point:outline-mono-ring'
+/**
+ * The space between the mark and the focus ring is always 2 px. An active bar is 2 px larger at each side. The ring of the
+ * selected point is between the mark and the focus ring (chart/selected).
+ */
+export const ringOffset = {
+  rest: '[--ring-offset:var(--mono-focus-ring-offset)]',
+  grown: '[--ring-offset:calc(var(--mono-focus-ring-offset)+var(--mono-chart-marker-ring))]',
+  selected: '[--ring-offset:calc(var(--mono-focus-ring-offset)+2*var(--mono-chart-marker-ring))]',
+} as const
+
+/** Puts an element with its center at --x along the axis. In right-to-left, the axis starts at the right (chart/direction). */
+const AT_X = 'start-[calc(var(--x)*1%)] -translate-x-1/2 rtl:translate-x-1/2'
+
+/**
+ * Puts a text with its center at --x. Near an edge, the text moves in, and it stays in the track plus --room at each side.
+ * 1cqi is 1 % of the width of the track.
+ */
+const AT_X_INSIDE = [
+  'start-[calc(var(--x)*1%)]',
+  '[--shift:clamp(calc(var(--x)*-1cqi-var(--room)),-50%,calc((100-var(--x))*1cqi+var(--room)-100%))]',
+  'translate-x-(--shift) rtl:translate-x-[calc(var(--shift)*-1)]',
+].join(' ')
+
+export const root = 'flex min-w-0 flex-col gap-(--mono-chart-frame-gap) text-mono-body'
+
+/** The title and the summary at the start side, the view switch at the end side. In a small width, the switch goes below. */
+export const header = 'flex flex-wrap items-start justify-between gap-x-(--mono-space-4) gap-y-(--mono-space-2)'
+export const texts = 'flex min-w-0 shrink grow basis-(--mono-chart-plot-min-width) flex-col gap-(--mono-chart-header-gap)'
+export const titleText = 'text-mono-body font-mono-strong text-mono-fg-strong'
+export const summaryText = 'text-mono-body text-mono-fg-2'
+/** The place of the summary while the data loads (chart/states). */
+export const summaryLoading = 'h-lh w-3/4 rounded-mono-xs bg-mono-selected text-mono-body'
+
+export const viewSwitch = [
+  'grid h-(--mono-size-control-md) shrink-0 auto-cols-fr grid-flow-col gap-(--mono-chart-view-switch-gap)',
+  'rounded-mono-md bg-mono-segment-track px-(--mono-chart-view-switch-inset)',
+].join(' ')
+export const viewButton = [
+  // The target has the full height of the switch. The pill is 2 px from its top edge and its bottom edge.
+  'relative isolate min-w-(--mono-size-target-min) cursor-pointer whitespace-nowrap rounded-mono-sm px-(--mono-chart-view-switch-padding)',
+  'before:absolute before:inset-x-0 before:inset-y-(--mono-chart-view-switch-inset) before:-z-1 before:rounded-mono-sm',
+  'aria-pressed:before:bg-mono-segment-pill aria-pressed:before:shadow-mono-raised',
+  'forced-colors:aria-pressed:before:border forced-colors:aria-pressed:before:border-[Highlight]',
+  'text-mono-small text-mono-fg-2 aria-pressed:font-mono-strong aria-pressed:text-mono-fg-strong',
+  FOCUS,
+].join(' ')
+
+export const frame = [
+  'relative min-w-0 rounded-mono-lg border-(length:--mono-chart-frame-border) border-mono-line bg-mono-surface p-(--mono-chart-frame-padding)',
+  // chart/states: the height of the plot with its two rows of axis texts. A frame with no chart keeps it.
+  '[--frame-size:calc(var(--mono-chart-plot-height)+2*(var(--mono-line-height-micro)+var(--mono-chart-axis-gap)))]',
+].join(' ')
+
+/** The grid of the plot: the value axis, the plot, and the names. Above them the title of the axis, below them the categories. */
+export const body = 'grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto_var(--mono-chart-plot-height)_auto]'
+/** The space between the edges of the plot and the first and the last point: 16 px for a line on a time axis. */
+export const bodyInset = { edge: '[--inset:var(--mono-chart-label-gap)]', slots: '[--inset:0px]' } as const
+
+const AXIS_TEXT = 'text-mono-micro text-mono-fg-muted'
+export const axisTitle = `${AXIS_TEXT} col-span-full row-start-1 pb-(--mono-chart-axis-gap)`
+export const valueAxis = `${AXIS_TEXT} col-start-1 row-start-3 grid h-full pe-(--mono-chart-axis-gap) tabular-nums`
+export const valueTick = 'relative top-[calc(var(--y)*1%)] col-start-1 row-start-1 -translate-y-1/2 self-start justify-self-end whitespace-nowrap'
+
+/** The row of the label Projected, above the plot (chart/projected). */
+export const projectedRow = `${AXIS_TEXT} col-start-2 row-start-2 px-(--inset) pb-(--mono-chart-axis-gap)`
+export const track = '@container grid min-w-0'
+export const projectedLabel = `col-start-1 row-start-1 relative justify-self-start whitespace-nowrap [--room:var(--inset)] ${AT_X_INSIDE}`
+
+export const categoryAxis = `${AXIS_TEXT} relative col-start-2 row-start-4 px-(--inset) pt-(--mono-chart-axis-gap)`
+export const categoryLabel = `relative col-start-1 row-start-1 justify-self-start [--room:calc(var(--inset)+var(--mono-chart-axis-gap))] ${AT_X_INSIDE}`
+/**
+ * A date is on one line. A name can have two lines in its slot (chart/axis-labels). A word does not break: a long word ends
+ * with an ellipsis. The value label and the table give the full name.
+ */
+export const categoryText = {
+  time: 'whitespace-nowrap',
+  name: 'line-clamp-2 max-w-[calc(var(--every)*100cqi/var(--count)-var(--mono-chart-bar-gap))] text-center text-ellipsis',
+} as const
+/** The longest date. It does not show: its width gives the number of labels. */
+export const categoryProbe = 'invisible absolute whitespace-nowrap'
+
+export const plot = 'relative col-start-2 row-start-3 cursor-pointer touch-pan-y select-none'
+export const plotTrack = '@container absolute inset-x-(--inset) inset-y-0'
+
+const GRID_LINE = 'pointer-events-none absolute inset-x-0 top-[calc(var(--y)*1%)] h-(--mono-chart-grid-width)'
+export const gridLine = {
+  step: `${GRID_LINE} bg-mono-line-subtle`,
+  zero: `${GRID_LINE} bg-mono-line-strong forced-colors:bg-[CanvasText]`,
+} as const
+
+/** The drawing of the lines. Its unit is 1 % of the track. In right-to-left, it is a mirror image (chart/direction). */
+export const drawing = 'pointer-events-none absolute inset-0 size-full overflow-visible rtl:-scale-x-100'
+const LINE = 'fill-none stroke-current [stroke-linejoin:round] [stroke-width:var(--mono-chart-line-width)] [vector-effect:non-scaling-stroke]'
+export const line = {
+  actual: `${LINE} [stroke-linecap:round]`,
+  projected: `${LINE} [stroke-dasharray:var(--mono-chart-projected-dash)_var(--mono-chart-projected-space)]`,
+} as const
+/** The fill below the first line only (chart/area-fill). */
+export const area = 'fill-mono-accent-soft stroke-none'
+const THIN = 'fill-none [stroke-width:var(--mono-chart-grid-width)] [vector-effect:non-scaling-stroke]'
+/** The line between a moved name and the end of its line (chart/labels). It stops 4 px before the name. */
+export const leaderTrack = 'pointer-events-none absolute inset-x-(--inset) inset-y-0'
+export const leader =
+  'absolute inset-y-0 start-[calc(var(--x)*1%)] h-full w-[calc((100-var(--x))*1%+var(--inset)-var(--mono-space-1))] overflow-visible rtl:-scale-x-100'
+export const leaderLine = `${THIN} stroke-mono-line-strong`
+export const guide = `pointer-events-none absolute inset-y-0 h-full w-px overflow-visible ${AT_X}`
+export const guideLine = `${THIN} stroke-mono-fg-muted [stroke-dasharray:var(--mono-chart-guide-dash)]`
+
+/** The point of a value on a line. The button is the target, and the marker is at its center (chart/target). */
+export const point = [
+  'group/point absolute top-[calc(var(--y)*1%)] grid size-(--mono-size-target-min) -translate-y-1/2 cursor-pointer place-items-center outline-none data-[active]:z-1',
+  AT_X,
+].join(' ')
+export const markerBox = `relative grid place-items-center rounded-full ${MARK_FOCUS}`
+/** The marker: 10 px, and 14 px for the active point and the selected point. */
+export const marker = [
+  '[--marker:var(--mono-chart-marker-size)] group-data-[active]/point:[--marker:var(--mono-chart-marker-active-size)]',
+  'group-aria-pressed/point:[--marker:var(--mono-chart-marker-active-size)]',
+  'size-(--marker) overflow-visible',
+  'transition-[width,height] duration-(--mono-spring-control-duration) ease-(--mono-spring-control)',
+  'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
+].join(' ')
+export const markerShape = [
+  'fill-current stroke-mono-surface [paint-order:stroke] [stroke-linejoin:round] [vector-effect:non-scaling-stroke]',
+  // The ring of the surface color is out of the shape. Half of the stroke is below the fill.
+  '[stroke-width:calc(2*var(--mono-chart-marker-ring))]',
+].join(' ')
+export const markerHole = 'fill-mono-surface'
+/** The ring of the selected point: 2 px of the surface, then 2 px of the strong text color (chart/selected). */
+const SELECTED = 'pointer-events-none absolute inset-[calc(-2*var(--mono-chart-marker-ring))] border-(length:--mono-chart-marker-ring) border-mono-fg-strong'
+export const selectedRing = { point: `${SELECTED} rounded-full`, bar: `${SELECTED} rounded-mono-sm` } as const
+
+/** The bars of one category: side by side, 36 px wide or less, with 4 px between them. */
+export const barSlot = [
+  'absolute inset-y-0 flex w-[calc(100%/var(--count))] justify-center gap-(--mono-chart-bar-gap) px-(--mono-chart-bar-gap)',
+  AT_X,
+].join(' ')
+const BAR_WIDTH = 'min-w-0 shrink grow-0 basis-(--mono-chart-bar-max-width)'
+/** The target of a bar has the full height of the plot. Thus a low bar is also easy to touch (chart/target). */
+export const barPoint = `group/point relative h-full cursor-pointer outline-none data-[active]:z-1 ${BAR_WIDTH}`
+export const barSpace = BAR_WIDTH
+const BAR = `absolute inset-x-0 ${MARK_FOCUS}`
+/** The corners are round at the end of the value, not at the baseline. */
+export const bar = { up: `${BAR} rounded-t-mono-xs`, down: `${BAR} rounded-b-mono-xs` } as const
+const FILL = 'absolute inset-(--grow) overflow-hidden rounded-[inherit] border-current'
+export const barFill = {
+  solid: FILL,
+  pattern: `${FILL} border-(length:--mono-chart-bar-outline)`,
+  projected: `${FILL} border-(length:--mono-chart-bar-outline) border-dashed`,
+} as const
+/** The drawing of the fill. It has the color itself: a page with forced colors then keeps the colors of the series. */
+export const barPaint = 'absolute inset-0 size-full'
+/** The active bar is 2 px larger at each side, as the marker of an active point is (chart/focus). */
+export const barGrow = { rest: '[--grow:0px]', active: '[--grow:calc(-1*var(--mono-chart-marker-ring))]' } as const
+
+/** The names at the ends of the lines (chart/labels). */
+export const names = {
+  shown: 'col-start-3 row-start-3 grid h-full',
+  // With a legend, the names do not show, but they keep their size. Thus the chart knows when they have the space again.
+  hidden: 'pointer-events-none invisible absolute grid',
+} as const
+export const nameLabel = [
+  'relative top-[calc(var(--y)*1%)] col-start-1 row-start-1 max-w-(--mono-chart-label-max-width) -translate-y-1/2 self-start justify-self-start',
+  'text-mono-caption font-mono-strong break-words text-mono-fg',
+].join(' ')
+
+export const legend = 'flex flex-wrap gap-x-(--mono-chart-legend-gap) gap-y-(--mono-space-1) pb-(--mono-space-3) text-mono-caption text-mono-fg-2'
+export const legendItem = 'flex min-w-0 items-center gap-(--mono-chart-legend-key-gap)'
+export const legendMarker = 'size-(--mono-chart-legend-key-size) shrink-0 overflow-visible'
+export const legendFill = 'relative size-(--mono-chart-legend-fill-size) shrink-0 rounded-mono-xs'
+
+/** The value label of the active point: above the point, or below it when there is no space above (chart/value-label). */
+export const valueLabel = [
+  'pointer-events-none absolute z-2 flex w-max max-w-[100cqi] flex-col gap-(--mono-chart-value-label-gap) [--room:var(--inset)]',
+  'rounded-mono-lg bg-mono-raised px-(--mono-chart-value-label-padding-inline) py-(--mono-chart-value-label-padding-block) shadow-mono-overlay',
+  'forced-colors:border forced-colors:border-[CanvasText]',
+  AT_X_INSIDE,
+].join(' ')
+export const valueLabelSide = {
+  above: 'bottom-[calc((100-var(--y))*1%+var(--mono-chart-value-label-offset))]',
+  below: 'top-[calc(var(--y)*1%+var(--mono-chart-value-label-offset))]',
+} as const
+export const valueLabelTitle = 'text-mono-body font-mono-strong text-mono-fg-strong'
+export const valueLabelText = 'text-mono-small tabular-nums text-mono-fg-2'
+
+export const scroller = `overflow-x-auto rounded-mono-xs ${FOCUS}`
+export const table = 'w-full border-collapse text-mono-small tabular-nums text-mono-fg'
+export const tableCaption = `${AXIS_TEXT} text-start`
+const CELL = 'px-[calc(var(--mono-chart-table-cell-gap)/2)]'
+export const tableRow = 'h-(--mono-chart-table-row-height) border-t border-mono-line-subtle data-[selected]:bg-mono-accent-soft'
+export const tableHeadRow = 'h-(--mono-chart-table-row-height)'
+const TABLE_HEAD = `${CELL} align-middle text-mono-caption font-mono-regular text-mono-fg-muted`
+export const tableHead = { start: `${TABLE_HEAD} text-start`, end: `${TABLE_HEAD} text-end` } as const
+const ROW_HEAD = `${CELL} text-start font-mono-regular text-mono-fg-strong`
+export const tableRowHead = { time: `${ROW_HEAD} whitespace-nowrap`, name: ROW_HEAD } as const
+export const tableProjected = 'ms-(--mono-space-2) text-mono-caption text-mono-fg-muted'
+export const tableCell = `${CELL} text-end whitespace-nowrap`
+
+/** The frame while the data loads: a block with the size of the plot (chart/states). */
+export const loadingBlock = 'h-(--frame-size) rounded-mono-md bg-mono-selected'
+export const message = 'flex min-h-(--frame-size) flex-col items-center justify-center gap-(--mono-space-1) text-center'
+export const messageTitle = { empty: 'text-mono-body text-mono-fg-muted', error: 'text-mono-body font-mono-strong text-mono-danger-text' } as const
+export const messageHelp = 'text-mono-small text-mono-fg-2'
+export const messageAction = 'mt-(--mono-space-3)'
+/** chart/states: the text of a load that failed fades in for 150 ms. */
+export const messageFade = 'transition-opacity duration-(--mono-duration-fast) ease-(--mono-easing-out) starting:opacity-0'
