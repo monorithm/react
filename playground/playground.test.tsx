@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
-// The tests of the playground: each page loads, has a title and a group, and renders with no error.
+// The tests of the playground: each page loads, has a title and a group, and renders with no error. No element of a page
+// leaves its scroll box (see test/scroll-boxes.ts).
 import { render } from '@testing-library/react'
+import { looseElements } from '@monorithm/react/test/scroll-boxes'
 import { describe, expect, it } from 'vitest'
 import { loadPages, pageIds } from './pages'
 import { apply } from './settings'
@@ -13,6 +15,7 @@ describe('the playground', () => {
     if (!Sample) throw new Error('The page has no component')
     const { container } = render(<Sample />)
     expect(container.childElementCount).toBeGreaterThan(0)
+    expect(looseElements(document.body)).toEqual([])
   })
 
   it('the settings go on the root element; the value system removes the attribute', () => {

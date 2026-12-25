@@ -12,4 +12,8 @@ body {
   font-family: var(--mono-font-family-text);
   font-size: var(--mono-font-size-body);
   line-height: var(--mono-line-height-body);
+  letter-spacing: var(--mono-letter-spacing-body);
+  /* On macOS, the text is heavier without this. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }

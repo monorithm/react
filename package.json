@@ -25,7 +25,13 @@
     "libphonenumber-js": "1.13.19"
   },
   "devDependencies": {
-    "@monorithm/design": "github:monorithm/design#tag=v0.9.0",
+    "@lexical/code": "0.54.0",
+    "@lexical/history": "0.54.0",
+    "@lexical/list": "0.54.0",
+    "@lexical/markdown": "0.54.0",
+    "@lexical/rich-text": "0.54.0",
+    "@lexical/selection": "0.54.0",
+    "@monorithm/design": "github:monorithm/design#tag=v0.10.0",
     "@tailwindcss/cli": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
@@ -36,6 +42,7 @@
     "@types/react-dom": "19.3.0",
     "axe-core": "4.14.0",
     "jsdom": "31.0.1",
+    "lexical": "0.54.0",
     "playwright-core": "1.65.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -46,6 +53,13 @@
     "vitest": "5.1.0"
   },
   "peerDependencies": {
+    "@lexical/code": "^0.54.0",
+    "@lexical/history": "^0.54.0",
+    "@lexical/list": "^0.54.0",
+    "@lexical/markdown": "^0.54.0",
+    "@lexical/rich-text": "^0.54.0",
+    "@lexical/selection": "^0.54.0",
+    "lexical": "^0.54.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwindcss": "^4.1.0"
@@ -98,5 +112,28 @@
     "typecheck": "tsc -p tsconfig.json",
     "check": "node emit/emit.ts --check",
     "playground": "vite --config playground/vite.config.ts"
+  },
+  "peerDependenciesMeta": {
+    "@lexical/code": {
+      "optional": true
+    },
+    "@lexical/history": {
+      "optional": true
+    },
+    "@lexical/list": {
+      "optional": true
+    },
+    "@lexical/markdown": {
+      "optional": true
+    },
+    "@lexical/rich-text": {
+      "optional": true
+    },
+    "@lexical/selection": {
+      "optional": true
+    },
+    "lexical": {
+      "optional": true
+    }
   }
 }

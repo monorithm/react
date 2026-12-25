@@ -25,6 +25,17 @@ const colors: [TextColor, string][] = [
   ['danger', 'Not in stock'],
 ]
 
+/** The changes are saved, in some languages: each one has a different script. */
+const scripts: [lang: string, text: string, dir?: 'rtl'][] = [
+  ['de', 'Ihre \u00c4nderungen sind gespeichert.'],
+  ['ru', '\u0412\u0430\u0448\u0438 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u044f \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.'],
+  ['ar', '\u062a\u0645 \u062d\u0641\u0638 \u0627\u0644\u062a\u063a\u064a\u064a\u0631\u0627\u062a.', 'rtl'],
+  ['he', '\u05d4\u05e9\u05d9\u05e0\u05d5\u05d9\u05d9\u05dd \u05e0\u05e9\u05de\u05e8\u05d5.', 'rtl'],
+  ['hi', '\u0906\u092a\u0915\u0947 \u092c\u0926\u0932\u093e\u0935 \u0938\u0939\u0947\u091c \u0932\u093f\u090f \u0917\u090f \u0939\u0948\u0902\u0964'],
+  ['th', '\u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01\u0e01\u0e32\u0e23\u0e40\u0e1b\u0e25\u0e35\u0e48\u0e22\u0e19\u0e41\u0e1b\u0e25\u0e07\u0e41\u0e25\u0e49\u0e27'],
+  ['ja', '\u5909\u66f4\u3092\u4fdd\u5b58\u3057\u307e\u3057\u305f\u3002'],
+]
+
 export default function TextPage() {
   return (
     <>
@@ -63,6 +74,22 @@ export default function TextPage() {
         <Text lines={1}>{'One line ends with an ellipsis when the text is longer than the line. '.repeat(2)}</Text>
         <Text lines={2} color="secondary">
           {'Two lines, and then an ellipsis. Assistive technology reads the full text. '.repeat(4)}
+        </Text>
+      </Section>
+      <Section title="Scripts" column>
+        {scripts.map(([lang, text, dir]) => (
+          <div key={lang} lang={lang} dir={dir} className="w-full">
+            <Heading level={3} variant="title-2">
+              {text}
+            </Heading>
+            <Text>{text}</Text>
+            <Text variant="caption" color="muted">
+              Inter 123, {lang}
+            </Text>
+          </div>
+        ))}
+        <Text>
+          Text with a part in Arabic: <span lang="ar">{'\u0627\u0644\u0637\u0644\u0628\u0627\u062a'}</span>. It has no letter spacing.
         </Text>
       </Section>
       <div dir="rtl" lang="ar">

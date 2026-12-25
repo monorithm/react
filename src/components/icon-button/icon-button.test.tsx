@@ -1,12 +1,16 @@
 // The tests of the Icon button. Each name starts with the id of a clause of ir/contracts/icon-button.json. The browser
 // test (test/browser/buttons.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { render, screen } from '@testing-library/react'
+import { Menu } from '@base-ui/react/menu'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectTrigger, triggerProps } from '@monorithm/react/test/trigger'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
+import { Popover } from '../popover'
+import { Tooltip } from '../tooltip'
 import { IconButton } from './icon-button'
 
 const contract = loadContract('icon-button')
@@ -157,5 +161,61 @@ describe('IconButton', () => {
     render(<IconButton label="More actions" icon={<Bell />} aria-haspopup="menu" aria-expanded />)
     const button = screen.getByRole('button', { name: 'More actions' })
     expect([button.getAttribute('aria-haspopup'), button.getAttribute('aria-expanded')]).toEqual(['menu', 'true'])
+  })
+
+  it('icon-button/role: the ref, each attribute, and each handler of an overlay arrive at the button', () => {
+    const props = triggerProps()
+    render(<IconButton label="Actions" icon={<Bell />} {...props} />)
+    expectTrigger(screen.getByRole('button', { name: 'Actions' }), props)
+  })
+
+  it('icon-button/disabled: as a trigger, a disabled button gets the hover and the focus, but not the press', () => {
+    const props = triggerProps()
+    render(<IconButton label="Actions" icon={<Bell />} {...props} disabled />)
+    expectTrigger(screen.getByRole('button', { name: 'Actions' }), props, { disabled: true })
+  })
+
+  it('icon-button/role: the button is the trigger of a tooltip, a popover, and a menu', async () => {
+    render(
+      <>
+        <Tooltip label="A short fact">
+          <IconButton label="Actions" icon={<Bell />} />
+        </Tooltip>
+        <Popover trigger={<IconButton label="Actions" icon={<Bell />} data-testid="popover" />} title="Share" container="popover">
+          <p>The task</p>
+        </Popover>
+        <Menu.Root>
+          <Menu.Trigger render={<IconButton label="Actions" icon={<Bell />} data-testid="menu" />} />
+        </Menu.Root>
+      </>,
+    )
+    const user = userEvent.setup()
+    const [first] = screen.getAllByRole('button', { name: 'Actions' })
+    await user.tab()
+    expect(document.activeElement).toBe(first)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('A short fact')
+    expect(first?.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
+    const popover = screen.getByTestId('popover')
+    expect([popover.getAttribute('aria-haspopup'), popover.getAttribute('aria-expanded')]).toEqual(['dialog', 'false'])
+    await user.click(popover)
+    expect(await screen.findByRole('dialog', { name: 'Share' })).toBeTruthy()
+    expect(popover.getAttribute('aria-expanded')).toBe('true')
+    await user.keyboard('{Escape}')
+    expect(popover.getAttribute('aria-expanded')).toBe('false')
+    const menu = screen.getByTestId('menu')
+    expect([menu.getAttribute('aria-haspopup'), menu.getAttribute('aria-expanded')]).toEqual(['menu', 'false'])
+    await user.click(menu)
+    // Base UI opens the menu in the next frame.
+    await waitFor(() => expect(menu.getAttribute('aria-expanded')).toBe('true'))
+  })
+
+  it('icon-button/disabled: with a tooltip that shows the cause, assistive technology reads the cause one time', async () => {
+    const why = 'Add an item first'
+    render(<Tooltip label={why}><IconButton label="Publish" icon={<Bell />} disabled disabledReason={why} /></Tooltip>)
+    const button = screen.getByRole('button', { name: 'Publish', description: why })
+    await userEvent.setup().tab()
+    expect(document.activeElement).toBe(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe(why)
+    expect(screen.getByRole('button', { name: 'Publish', description: why })).toBe(button)
   })
 })
