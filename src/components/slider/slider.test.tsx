@@ -53,7 +53,7 @@ describe('Slider', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
       [
-        'role', 'name', 'value', 'limits', 'help', 'range', 'keyboard', 'larger-step', 'pointer', 'target', 'look', 'density', 'focus',
+        'role', 'name', 'value', 'minus', 'limits', 'help', 'range', 'keyboard', 'larger-step', 'pointer', 'target', 'look', 'density', 'focus',
         'direction', 'disabled', 'disabled-focus', 'form', 'reset', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv',
         'watch', 'xr', 'one-finger', 'forced-colors',
       ].map((id) => `slider/${id}`),
@@ -114,6 +114,27 @@ describe('Slider', () => {
     slider().focus()
     await press('{ArrowRight}')
     expect([part('value')?.textContent, slider().getAttribute('aria-valuetext')]).toEqual(['EUR 250', 'EUR 250'])
+  })
+
+  it('slider/minus: a negative value has the true minus sign, on the screen and for assistive technology; the form sends the plain number', () => {
+    const temperature = { label: 'Temperature', min: -20, max: 20, locale: 'en', limits: true, name: 'temperature' }
+    const { rerender } = render(
+      <Form>
+        <Slider {...temperature} defaultValue={-5} />
+      </Form>,
+    )
+    expect([part('value')?.textContent, slider('Temperature').getAttribute('aria-valuetext'), sent('temperature')]).toEqual(['\u22125', '\u22125', ['-5']])
+    expect(part('limits')?.firstElementChild?.textContent).toBe('\u221220')
+    // Zero has no sign, also when it comes from a rounded number.
+    const { container, unmount } = render(<Slider label="Balance" min={-1} max={1} step={0.1} defaultValue={-0.4} locale="en" format={{ maximumFractionDigits: 0 }} />)
+    expect([container.querySelector('[data-part="value"]')?.textContent, slider('Balance').getAttribute('aria-valuetext')]).toEqual(['0', '0'])
+    unmount()
+    rerender(
+      <Form>
+        <Slider {...temperature} defaultValue={-5} format={(v) => `${v} C`} />
+      </Form>,
+    )
+    expect(part('value')?.textContent).toBe('-5 C')
   })
 
   it('slider/value: a range shows its two values, and each thumb has only its own value text', () => {
