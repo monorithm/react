@@ -17,8 +17,8 @@
 // selects the context: prefers-color-scheme for the theme, pointer: coarse for the density. The first context of an
 // axis in axes.json of the IR is the fallback (dark, pointer).
 //
-// The scripts: the lang attribute selects the script of a text. It changes the letter spacing, the line height, and the
-// font. Read scriptCss.
+// The scripts: the lang attribute selects the script of a text. It changes the letter spacing, the line height, the font,
+// and the form of an emphasis. Read scriptCss.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -73,6 +73,7 @@ interface Script {
   tags?: string[]
   font: string
   letterSpacing: boolean
+  italic: boolean
   lineHeight: { scale: number; pointer: number; touch: number }
 }
 
@@ -124,13 +125,14 @@ const ratio = (name: string): number => (ir('canonical.json') as unknown as Reco
 /**
  * A length of the text: a font size or a line height. It follows the text size that the user sets in the browser, thus it is in
  * rem: 1 rem is 16 px at 100 %. A title follows only a part of the change (ratio.title-growth), and it is never smaller than the
- * body text. The label of a bar with a fixed place stops at a maximum (ratio.bar-text-max). A space and a radius stay in px.
+ * body text. The text of a bar with a fixed place stops at a maximum (ratio.bar-text-max). A space and a radius stay in px.
  */
-export function textLength(p: string, px: number | string): string {
+export function textLength(p: string, px: number | string, inBar = false): string {
   const style = p.split('.').slice(1).join('.')
   const growth = /^(title-\d+|display)$/.test(style) ? ratio('title-growth') : 1
+  if (inBar && growth < 1) return `max(${px} * min(${round6(1 - growth)}px + ${round6(growth / 16)}rem, ${ratio('bar-text-max')}px), var(${cssName(`${p.split('.')[0]}.body`)}))`
   const times = (n: number, unit: string): string => (typeof px === 'number' ? `${round6(px * n)}${unit}` : `${px} * ${round6(n)}${unit}`)
-  if (style === 'tab-label') return typeof px === 'number' ? `min(${times(1 / 16, 'rem')}, ${times(ratio('bar-text-max'), 'px')})` : `calc(${px} * min(${round6(1 / 16)}rem, ${ratio('bar-text-max')}px))`
+  if (inBar || style === 'tab-label') return typeof px === 'number' ? `min(${times(1 / 16, 'rem')}, ${times(ratio('bar-text-max'), 'px')})` : `calc(${px} * min(${round6(1 / 16)}rem, ${ratio('bar-text-max')}px))`
   if (growth < 1) {
     const own = typeof px === 'number' ? `${times(1 - growth, 'px')} + ${times(growth / 16, 'rem')}` : `${px} * (${round6(1 - growth)}px + ${round6(growth / 16)}rem)`
     return `max(${own}, var(${cssName(`${p.split('.')[0]}.body`)}))`
@@ -211,6 +213,8 @@ const scriptSelectors = ({ codes, languages, tags = [] }: { codes: string[]; lan
 ]
 
 const TOUCH = '--mono-density-touch'
+/** The px of a text: one px at the usual text size. A size of text in the geometry of a contract is a multiple of it. In a bar, it stops. */
+const TEXT_UNIT = '--mono-text-unit'
 
 /**
  * The rules of the scripts. A custom property that a script changes is declared again on each element with a lang attribute,
@@ -220,7 +224,7 @@ const TOUCH = '--mono-density-touch'
  * can tell which one is nearer. Thus the lang attribute and the density set only numbers (0 or 1) that inherit, and a calc()
  * on each of these elements selects the line height from the two. It needs no new function of CSS.
  */
-function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string, Entry>): string {
+function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string, Entry>, bars: string[]): string {
   const entries = (group: string): [string, Entry][] => Object.entries(canonical).filter(([p]) => p.startsWith(`${group}.`))
   const latin = scripts.find((s) => s.code === 'Latn') as Script
   const families = canonical['font-family.text'] as Entry
@@ -232,6 +236,8 @@ function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string,
   const scales = new Map<number, string>()
   for (const { id, lineHeight } of scripts) if (lineHeight.scale !== 1 && !scales.has(lineHeight.scale)) scales.set(lineHeight.scale, `--mono-script-${id}`)
   const numbers = (scale: number): [string, string][] => [...scales].map(([s, name]) => [name, s === scale ? '1' : '0'])
+  const strong = `var(${cssName('font-weight.strong')})`
+  const emphasis = (italic: boolean): [string, string][] => [['--mono-lang-font-style', italic ? 'initial' : 'normal'], ['--mono-lang-emphasis', italic ? 'initial' : strong]]
   const spacing = (on: boolean): [string, string][] => entries('letter-spacing').flatMap(([p, e]) => css(p, e, on ? (e.value ?? null) : 0))
 
   let out = '\n/* The scripts. A page with no lang attribute, and a language that is not in a list below, get the values of Latin. */\n'
@@ -241,21 +247,26 @@ function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string,
     ...numbers(1),
     ['--mono-lang-letter-spacing', 'initial'],
     ['--mono-lang-font', 'initial'],
+    ...emphasis(true),
   ])
   const groups = [...scripts.filter((s) => s !== latin).map((s) => ({ ...s, codes: [s.code] })), other]
   out += '/* Each other script has no letter spacing. */\n'
-  out += block(lines(groups.flatMap(scriptSelectors)), [...spacing(false), ...family(latin.font), ...numbers(1), ['--mono-lang-letter-spacing', '0'], ['--mono-lang-font', 'initial']])
-  for (const s of scripts.filter(({ font, lineHeight }) => font !== latin.font || lineHeight.scale !== 1))
-    out += `/* ${s.name} */\n${block(lines(scriptSelectors({ ...s, codes: [s.code] })), [...family(s.font), ...numbers(s.lineHeight.scale), ['--mono-lang-font', 'var(--mono-font-family-text)']])}`
+  out += block(lines(groups.flatMap(scriptSelectors)), [...spacing(false), ...family(latin.font), ...numbers(1), ['--mono-lang-letter-spacing', '0'], ['--mono-lang-font', 'initial'], ...emphasis(true)])
+  for (const s of scripts.filter(({ font, italic, lineHeight }) => font !== latin.font || !italic || lineHeight.scale !== 1))
+    out += `/* ${s.name} */\n${block(lines(scriptSelectors({ ...s, codes: [s.code] })), [...family(s.font), ...numbers(s.lineHeight.scale), ['--mono-lang-font', 'var(--mono-font-family-text)'], ...(s.italic ? [] : emphasis(false))])}`
 
   const line = (px: number): string => [`${px}`, ...[...scales].map(([scale, name]) => `${scaledLine(px, scale, round) - px} * var(${name})`)].join(' + ')
   out += '\n/* The line height of each style, from the density and the script of the element. */\n'
+  const at = (e: Entry, density: string): number => ((e.values?.[`density=${density}`] ?? e.value) as { value: number }).value
+  const ofDensity = (e: Entry, value: (px: number) => string): string => `((1 - var(${TOUCH})) * ${value(at(e, 'pointer'))} + var(${TOUCH}) * ${value(at(e, 'touch'))})`
+  const lineHeights = (inBar: boolean) => entries('line-height').map(([p, e]): [string, string] => [cssName(p), textLength(p, ofDensity(e, (px) => `(${line(px)})`), inBar)])
+  out += block(':root, [lang], [data-density]', lineHeights(false))
+  // A part of the bar with a language or a density of its own declares the lengths again, thus it is in the rule.
+  out += '\n/* All the text of a bar with a fixed place stops at a maximum, and the content of the screen continues to grow. */\n'
+  out += block(bars.map((id) => `[data-mono='${id}']`).join(', '), [[TEXT_UNIT, `min(${round6(1 / 16)}rem, ${ratio('bar-text-max')}px)`]])
   out += block(
-    ':root, [lang], [data-density]',
-    entries('line-height').map(([p, e]) => {
-      const at = (density: string): number => ((e.values?.[`density=${density}`] ?? e.value) as { value: number }).value
-      return [cssName(p), textLength(p, `((1 - var(${TOUCH})) * (${line(at('pointer'))}) + var(${TOUCH}) * (${line(at('touch'))}))`)]
-    }),
+    lines(bars.flatMap((id) => ['', ' [lang]', ' [data-density]'].map((part) => `[data-mono='${id}']${part}`))),
+    [...entries('font-size').map(([p, e]): [string, string] => [cssName(p), textLength(p, ofDensity(e, String), true)]), ...lineHeights(true)].filter(([name]) => !name.endsWith('-tab-label')),
   )
   // A part of a text, for example a span with a lang attribute, has no text style of its own. It gets no letter spacing
   // from the text around it if its script has none, and it gets the font of its script. A class of the app wins.
@@ -264,6 +275,38 @@ function scriptCss({ scripts, other, round }: Scripts, canonical: Record<string,
   const part = [':where([lang])', ...['button', 'input', 'select', 'optgroup', 'textarea'].map((name) => `${name}:where([lang])`)].join(', ')
   out += '\n/* A part in a different language, with no text style of its own. */\n'
   out += `@layer base {\n${block(part, [['letter-spacing', 'var(--mono-lang-letter-spacing, inherit)'], ['font-family', 'var(--mono-lang-font, inherit)']], '  ')}}\n`
+  // A text of the app with no style of its own, for example a name in the bar, has the size of the page. It stops when 16 px stops,
+  // and it is never smaller than the body text of the bar. A class of the app wins.
+  const own = `min(1em, max(var(--mono-font-size-body), 1em + ${round6(16 * ratio('bar-text-max'))}px - 1rem))`
+  // The line height stays as it is: CSS cannot see if the one of the app is a multiple of each text or a length.
+  out += `\n/* A text in a bar with a fixed place, with no text style of its own. */\n@layer base {\n${block(`:where(${bars.map((id) => `[data-mono='${id}']`).join(', ')})`, [['font-size', own]], '  ')}}\n`
+  // The browser slants these elements, also in a font with no italic form. It also writes each rule that matches into the text
+  // that a user copies. Thus these rules match only in a language of such a script. :lang() uses the nearest language: it is
+  // not true in an English part of a Japanese page. Chrome does not find a script with :lang(), for example in az-Arab, thus the
+  // code of a script needs the attribute. It is also true in an English part. There, and in ar-Latn, the nearest language gives
+  // no value: then the text is italic again. The rule must tell it, because a browser copies revert-layer as upright. A page in
+  // zh-Hans or zh-Hant does not need the code, because :lang(zh) is true there. Thus no rule is on its English parts.
+  const upright = scripts.filter((s) => !s.italic)
+  const languages = upright.flatMap((s) => s.languages)
+  const tags = upright.flatMap((s) => s.tags ?? []).filter((tag) => !languages.includes(tag.split('-')[0] as string))
+  const codes = upright.flatMap(({ code }) => [`[lang*='-${code}' i]`, `[lang*='-${code}' i]:not([lang|='zh' i]) *`])
+  const inUpright = `:where(\n${lines([...[...languages, ...tags].map((tag) => `:lang(${tag})`), ...codes])}\n)`
+  // A bold text keeps its weight, because 500 is lighter. An element makes it bold, or a class of Tailwind or of the language.
+  const heavy = Object.entries(canonical).filter(([p, e]) => p.startsWith('font-weight.') && Number(e.value) > Number(canonical['font-weight.strong']?.value)).map(([p]) => `mono-${p.split('.')[1]}`)
+  const bold = ['b', 'strong', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', ...['semibold', 'bold', 'extrabold', 'black', ...heavy].map((name) => `.font-${name}`)].join(', ')
+  // A layer in the layer base: each rule of the app in base wins, also a rule with :where() before this one.
+  out += '\n/* A script with no italic form: no text is slanted, and an emphasis has the strong weight. */\n@layer base.script {\n'
+  // The property goes with a copied text. It tells the rich text editor that this rule makes the word upright, and not the app.
+  const form = (other: string): [string, string][] => [['--mono-lang-upright', '1'], ['font-style', `var(--mono-lang-font-style, ${other})`]]
+  out += block(`:where([lang])${inUpright}`, form('revert-layer'))
+  // An English part of a Japanese emphasis is also italic, and the Japanese can be a part of an English emphasis.
+  const emphasized = ':where(em, i, em [lang], i [lang])'
+  out += block(`:where(address, cite, dfn, em, i, var)${inUpright}, ${emphasized}${inUpright} :where([lang])`, form('italic'))
+  out += block(`${emphasized}:not(:where(${bold}) *)${inUpright}`, [['font-weight', 'var(--mono-lang-emphasis, revert-layer)']])
+  // The class of a Prose makes an emphasis italic. An important rule of this layer is stronger than the class. A layer of its
+  // own at the end is not possible: the first file that names a layer gives its place, and the app can load this file first.
+  out += block(`[data-mono='prose'] :is(em, i, .mono-prose-italic)${inUpright}`, [['font-style', 'var(--mono-lang-font-style, italic) !important']])
+  out += '}\n'
   return out
 }
 
@@ -312,7 +355,7 @@ export function emit(): Map<string, string> {
   }
   for (const [ctx, decls] of Object.entries(byAxis.density ?? {})) decls.push([TOUCH, ctx === 'touch' ? '1' : '0'])
   let tokens = head('The custom properties of the tokens.')
-  tokens += block(':root', fixed)
+  tokens += block(':root', [...fixed, [TEXT_UNIT, `${round6(1 / 16)}rem`]])
   for (const [axis, { contexts: ctxs, default: def }] of Object.entries(axes)) {
     const decl = byAxis[axis] ?? {}
     tokens += `\n/* The axis ${axis}: ${ctxs.join(', ')}. The fallback is ${def}. */\n`
@@ -332,7 +375,10 @@ export function emit(): Map<string, string> {
   if (stronger.length)
     tokens += `\n/* More contrast: the option of the system. */\n@media (prefers-contrast: more) {\n${block(':root, :root:not([data-theme]), [data-theme]', stronger, '  ')}}\n`
 
-  tokens += scriptCss(ir('scripts.json') as unknown as Scripts, canonical)
+  // The contract of such a bar names the maximum of its text.
+  const contracts = fs.readdirSync(path.join(IR_DIR, 'contracts')).filter((n) => n.endsWith('.json')).sort().map((f) => ir(`contracts/${f}`) as unknown as { id: string; tokens: Record<string, string> })
+  const bars = contracts.filter((c) => Object.values(c.tokens).includes('ratio.bar-text-max')).map((c) => c.id)
+  tokens += scriptCss(ir('scripts.json') as unknown as Scripts, canonical, bars)
 
   // theme.css: the Tailwind 4 theme. A color role becomes --color-mono-<name>, a radius --radius-mono-<name>, a font size
   // --text-mono-<name>, and a font weight --font-weight-mono-<name>.
@@ -377,10 +423,12 @@ export function emit(): Map<string, string> {
   // inside the density context of the component.
   for (const f of fs.readdirSync(contractDir).filter((n) => n.endsWith('.json')).sort()) {
     const geo: [string, string][] = []
-    const c = JSON.parse(fs.readFileSync(path.join(contractDir, f), 'utf8')) as { id: string; geometry: Record<string, { value: number; of?: string; unit?: string }> }
+    const c = JSON.parse(fs.readFileSync(path.join(contractDir, f), 'utf8')) as { id: string; geometry: Record<string, { value: number; of?: string; unit?: string; text?: true }> }
     for (const [part, g] of Object.entries(c.geometry)) {
       const name = `--mono-${c.id}-${part.replace(/\./g, '-')}`
-      geo.push([name, g.of ? (g.value === 1 ? `var(${cssName(g.of)})` : `calc(var(${cssName(g.of)}) * ${g.value})`) : `${g.value}${g.unit ?? 'px'}`])
+      // A size of text follows the text size of the user, as each text style does (textLength).
+      const own = g.text ? `calc(${g.value} * var(${TEXT_UNIT}))` : `${g.value}${g.unit ?? 'px'}`
+      geo.push([name, g.of ? (g.value === 1 ? `var(${cssName(g.of)})` : `calc(var(${cssName(g.of)}) * ${g.value})`) : own])
     }
     components += block(`[data-mono='${c.id}']`, geo)
   }

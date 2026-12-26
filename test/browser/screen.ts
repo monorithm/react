@@ -78,6 +78,11 @@ export const settled = (page: Page): Promise<void> =>
     await Promise.allSettled(ends.map((animation) => animation.finished))
   })
 
+/** Waits for the end of a change of the page. A sample makes it in a view transition, thus the new content comes after the press. */
+export const pageChange = async (page: Page): Promise<void> => {
+  await page.waitForFunction(() => !document.activeViewTransition)
+}
+
 /**
  * The options of axe for the contrast. The usual check gives no result for a text in a box with a pseudo-element, and a
  * bottom sheet has one: the fill below its edge. Thus ignorePseudo is on. axe has no part of a set, so the other values are

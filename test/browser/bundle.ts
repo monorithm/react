@@ -1,11 +1,28 @@
 // The client bundle of a browser test. An overlay is in a portal, and static markup has no portal. Thus the test
 // gives the code of an entry, and Vite makes one script of the entry, React, Base UI, and the component.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import path from 'node:path'
 import type { Browser, Page } from 'playwright-core'
 import { build, type Rolldown } from 'vite'
+import { aroundEach } from 'vitest'
 import { openPage } from './harness'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
+
+// MONO_TEST_SLOW=6 makes the processor of each page 6 times slower. The computers of GitHub are as slow as this.
+const slow = Number(process.env.MONO_TEST_SLOW)
+/**
+ * The work at the end of the test that opened a page. The tests of one file can run at the same time, thus onTestFinished of Vitest does not
+ * know the correct test.
+ */
+const ends = new AsyncLocalStorage<(() => void)[]>()
+if (slow > 1) {
+  aroundEach(async (run) => {
+    const work: (() => void)[] = []
+    await ends.run(work, run)
+    for (const end of work) end()
+  })
+}
 
 /** Makes one script from the code of an entry (TSX). */
 export async function bundle(code: string): Promise<string> {
@@ -62,9 +79,14 @@ document.body.dataset.ready = ''
   await first.close()
   const open: Client['open'] = async ({ width = 1280, height = 720, reducedMotion = 'no-preference', only, ...rest } = {}) => {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion, ...rest })
-    // MONO_TEST_SLOW=6 makes the processor of each page 6 times slower. The computers of GitHub are as slow as this.
-    const slow = Number(process.env.MONO_TEST_SLOW)
-    if (slow > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slow })
+    if (slow > 1) {
+      const session = await page.context().newCDPSession(page)
+      const setRate = (rate: number) => session.send('Emulation.setCPUThrottlingRate', { rate })
+      await setRate(slow)
+      // Chrome makes a page slow with a busy loop, also while nothing occurs in it. Many pages stay open after their test, and
+      // without this they use the full processor of the computer.
+      ends.getStore()?.push(() => void setRate(1).catch(() => {}))
+    }
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.setContent(html)

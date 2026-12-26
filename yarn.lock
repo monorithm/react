@@ -516,10 +516,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@monorithm/design@github:monorithm/design#tag=v0.14.0":
-  version: 0.14.0
-  resolution: "@monorithm/design@https://github.com/monorithm/design.git#commit=7b00debc08993438fcb0baeea7aaa48b8731943d"
-  checksum: 10c0/037cde713816011e5d731d0e44e1908c93751bb6d753498c40b77861e88b4756917a8aad44f3a40449d2e6facbfba309b98793219e360c2d6e3fd6ac7d5b2721
+"@monorithm/design@github:monorithm/design#tag=v0.15.0":
+  version: 0.15.0
+  resolution: "@monorithm/design@https://github.com/monorithm/design.git#commit=c114c609f7f86a6e173ce334736ee7e9455acb3e"
+  checksum: 10c0/1e55b1c79b304ff6ee088ee7471415a5bda5b7255dc869981b1b652e2994cb3bf2463cbc520aeed9a382d95714ff711b790d89e7180ab7f99bb4953eb918e0ce
   languageName: node
   linkType: hard
 
@@ -535,7 +535,7 @@ __metadata:
     "@lexical/markdown": "npm:0.54.0"
     "@lexical/rich-text": "npm:0.54.0"
     "@lexical/selection": "npm:0.54.0"
-    "@monorithm/design": "github:monorithm/design#tag=v0.14.0"
+    "@monorithm/design": "github:monorithm/design#tag=v0.15.0"
     "@tailwindcss/cli": "npm:4.3.5"
     "@tailwindcss/vite": "npm:4.3.5"
     "@testing-library/dom": "npm:10.4.2"
