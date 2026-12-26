@@ -23,7 +23,7 @@ import { Select } from '@monorithm/react/components/select'
 import { Switch } from '@monorithm/react/components/switch'
 import { TextField } from '@monorithm/react/components/text-field'
 import { Tooltip } from '@monorithm/react/components/tooltip'
-const names = ['text', 'own', 'box', 'native', 'city', 'plan', 'on', 'size', 'day', 'phone', 'region']
+const names = ['text', 'own', 'box', 'native', 'city', 'cities', 'plan', 'on', 'size', 'day', 'phone', 'region']
 // The check of the app: each field must have a new value.
 const start: Record<string, string> = {}
 const unchanged = (data: FormData) =>
@@ -32,8 +32,15 @@ const unchanged = (data: FormData) =>
     start[name] ??= now
     return [name, start[name] === now ? 'Change it.' : undefined]
   }))
+/** A component of the app with two controls. */
+const Picker = ({ value, onChange, ...props }: any) => (
+  <div {...props}>
+    <input id="find" aria-label="Find a city" />
+    <select id="shops" aria-label="Shops" multiple size={3} value={value} onChange={(e) => onChange([...e.target.selectedOptions].map((option) => option.value))}><option>Accra</option><option>Kumasi</option><option>Tamale</option></select>
+  </div>
+)
 function App() {
-  const [v, set] = useState<Record<string, any>>({ text: 'first', own: 'first', box: false, native: false, city: 'Accra', plan: 'week', on: false, size: 'small', day: null, phone: '', region: null, tip: false, pick: 'a' })
+  const [v, set] = useState<Record<string, any>>({ shops: ['Accra'], text: 'first', own: 'first', box: false, native: false, city: 'Accra', cities: ['Accra'], plan: 'week', on: false, size: 'small', day: null, phone: '', region: null, tip: false, pick: 'a' })
   const [mode, setMode] = useState(new URLSearchParams(location.search).get('mode') ?? location.hash.slice(1))
   const put = (name: string) => (value: unknown) => set((all) => ({ ...all, [name]: value }))
   Object.assign(window, { values: v, setMode })
@@ -50,6 +57,7 @@ function App() {
             <Checkbox label="Box" name="box" checked={v.box} onCheckedChange={put('box')} error={errors.box} />
             <label><input id="native" type="checkbox" name="native" checked={v.native} onChange={(e) => put('native')(e.target.checked)} aria-invalid={errors.native ? true : undefined} /> Native</label>
             <label>City <select id="city" name="city" value={v.city} onChange={(e) => put('city')(e.target.value)} aria-invalid={errors.city ? true : undefined}><option>Accra</option><option>Kumasi</option><option>Tamale</option></select></label>
+            <label>Cities <select id="cities" name="cities" multiple size={3} value={v.cities} onChange={(e) => put('cities')([...e.target.selectedOptions].map((option) => option.value))} aria-invalid={errors.cities ? true : undefined}><option>Accra</option><option>Kumasi</option><option>Tamale</option></select></label>
             <RadioGroup label="Plan" name="plan" value={v.plan} onValueChange={put('plan')} error={errors.plan}><Radio value="week" label="Each week" /><Radio value="month" label="Each month" /></RadioGroup>
             <Switch label="On" name="on" checked={v.on} onCheckedChange={put('on')} />
             <Select native label="Size" name="size" value={v.size} onValueChange={put('size')} error={errors.size} options={[{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large' }]} />
@@ -61,6 +69,7 @@ function App() {
       </Form>
       <Tooltip label="Select all the rows"><input id="tip" type="checkbox" aria-label="All" checked={v.tip} onChange={(e) => put('tip')(e.target.checked)} /></Tooltip>
       <Tooltip label="The other choice"><input id="pick" type="radio" name="pick" aria-label="B" checked={v.pick === 'b'} onChange={() => put('pick')('b')} /></Tooltip>
+      <Tooltip label="The cities of the shops"><Picker value={v.shops} onChange={put('shops')} /></Tooltip>
     </>
   )
 }
@@ -135,6 +144,49 @@ describe.each(['server', 'validate'])('after an error of the %s', (mode) => {
     await page.close()
   })
 
+  // Firefox chooses the option before the text field loses the focus. In each browser, the page can change during the press.
+  it.each([
+    ['the press has the usual length', ''],
+    ['a component writes its name again during the press', 'name'],
+    ['the page gets new content during the press', 'content'],
+  ])('form/correct: a native list of the app keeps the option of the first press when %s', async (_, change) => {
+    const page = await open(mode)
+    await page.locator('input[name="text"]').focus()
+    // The three rows have the same height.
+    const list = (await page.locator('#cities').boundingBox())!
+    await page.mouse.move(list.x + 10, list.y + (list.height / 3) * 2.5)
+    await page.mouse.down()
+    await page.waitForTimeout(100)
+    await page.evaluate((what) => {
+      if (what === 'name') document.getElementById('own')!.setAttribute('name', 'own')
+      if (what === 'content') document.querySelector('label:has(#own)')!.append(document.createElement('i'))
+    }, change)
+    await page.waitForTimeout(150)
+    await page.mouse.up()
+    await page.waitForTimeout(50)
+    expect(await value(page, 'cities')).toEqual(['Tamale'])
+    // The app has a new value: the error of the list goes away.
+    await expect.poll(() => page.locator('#cities').getAttribute('aria-invalid')).toBeNull()
+    await page.close()
+  })
+
+  it('form/correct: when the press on a native list ends out of the list, its error agrees with the value of the app', async () => {
+    const page = await open(mode)
+    await page.locator('input[name="text"]').focus()
+    const list = (await page.locator('#cities').boundingBox())!
+    await page.mouse.move(list.x + 10, list.y + (list.height / 3) * 2.5)
+    await page.mouse.down()
+    await page.waitForTimeout(100)
+    await page.mouse.move(list.x + 400, list.y - 100)
+    await page.mouse.up()
+    await page.waitForTimeout(100)
+    // Chrome and Safari do not tell this option to the app. Firefox does.
+    const isNew = JSON.stringify(await value(page, 'cities')) === '["Tamale"]'
+    const state = () => page.locator('#cities').evaluate((element) => [[...(element as HTMLSelectElement).selectedOptions].map((option) => option.value), element.getAttribute('aria-invalid')])
+    if (mode === 'validate') expect(await state()).toEqual(isNew ? [['Tamale'], null] : [['Accra'], 'true'])
+    await page.close()
+  })
+
   it('form/correct: a native checkbox keeps a press that is only a click, for example from an access key or from a screen reader', async () => {
     const page = await open(mode)
     await page.evaluate(() => {
@@ -163,5 +215,29 @@ it.each([['checkbox', 'tip', true], ['radio button', 'pick', 'b']])('tooltip/pre
   await page.keyboard.press('Space')
   await page.waitForTimeout(50)
   expect(await value(page, id)).toBe(result)
+  await page.close()
+})
+
+it.each([['a mouse', false], ['a finger', true]])('tooltip/press, tooltip/role: a native list in a Tooltip keeps the option of the first press with %s, and it has its description', async (_, isFinger) => {
+  const page = await client.open({ width: 900, height: 900, hasTouch: isFinger })
+  // The focus comes from a control out of the trigger, and then from a different control in it.
+  for (const before of ['#own', '#find']) {
+    await page.locator('#shops').selectOption('Accra')
+    await page.locator(before).focus()
+    await page.locator('#shops').scrollIntoViewIfNeeded()
+    const list = (await page.locator('#shops').boundingBox())!
+    const at = [list.x + 10, list.y + (list.height / 3) * 2.5] as const
+    if (isFinger) await page.touchscreen.tap(...at)
+    else {
+      await page.mouse.move(...at)
+      await page.mouse.down()
+      await page.waitForTimeout(100)
+      await page.mouse.up()
+    }
+    await page.waitForTimeout(100)
+    // A tap in Chrome adds the option.
+    expect([before, (await value(page, 'shops') as string[]).at(-1)]).toEqual([before, 'Tamale'])
+    expect(await page.locator('div:has(> #shops)').getAttribute('aria-describedby')).toBeTruthy()
+  }
   await page.close()
 })

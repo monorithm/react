@@ -380,7 +380,22 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     content.current = next
     review()
   })
-  useEffect(() => compare())
+  /**
+   * During a press on a list of the browser, the list has the new option, and the app does not know it before the release. A render
+   * gives the old option back to a controlled list. Thus the form looks after the press. If the press ends out of the list, the app
+   * does not get the option: a render comes first, and the form looks at the value of the app.
+   */
+  const unlessPressed = useCallback(
+    (run: () => void) => {
+      if (!root.current || !treeOf(root.current).querySelector('select:active')) return run()
+      // At a tap of a finger, the list is active and no press is in progress: then the next step runs at once.
+      let atOnce = true
+      afterPress(() => (atOnce ? run() : afterRender(run)))
+      atOnce = false
+    },
+    [afterPress, afterRender],
+  )
+  useEffect(() => unlessPressed(() => compare()))
   const watching = problems.length > 0 || Object.keys(errors).length > 0
   useEffect(() => {
     const form = root.current
@@ -388,11 +403,11 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     const look = () => review()
     // React writes the name of an input again at each of its renders, for example when a component in the form gives the new state
     // to a native checkbox.
-    const changes = new MutationObserver((all) => (all.every(({ attributeName }) => attributeName === 'name') ? compare() : review()))
+    const changes = new MutationObserver((all) => unlessPressed(all.every(({ attributeName }) => attributeName === 'name') ? () => compare() : look))
     observer.current = changes
     for (const area of areasOf(form)) changes.observe(area, CHANGES)
     // The text of an error can come after its state: the summary read the field before the text came, and it is there now.
-    review()
+    unlessPressed(look)
     const page = form.ownerDocument
     const end = new AbortController()
     const on = (type: string, listener: () => void) => page.addEventListener(type, listener, { capture: true, signal: end.signal })
@@ -404,13 +419,16 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     on('click', () => refused.act())
     on('input', () => {
       refused.act()
-      setTimeout(() => flushSync(look))
+      // The last error can go away before this look.
+      setTimeout(() => end.signal.aborted || flushSync(look))
     })
     return () => {
       changes.disconnect()
+      // A look that comes later does not start this observer again.
+      observer.current = null
       end.abort()
     }
-  }, [watching, refused])
+  }, [watching, refused, unlessPressed])
   // form/reset: the fields bring their values back. The form removes the errors.
   useFormReset(root, () => {
     refused.forget()
