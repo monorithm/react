@@ -1,6 +1,7 @@
 // The tests of the App shell. Each name starts with the id of a clause of ir/contracts/app-shell.json.
 // This document has no window width and no CSS file. One style hides the containers that need a wide window, thus these
-// tests see the phone layout. test/browser/app-shell.browser.test.tsx looks at each width in Chrome.
+// tests see the phone layout. test/browser/app-shell.browser.test.tsx looks at each width in Chrome, and app-shell.motion.browser.test.tsx
+// looks at the motion of a change of the page.
 import fs from 'node:fs'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -15,10 +16,11 @@ import { Tooltip } from '@monorithm/react/components/tooltip'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { IconBox, IconChart, IconHome, IconSettings, IconTag, IconUser, IconWallet } from '@monorithm/react/icons'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
-import { AppShell, type AppShellGroup, AppShellPageHead, type AppShellProps, AppShellToggle } from '.'
+import { AppShell, type AppShellGroup, AppShellPageHead, type AppShellProps, AppShellToggle, changePage } from '.'
 
 const contract = loadContract('app-shell')
-const sources = ['src/components/app-shell/app-shell.test.tsx', 'test/browser/app-shell.browser.test.tsx'].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+const files = ['src/components/app-shell/app-shell.test.tsx', 'test/browser/app-shell.browser.test.tsx', 'test/browser/app-shell.motion.browser.test.tsx']
+const sources = files.map((f) => fs.readFileSync(f, 'utf8')).join('\n')
 const groups: AppShellGroup[] = [
   {
     label: 'Sell',
@@ -457,6 +459,55 @@ describe('App shell', () => {
     const root = screen.getByTestId('shell')
     expect([root === ref.current, root.id, root.classList.contains('order-1'), root.getAttribute('aria-describedby'), root.dataset.mono]).toEqual([true, 'shell', true, 'note', 'app-shell'])
     expect(document.querySelectorAll('[aria-describedby="note"]')).toHaveLength(1)
+  })
+
+  it('app-shell/page-motion: in a browser that does not have the motion, the page changes immediately, and the content gets no attribute for it', () => {
+    const { rerender } = render(<Shell />)
+    changePage(() =>
+      act(() =>
+        rerender(
+          <Shell current="orders">
+            <h1>Orders</h1>
+          </Shell>,
+        ),
+      ),
+    )
+    const main = screen.getByRole('main')
+    expect([main.textContent, main.hasAttribute('style'), Object.keys(main.dataset)]).toEqual(['Orders', false, ['part']])
+  })
+
+  it('app-shell/page-motion: a test of an app with no CSS and a stand-in for the view transition shows the shell, and the page changes', () => {
+    const startViewTransition = vi.fn((change: () => void) => change())
+    Object.assign(document, { startViewTransition })
+    try {
+      for (const css of [undefined, {}]) {
+        vi.stubGlobal('CSS', css)
+        const { unmount } = render(<Shell />)
+        expect(screen.getByRole('main').textContent).toContain('Overview')
+        const change = vi.fn()
+        changePage(change)
+        expect(change).toHaveBeenCalledOnce()
+        unmount()
+      }
+      expect(startViewTransition).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(document, 'startViewTransition')
+    }
+  })
+
+  it('app-shell/page-motion: the examples of the README compile, because the type check examines the same lines', () => {
+    const linesOf = (code: string) => code.split('\n').map((line) => line.trim()).filter(Boolean)
+    const checked = linesOf(fs.readFileSync('test/samples/page-change.tsx', 'utf8')).join('\n')
+    const examples = [...fs.readFileSync('README.md', 'utf8').matchAll(/^```tsx\n(.*?)^```/gms)].map(([, code = '']) => code).filter((code) => /changePage|mono-page/.test(code))
+    expect(examples).toHaveLength(2)
+    for (const example of examples) {
+      const [head = '', ...parts] = example.split('\n\n')
+      // The import of the example: its names, in one import of the package or of React.
+      for (const name of /\{ (.*) \}/.exec(head)?.[1]?.split(', ') ?? []) expect(checked).toMatch(new RegExp(`^import \\{.*\\b${name}\\b.*\\} from`, 'm'))
+      expect(parts.length).toBeGreaterThan(0)
+      for (const part of parts) expect(checked).toContain(linesOf(part).join('\n'))
+    }
   })
 
   it('app-shell/moment: a destination emits select and the toggle emits press; the shell emits none', async () => {

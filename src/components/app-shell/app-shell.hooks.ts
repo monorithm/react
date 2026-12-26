@@ -7,7 +7,8 @@ import { media } from '@monorithm/react/hooks/use-media-query'
 
 type Part = RefObject<HTMLElement | null>
 
-const HEADERS = ':is([data-part="header"], [data-part="phone-header"])'
+export const HEADERS = ':is([data-part="header"], [data-part="phone-header"])'
+export const TAB_BAR = '[data-part="tab-bar"]'
 
 /**
  * Gives the focus to the content (app-shell/skip). The content takes the focus only here, until the focus goes away or the user
@@ -174,26 +175,32 @@ export function useShellFocus(root: Part, content: Part, current: string, detail
   useLayoutEffect(() => keep())
 }
 
+/** The bars that cover the content, each with the custom property of its height. */
+const BARS = { '--app-shell-header': HEADERS, '--app-shell-tab-bar': TAB_BAR }
+
 /**
  * app-shell/focus-hidden: a label that goes to a second line makes the tab bar higher than its token. The scroll padding of the
- * document uses this height (SCROLL in app-shell.variants.ts).
+ * document uses this height (SCROLL in app-shell.variants.ts). The pictures of a change of the page end at the bars
+ * (app-shell.page-motion.ts). `shown` tells which bars the shell has.
  */
-export function useTabBarHeight(bar: Part, shown: boolean): void {
+export function useBarHeights(root: Part, shown: string): void {
   useEffect(() => {
-    const element = bar.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const page = element.ownerDocument
+    const area = root.current
+    if (!area || typeof ResizeObserver === 'undefined') return
+    const page = area.ownerDocument
     const measure = () => {
-      // During a transition between two screens, the document has two shells.
-      const bars = [...page.querySelectorAll<HTMLElement>('[data-mono="app-shell"] > [data-part="tab-bar"]')]
-      const height = Math.max(0, ...bars.map((other) => other.offsetHeight))
-      page.documentElement.style.setProperty('--app-shell-tab-bar', height ? `${height}px` : '')
+      for (const [name, bar] of Object.entries(BARS)) {
+        // During a transition between two screens, the document has two shells. A bar that does not show has no height.
+        const bars = [...page.querySelectorAll<HTMLElement>(`[data-mono="app-shell"] > ${bar}`)]
+        const height = Math.max(0, ...bars.map((other) => other.offsetHeight))
+        page.documentElement.style.setProperty(name, height ? `${height}px` : '')
+      }
     }
     const observer = new ResizeObserver(measure)
-    observer.observe(element)
+    for (const bar of area.querySelectorAll(`:scope > :is(${Object.values(BARS).join()})`)) observer.observe(bar)
     return () => {
       observer.disconnect()
       measure()
     }
-  }, [bar, shown])
+  }, [root, shown])
 }
