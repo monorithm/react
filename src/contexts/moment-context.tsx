@@ -2,6 +2,8 @@
 // the platform, the system option, and the app option. A component never starts a haptic or a sound directly.
 import { createContext, type ReactNode } from 'react'
 import type { MomentHandler } from '../lib/moments'
+// An app can have only the provider in its first part.
+import '../lib/first-popstate'
 
 /** The handler of the moments. With no provider, the value is null and a moment does nothing. */
 export const MomentContext = createContext<MomentHandler | null>(null)

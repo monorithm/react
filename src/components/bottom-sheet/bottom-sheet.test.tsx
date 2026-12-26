@@ -1571,6 +1571,52 @@ describe('BottomSheet', () => {
     }
   })
 
+  it.each([
+    'a new document in a frame',
+    'a new document in a frame, after the app wrote into the state,',
+    'a visit to a different document',
+  ])('bottom-sheet/web-back: with no Navigation API, %s adds an entry, and the entry of the sheet stays', async (way) => {
+    await noEntry()
+    render(
+      <BottomSheet defaultOpen title="Order">
+        <iframe title="Payment" />
+      </BottomSheet>,
+    )
+    await waitFor(() => expect(window.history.state?.monoBottomSheet).toBeTruthy())
+    // For example the scroll position. The document does not change.
+    if (way.includes('wrote')) window.history.replaceState({ ...window.history.state, y: 5 }, '')
+    const { state, length } = window.history
+    const entries = vi.spyOn(History.prototype, 'length', 'get').mockReturnValue(length + 1)
+    if (way.includes('frame')) fireEvent.load(screen.getByTitle('Payment'))
+    else {
+      // The page comes back from the cache of the browser. The state can be a new object.
+      window.history.replaceState({ ...state }, '')
+      fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+    }
+    screen.getByRole('dialog').append('Paid')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+    expect(window.history.state).toEqual(state)
+    entries.mockRestore()
+  })
+
+  it('bottom-sheet/web-back: with no Navigation API, a page that the app adds at a press stays, also when only a frame changes', async () => {
+    await noEntry()
+    render(
+      <BottomSheet defaultOpen title="Photo">
+        <button type="button" onClick={() => window.history.pushState({ ...window.history.state, photo: 2 }, '')}>
+          Next photo
+        </button>
+        <iframe title="Viewer" />
+      </BottomSheet>,
+    )
+    await waitFor(() => expect(window.history.state?.monoBottomSheet).toBeTruthy())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)))
+    fireEvent.click(screen.getByRole('button', { name: 'Next photo' }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    fireEvent.load(screen.getByTitle('Viewer'))
+    expect(window.history.state).toEqual({ photo: 2 })
+  })
+
   it('bottom-sheet/web-back: Back closes an overlay with no entry above the sheet, and the sheet stays open', async () => {
     await noEntry()
     render(

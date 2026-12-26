@@ -53,10 +53,7 @@ export function EditorScreen({ open, ...props }: EditorScreenProps) {
     if (!changed.current) close()
     return !changed.current
   }
-  const id = useId()
-  // Back uses the entry of the history. When the editor stays, it needs a new one.
-  const [entry, setEntry] = useState(0)
-  useBackEntry(open, `${id}${entry}`, () => void (leave() || setEntry(entry + 1)))
+  useBackEntry(open, () => void leave())
   return (
     <Dialog.Root open={open} onOpenChange={(next) => void (next || leave())}>
       <Dialog.Portal>

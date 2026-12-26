@@ -4,6 +4,8 @@ import { createContext, type ReactNode, useContext, useState, useSyncExternalSto
 import { createPortal } from 'react-dom'
 import { type Announce, type Announcement, type Announcer, type AnnouncerState, createAnnouncer } from '../lib/announcer'
 import { topSurface } from '../lib/modal-surface'
+// An app can have only the provider in its first part.
+import '../lib/first-popstate'
 
 const AnnounceContext = createContext<Announce | null>(null)
 
