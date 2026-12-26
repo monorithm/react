@@ -17,10 +17,12 @@ beforeAll(async () => {
       gallery: 'data-density="pointer" style="position:absolute;left:640px;top:300px;width:400px"',
       toast: 'data-density="pointer"',
       native: 'data-density="pointer" style="position:absolute;left:200px;top:200px"',
+      command: 'data-density="pointer" style="position:absolute;left:200px;top:300px"',
     },
     `
 import { useRef, useState } from 'react'
 import { Button } from '@monorithm/react/components/button/button'
+import { CommandMenu } from '@monorithm/react/components/command-menu/command-menu'
 import { Dialog } from '@monorithm/react/components/dialog/dialog'
 import { Gallery } from '@monorithm/react/components/gallery/gallery'
 import { IconButton } from '@monorithm/react/components/icon-button/icon-button'
@@ -54,6 +56,7 @@ const cells = {
   gallery: <Gallery title="A bag" photos={[{ src: photo }, { src: photo }]} />,
   toast: <ToastProvider><Say /></ToastProvider>,
   native: <Native />,
+  command: <CommandMenu groups={[{ label: 'Go to', commands: [{ value: 'home', label: 'Home', onSelect: () => {} }] }]} trigger={<Button>Commands</Button>} />,
 }
 `,
   )
@@ -163,6 +166,26 @@ describe.concurrent('the tips of the controls with only an icon, in Chrome', () 
     await page.waitForTimeout(400)
     const opacity = await page.locator(next).evaluate((el) => Number(getComputedStyle(el.parentElement as Element).opacity) * Number(getComputedStyle(el).opacity))
     expect([await text(page), opacity]).toEqual([['Next photo'], 1])
+  })
+
+  it('tooltip/icon-only: the close button of the command menu shows a tip only in a narrow window, where it has no text', async ({ expect }) => {
+    const close = '[data-mono="command-menu"] [data-part="close"]'
+    for (const [width, tip] of [[600, ['Close']], [1200, []]] as const) {
+      const page = await client.open({ width, height: 700, only: ['command'] })
+      await page.click('#command button')
+      await page.waitForSelector(close)
+      await page.waitForTimeout(400)
+      expect(await page.locator(`${close} [data-part="key"]`).isVisible()).toBe(width === 1200)
+      await page.hover(close)
+      // No tip comes in the wide window, also after the usual wait.
+      if (width === 1200) await page.waitForTimeout(800)
+      await expect.poll(() => text(page)).toEqual(tip)
+      await page.mouse.move(5, 5)
+      await page.waitForTimeout(200)
+      await page.keyboard.press('Tab')
+      await page.waitForTimeout(300)
+      expect([await page.evaluate(() => document.activeElement?.getAttribute('data-part')), await text(page)]).toEqual(['close', tip])
+    }
   })
 
   it('tooltip/hover-only: on a touch screen, a press shows no tip', async () => {
