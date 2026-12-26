@@ -303,11 +303,11 @@ export function FileUpload({
           event.currentTarget.value = ''
         }}
       />
-      {/* file-upload/form: with no file that is ready, the form sends nothing. The disabled input keeps the name. */}
+      {/* file-upload/form: with no file that is ready, the form sends nothing. The disabled input keeps the name (data-empty). */}
       {name === undefined ? null : values.length ? (
         values.map((value, i) => <input key={i} type="hidden" name={name} form={form} value={value} disabled={disabled} />)
       ) : (
-        <input type="hidden" name={name} form={form} disabled />
+        <input type="hidden" name={name} form={form} disabled data-empty={disabled ? undefined : ''} />
       )}
       {items.length === 0 ? (
         <div data-part="area" className={look.area}>
