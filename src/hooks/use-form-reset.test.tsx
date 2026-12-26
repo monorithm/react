@@ -166,6 +166,52 @@ describe('the reset of a form', () => {
     expect(select.value).toBe('b')
   })
 
+  it('in a shadow root, a reset brings the first value back, also for a field out of its form', async () => {
+    const host = document.body.appendChild(document.createElement('div'))
+    const tree = host.attachShadow({ mode: 'open' })
+    const box = tree.appendChild(document.createElement('div'))
+    render(
+      <>
+        <Form id="a">
+          <Field />
+        </Form>
+        <Form id="b" />
+        <Field id="far" form="b" />
+      </>,
+      { container: box, baseElement: box },
+    )
+    const input = (id: string) => tree.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)?.value
+    const click = (text: string) => act(async () => [...tree.querySelectorAll('button')].find((button) => button.textContent === text)?.click())
+    await click('Change field')
+    await click('Change far')
+    expect([input('field'), input('far')]).toEqual(['second', 'second'])
+    await click('Reset a')
+    await nextTask()
+    expect([input('field'), input('far')]).toEqual(['first', 'second'])
+    await click('Reset b')
+    await nextTask()
+    expect(input('far')).toBe('first')
+    host.remove()
+  })
+
+  it('a field that the app renders in a fragment, before it adds the fragment to the page, gets the reset', async () => {
+    const fragment = document.createDocumentFragment()
+    const box = fragment.appendChild(document.createElement('div'))
+    render(
+      <Form id="a">
+        <Field />
+      </Form>,
+      { container: box, baseElement: box },
+    )
+    document.body.append(fragment)
+    await press('Change field')
+    expect(sent()).toBe('second')
+    await press('Reset a')
+    await nextTask()
+    expect(sent()).toBe('first')
+    box.remove()
+  })
+
   it('does nothing for a field that goes away, also between the event and the next task', async () => {
     const onReset = vi.fn()
     const { container, rerender } = render(
