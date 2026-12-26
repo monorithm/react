@@ -1,5 +1,6 @@
 // The live region of the Notification list: it tells about a notification that arrives while the page is open.
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useLiveLines } from '@monorithm/react/contexts/announcer-context'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import type { NotificationListGroup, NotificationListItem } from './notification-list.types'
 
@@ -67,11 +68,17 @@ export function NotificationAnnouncer({ groups, text }: NotificationAnnouncerPro
     if (groups) onList(groups)
   }, [groups])
 
+  // While a different modal surface is open, the announcer of the app tells the arrival in this surface.
+  const { told: moved, regions } = useLiveLines(region, message.text ? [{ key: message.number, text: message.text }] : [])
+
   return (
-    // The attribute aria-live keeps the region in the accessibility tree while a modal dialog is open. The key makes a new
-    // element: a second notification with the same title also speaks.
-    <span ref={region} role="status" aria-live="polite" data-part="announcer" className="sr-only">
-      <span key={message.number}>{message.text}</span>
-    </span>
+    <>
+      {/* The attribute aria-live keeps the region in the accessibility tree while a modal dialog is open. The key makes a new
+          element: a second notification with the same title also speaks. */}
+      <span ref={region} role="status" aria-live="polite" data-part="announcer" className="sr-only">
+        <span key={message.number}>{moved.has(message.number) ? '' : message.text}</span>
+      </span>
+      {regions}
+    </>
   )
 }

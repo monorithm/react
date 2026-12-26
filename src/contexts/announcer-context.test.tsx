@@ -1,12 +1,12 @@
 // The tests of the announcer: the sequence of the messages, the repeats, the limit, the place of the live regions, and the page
 // that is not in view. The browser test (test/browser/announcer.browser.test.tsx) uses the real dialogs.
 import { act, render, screen } from '@testing-library/react'
-import { Activity, type ReactNode, StrictMode, useEffect } from 'react'
+import { Activity, type ReactNode, StrictMode, useEffect, useRef } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Announce, type AnnounceOptions, speechTime } from '../lib/announcer'
-import { AnnouncerProvider, useAnnounce } from './announcer-context'
+import { AnnouncerProvider, type LiveLine, useAnnounce, useLiveLines } from './announcer-context'
 
 /** The texts that came into a live region, in their sequence. An assertive text has a mark. */
 let heard: string[] = []
@@ -318,5 +318,133 @@ describe('announcer', () => {
     expect([now(), renders.mock.calls.length]).toEqual(['Saved', before])
     unmount()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+/** A component with a live region of its own. */
+function Lines({ lines }: { lines: LiveLine[] }) {
+  const region = useRef<HTMLParagraphElement>(null)
+  const { told, regions: own } = useLiveLines(region, lines)
+  return (
+    <>
+      <p ref={region} aria-live="polite" data-testid="lines">
+        {lines.map(({ key, text }) => (told.has(key) ? null : <span key={key}>{text}</span>))}
+      </p>
+      {own}
+    </>
+  )
+}
+
+describe('useLiveLines', () => {
+  const dialog = (children?: ReactNode) => (
+    <div role="dialog" aria-modal="true">
+      {children}
+    </div>
+  )
+  const list = (...texts: string[]): LiveLine[] => texts.map((text, key) => ({ key, text }))
+  const own = () => screen.getByTestId('lines').textContent
+  const inside = () => regions(screen.getByRole('dialog')).map((r) => r.textContent)
+
+  it('while a modal surface is open, a new line is in the surface and not in the region of the component', async () => {
+    const tree = (lines: LiveLine[], surface?: ReactNode) => (
+      <StrictMode>
+        {page(
+          <>
+            <Lines lines={lines} />
+            {surface}
+          </>,
+        )}
+      </StrictMode>
+    )
+    const { rerender } = render(tree(list()))
+    rerender(tree(list('One')))
+    expect(own()).toBe('One')
+    await wait(16)
+    rerender(tree(list('One'), dialog()))
+    rerender(tree(list('One', 'Two'), dialog()))
+    expect(own()).toBe('One')
+    await wait(200)
+    expect([own(), inside()]).toEqual(['One', ['Two', '']])
+    // The surface closes: the line does not come back, and the next line is in the region again.
+    await wait(60_000)
+    rerender(tree(list('One', 'Two')))
+    await wait(200)
+    expect(own()).toBe('One')
+    rerender(tree(list('One', 'Two', 'Three')))
+    await wait(200)
+    expect([own(), now()]).toEqual(['OneThree', ''])
+  })
+
+  it('a surface of the same event comes into the page after the line: before the next paint, the line goes to it', async () => {
+    const tree = (lines: LiveLine[], surface?: ReactNode) =>
+      page(
+        <>
+          <Lines lines={lines} />
+          {surface}
+        </>,
+      )
+    const { rerender } = render(tree(list()))
+    rerender(tree([{ key: 'a', text: 'Not sent', level: 'assertive' }]))
+    rerender(tree([{ key: 'a', text: 'Not sent', level: 'assertive' }], dialog()))
+    expect(own()).toBe('Not sent')
+    await wait(16)
+    expect(own()).toBe('')
+    await wait(200)
+    expect(inside()).toEqual(['', 'Not sent'])
+    // A surface that opens after the paint does not take the line.
+    rerender(tree([{ key: 'b', text: 'Saved' }]))
+    await wait(16)
+    rerender(tree([{ key: 'b', text: 'Saved' }], dialog()))
+    await wait(60_000)
+    expect(own()).toBe('Saved')
+  })
+
+  it('a new text of the same line is a new message, and it takes the place of a text that waits', async () => {
+    const tree = (text: string, surface?: ReactNode) =>
+      page(
+        <>
+          <Lines lines={[{ key: 'task', text }]} />
+          {surface}
+        </>,
+      )
+    const { rerender } = render(tree('Uploading', dialog()))
+    rerender(tree('Uploaded', dialog()))
+    expect(await all()).toEqual(['Uploaded'])
+    // The surface closed: the region of the component tells the next texts, also a text that the announcer told before.
+    rerender(tree('Upload again'))
+    expect(own()).toBe('Upload again')
+    rerender(tree('Uploaded'))
+    expect(own()).toBe('Uploaded')
+  })
+
+  it('a component in the surface tells its lines, and while the surface closes, the announcer tells them on the page', async () => {
+    const tree = (lines: LiveLine[], closed?: '') =>
+      page(
+        <div role="dialog" aria-modal="true" data-closed={closed}>
+          <Lines lines={lines} />
+        </div>,
+      )
+    const { rerender } = render(tree(list()))
+    rerender(tree(list('One')))
+    await wait(200)
+    expect([own(), regions().length]).toEqual(['One', 2])
+    rerender(tree(list('One', 'Two'), ''))
+    expect(own()).toBe('One')
+    rerender(page())
+    await wait(300)
+    expect(now()).toBe('Two')
+  })
+
+  it('with no provider, the component has its own announcer', async () => {
+    const tree = (lines: LiveLine[]) => (
+      <>
+        <Lines lines={lines} />
+        {dialog()}
+      </>
+    )
+    const { rerender } = render(tree(list()))
+    rerender(tree(list('One')))
+    await wait(200)
+    expect([own(), inside()]).toEqual(['', ['One', '']])
   })
 })
