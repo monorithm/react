@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { AnnouncerProvider } from '@monorithm/react/contexts/announcer-context'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { media } from '@monorithm/react/hooks/use-media-query'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -66,11 +67,15 @@ function setWindow(first: 'small' | 'large') {
     })
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(Element.prototype, 'animate')
+})
 
 describe('NotificationList and NotificationBell', () => {
   it('the tests cover each clause of the contract that is not a SHOULD clause', () => {
-    const files = ['src/components/notification-list/notification-list.test.tsx', 'test/browser/notification-list.browser.test.tsx']
+    const files = ['src/components/notification-list/notification-list.test.tsx', 'test/browser/notification-list.browser.test.tsx', 'src/lib/recent-time.test.ts']
     const names = files.flatMap((file) => [...fs.readFileSync(file, 'utf8').matchAll(/\bit\('(notification-list\/[^']+)'/g)].map((match) => match[1]))
     const missing = contract.clauses.filter((c) => c.level !== 'SHOULD' && !names.some((name) => new RegExp(`${c.id}(?![a-z-])`).test(name ?? '')))
     expect(missing.map((c) => c.id)).toEqual([])
@@ -522,6 +527,22 @@ describe('NotificationList and NotificationBell', () => {
     expect([hidden?.textContent, shown?.textContent]).toEqual(['', 'New notification: New file'])
   })
 
+  it('notification-list/arrival: while a different modal dialog is open, the live region in this dialog tells the arrival', async () => {
+    const [first, second] = [item(), item({ title: 'New file' })]
+    const page = (groups: NotificationListGroup[]) => (
+      <AnnouncerProvider>
+        <Bell groups={groups} />
+        <List groups={groups} />
+        <div role="dialog" aria-modal="true" aria-label="Share" />
+      </AnnouncerProvider>
+    )
+    const { rerender } = render(page(today(first)))
+    rerender(page(today(second, first)))
+    expect(spoken()).toEqual([])
+    expect(await within(screen.getByRole('dialog', { name: 'Share' })).findByText('New notification: New file')).toBeTruthy()
+    expect(spoken()).toEqual([])
+  })
+
   it('notification-list/arrival-many: the live region tells only the number', () => {
     const first = item()
     const { rerender } = render(<List groups={today(first)} />)
@@ -554,6 +575,32 @@ describe('NotificationList and NotificationBell', () => {
       expect(spoken()).toEqual(['New notification: New'])
       unmount()
     }
+  })
+
+  it('notification-list/arrival-immediate: in a hidden page, the list shows its new state with no motion', () => {
+    // jsdom has no animations and no layout: each box is at the top of the window.
+    const animate = vi.fn((_frames: unknown, _options: unknown) => ({}))
+    Object.assign(Element.prototype, { animate })
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    /** The titles after a change, and the number of the animations. */
+    const change = (hidden: boolean) => {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+      animate.mockClear()
+      const list = (groups: NotificationListGroup[]) => <StrictMode><List groups={groups} /></StrictMode>
+      const { rerender, unmount } = render(list(sample))
+      rerender(list([{ label: 'Today', items: [item({ title: 'New' }), report] }, { label: 'Earlier', items: [device] }]))
+      const titles = [...document.querySelectorAll('li')].map((element) => element.querySelector('bdi')?.textContent)
+      // A new text of the time is not a change of the list.
+      const calls = animate.mock.calls.length
+      rerender(list([{ label: 'Today', items: [report] }, { label: 'Earlier', items: [{ ...device, time: 'Yesterday' }] }]))
+      rerender(list([{ label: 'Today', items: [report] }, { label: 'Earlier', items: [{ ...device, time: '2 days ago' }] }]))
+      const last = animate.mock.calls.length - calls
+      unmount()
+      return { titles, calls, last }
+    }
+    expect(change(true)).toEqual({ titles: ['New', report.title, device.title], calls: 0, last: 0 })
+    // The picture of the one that goes away is in its old place. Each of the two has two animations.
+    expect(change(false)).toEqual({ titles: ['New', report.title, shared.title, device.title], calls: 4, last: 2 })
   })
 
   it('notification-list/empty: no notification, and no unread notification', async () => {
