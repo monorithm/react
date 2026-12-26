@@ -7,7 +7,7 @@ import { describedBy } from '@monorithm/react/lib/cx'
 import { useBackEntry } from '../bottom-sheet/bottom-sheet.history'
 import { cleanProse } from '../prose'
 import { useCaretInView } from './rich-text-editor.caret'
-import { type EditorAxes, useEngine, useKeyboardHeight, useViewPart } from './rich-text-editor.hooks'
+import { type EditorAxes, useEngine, useKeyboardHeight, useStore, useViewPart } from './rich-text-editor.hooks'
 import type { RichTextEditorMessages } from './rich-text-editor.messages'
 import { SelectionMenu } from './rich-text-editor.selection'
 import { Announcer, EditorFooter, EditorText } from './rich-text-editor.text'
@@ -100,6 +100,7 @@ function Surface({ text, label, messages, axes, limit, locale, placeholder, requ
   const view = useViewPart()
   useCaretInView(engine, view?.height ?? 0)
   const keyboard = useKeyboardHeight()
+  const over = useStore(engine.view, (view) => limit !== undefined && view.count > limit)
   const parts = { engine, messages, limit, locale }
   return (
     <Dialog.Popup
@@ -163,7 +164,7 @@ function Surface({ text, label, messages, axes, limit, locale, placeholder, requ
           aria-labelledby={titleId}
           aria-describedby={describedBy(rest['aria-describedby'], limit !== undefined && countId, leaveId)}
           aria-required={required || undefined}
-          aria-invalid={invalid || (limit !== undefined && draft.count > limit) || undefined}
+          aria-invalid={invalid || over || undefined}
         />
         <EditorFooter {...parts} place="screen" id={countId} />
       </div>

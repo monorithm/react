@@ -19,7 +19,7 @@ export interface RichTextEditorMessages {
   off: (format: string) => string
   /** The count in the footer. The numbers have the format of the locale. */
   count: (count: string, limit: string | undefined, amount: number) => string
-  /** Assistive technology speaks this text when the text becomes longer than the limit. */
+  /** The error of a text that is longer than the limit. Assistive technology also speaks it when the text becomes too long. */
   overLimit: (over: string, amount: number) => string
   /** How to go out of the text with the keyboard, for assistive technology (rich-text-editor/escape). */
   leave: string

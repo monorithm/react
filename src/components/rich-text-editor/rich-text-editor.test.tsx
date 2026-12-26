@@ -4,12 +4,13 @@ import fs from 'node:fs'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { $getRoot, $isTextNode, CONTROLLED_TEXT_INSERTION_COMMAND, FORMAT_ELEMENT_COMMAND, FORMAT_TEXT_COMMAND, type LexicalEditor, REDO_COMMAND, SELECT_ALL_COMMAND, UNDO_COMMAND } from 'lexical'
-import { createRef, useState } from 'react'
+import { createRef, StrictMode, useState } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -376,6 +377,22 @@ describe('Rich text editor', () => {
       for (const [html, markdown] of Object.entries(cases)) expect(read(html), html).toBe(markdown)
     })
 
+    it('rich-text-editor/paste: a copied bold or italic word keeps its format when its style does not tell the format', () => {
+      // Safari copies the name of a variable. In a script with no italic form, an emphasis is upright, and a property tells it.
+      expect(read('<em style="font-style: var(--a, italic)">a</em> <strong style="font-weight: var(--b)">b</strong>')).toBe('*a* **b**')
+      expect(read('a <em style="--mono-lang-upright: 1; font-style: normal; font-weight: 500">b</em> <strong><i style="--mono-lang-upright: 1; font-style: normal">c</i></strong>')).toBe('a *b* ***c***')
+      expect(read('<em>a <span lang="ar" style="--mono-lang-upright: 1; font-style: normal">b</span></em>')).toBe('*a b*')
+    })
+
+    it('rich-text-editor/paste: a word that a different page shows upright does not become italic', () => {
+      // Many pages use em and cite for a word that is only bold or has a color.
+      expect(read('A <em style="font-style: normal; font-weight: 700">leather</em> bag')).toBe('A **leather** bag')
+      expect(read('A <em style="font-style: normal; color: red">red</em> bag')).toBe('A red bag')
+      expect(read('Read <cite style="font-style: inherit">A. Smith, <i>The bag</i>, 2020</cite> first')).toBe('Read A. Smith, *The bag*, 2020 first')
+      expect(read('<em lang="ja" style="font-style: normal">a</em> <em>b <span lang="ar" style="font-style: normal">c</span></em>')).toBe('a *b* c')
+      expect(read('<em>a <span style="font-style: normal">b</span></em>')).toBe('*a* b')
+    })
+
     it('rich-text-editor/paste: a list from a text processor becomes a list', () => {
       const item = (level: number, sign: string, value: string) =>
         `<p class=MsoListParagraph style='margin-left:.5in;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>${sign}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span></span><![endif]><b>${value}</b><o:p></o:p></p>`
@@ -617,6 +634,65 @@ describe('Rich text editor', () => {
       expect(details.at(-1)).toEqual({ count: 6, overLimit: true })
     })
 
+    it('rich-text-editor/limit: the error waits for the end of the typing, its number follows the text, and it goes when the text is short', async () => {
+      const { moments, container } = await open({ limit: 3, help: 'Help' })
+      const error = () => container.querySelector('[data-part="error"]')?.textContent ?? null
+      const leave = () => act(async () => text().blur())
+      await type('abcde')
+      expect([error(), screen.queryByText('Help') !== null]).toEqual([null, true])
+      expect(container.querySelector('[data-invalid]')).toBeNull()
+      await leave()
+      expect([error(), screen.queryByText('Help')]).toEqual(['2 characters over the limit', null])
+      expect(text().getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent)[0]).toBe('2 characters over the limit')
+      expect(container.querySelector('[data-part="box"]')?.hasAttribute('data-invalid')).toBe(true)
+      expect(moments.map((m) => m.moment)).toEqual(['error'])
+      await enter()
+      await type('f')
+      expect(error()).toBe('3 characters over the limit')
+      await change(() => void $getRoot().clear())
+      expect([error(), screen.queryByText('Help') !== null]).toEqual([null, true])
+      expect(text().hasAttribute('aria-invalid')).toBe(false)
+      // The user is still in the text: a new error waits again.
+      await type('abcd')
+      expect(error()).toBeNull()
+      expect(moments.map((m) => m.moment)).toEqual(['error'])
+    })
+
+    it('rich-text-editor/limit: a saved text over the limit has its error from the start, with no moment, and an error of the app comes first', async () => {
+      const moments: MomentEvent[] = []
+      const field = (props: Partial<RichTextEditorProps> = {}) => (
+        <StrictMode>
+          <MomentProvider onMoment={(moment) => moments.push(moment)}>
+            <RichTextEditor label="Description" help="Help" limit={1200} defaultValue={'a'.repeat(2400)} locale="en-GB" {...props} />
+          </MomentProvider>
+        </StrictMode>
+      )
+      const { container, rerender } = render(field())
+      const error = () => container.querySelector('[data-part="error"]')?.textContent ?? null
+      expect(error()).toBe('1,200 characters over the limit')
+      rerender(field({ error: 'Too long for the shop.' }))
+      expect(error()).toBe('Too long for the shop.')
+      rerender(field({ disabled: true, disabledReason: 'Publish first.' }))
+      expect(error()).toBeNull()
+      rerender(field({ readOnly: true }))
+      expect(error()).toBeNull()
+      rerender(field({ limit: 2400 }))
+      expect([error(), text().hasAttribute('aria-invalid')]).toEqual([null, false])
+      await act(async () => {})
+      expect(moments).toEqual([])
+      // The page of a server has the same error, and the browser keeps it.
+      expect(renderToString(field())).toContain('1,200 characters over the limit')
+      const page = document.body.appendChild(document.createElement('div'))
+      page.innerHTML = renderToString(field())
+      const problems: unknown[] = []
+      const { unmount } = render(field(), { container: page, hydrate: true, onRecoverableError: (problem) => problems.push(problem) })
+      await act(async () => {})
+      expect(page.querySelector('[data-part="error"]')?.textContent).toBe('1,200 characters over the limit')
+      expect([problems, moments]).toEqual([[], []])
+      unmount()
+      page.remove()
+    })
+
     it('rich-text-editor/no-cut: the user can type and paste more than the limit', async () => {
       const { value } = await open({ limit: 2 })
       await type('abcd')
@@ -647,6 +723,50 @@ describe('Rich text editor', () => {
       await enter()
       rerender(field())
       expect(screen.queryByText('Too short.')).toBeNull()
+    })
+
+    it('rich-text-editor/press: an error at the blur waits for the end of the press, and the message to the app does not', async () => {
+      function Field({ calls }: { calls: string[] }) {
+        const [error, setError] = useState<string>()
+        return (
+          <>
+            <RichTextEditor label="Description" error={error} onFocus={() => calls.push('focus')} onBlur={() => (calls.push('blur'), setError('Too short.'))} />
+            <button type="button">Next</button>
+          </>
+        )
+      }
+      for (const device of [wide, phone]) {
+        matching = device
+        const calls: string[] = []
+        const { unmount } = render(<Field calls={calls} />)
+        const next = screen.getByRole('button', { name: 'Next' })
+        await act(async () => document.querySelector<HTMLElement>('[data-part="text"], [data-part="open"]')?.focus())
+        await act(async () => (fireEvent.mouseDown(next), next.focus()))
+        expect([calls, screen.queryByText('Too short.')]).toEqual([['focus', 'blur'], null])
+        await act(async () => (fireEvent.mouseUp(next), await new Promise((done) => setTimeout(done, 5))))
+        expect(screen.getByText('Too short.')).toBeTruthy()
+        unmount()
+      }
+    })
+
+    it('rich-text-editor/press: an error that the app changes at the blur waits for the end of the press, in the two layouts', async () => {
+      for (const device of [wide, phone]) {
+        matching = device
+        await expectSteadyError((props) => <RichTextEditor label="Description" {...props} />)
+      }
+    })
+
+    it('rich-text-editor/press: when the focus comes back before the end of the press, the error waits for the next blur', async () => {
+      const calls: string[] = []
+      const { container } = await open({ limit: 2, onFocus: () => calls.push('focus'), onBlur: () => calls.push('blur') })
+      const error = () => container.querySelector('[data-part="error"]')?.textContent ?? null
+      await type('abc')
+      await act(async () => (fireEvent.mouseDown(document.body), text().blur()))
+      await enter()
+      await act(async () => (fireEvent.mouseUp(document.body), await new Promise((done) => setTimeout(done, 5))))
+      expect([calls, error()]).toEqual([['focus', 'blur', 'focus'], null])
+      await act(async () => text().blur())
+      expect(error()).toBe('1 character over the limit')
     })
 
     it('rich-text-editor/disabled: the user cannot change the text, and the cause replaces the help', async () => {
@@ -818,6 +938,26 @@ describe('Rich text editor', () => {
       expect(edit().hasAttribute('aria-invalid')).toBe(false)
       rerender(field(4, 'Too short.'))
       expect(edit().getAttribute('aria-invalid')).toBe('true')
+    })
+
+    it('rich-text-editor/limit: on a phone, the error is about the text of the field, and the draft has its own state', async () => {
+      const { user, container, moments } = await open({ limit: 3, defaultValue: 'abcde' })
+      const error = () => container.querySelector('[data-part="error"]')?.textContent ?? null
+      expect(error()).toBe('2 characters over the limit')
+      await user.click(edit())
+      await waitFor(() => expect(document.activeElement).toBe(text()))
+      const described = () => text().getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ')
+      expect(text().getAttribute('aria-invalid')).toBe('true')
+      expect(described()).toContain('5 of 3')
+      expect(described()).not.toContain('over the limit')
+      await change(() => void $getRoot().clear())
+      await type('ab')
+      expect(text().hasAttribute('aria-invalid')).toBe(false)
+      await user.click(inScreen('Done'))
+      expect([error(), edit().hasAttribute('aria-invalid')]).toEqual([null, false])
+      // The count of the field is the count of the new text.
+      expect(container.querySelector('[data-part="count"]')?.textContent).toBe('2 of 3 characters')
+      expect(moments.map((m) => m.moment).filter((moment) => moment === 'error')).toEqual([])
     })
 
     it('rich-text-editor/screen-focus: at the two ends, Tab goes to the other end at once', async () => {

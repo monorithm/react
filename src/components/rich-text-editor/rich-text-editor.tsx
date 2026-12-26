@@ -10,6 +10,7 @@ import { useFocusRef } from '@monorithm/react/hooks/use-focus-ref'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useHeld, useSteady } from '@monorithm/react/hooks/use-steady'
 import { IconError } from '@monorithm/react/icons'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { parseProse, Prose, proseLength } from '../prose'
@@ -133,18 +134,24 @@ export function RichTextEditor(props: RichTextEditorProps) {
       focusToolbar(toolbar.current)
     },
   })
-  useLayoutEffect(() => engine.show(text), [engine, text])
 
-  const [focused, setFocused] = useState(false)
+  const inside = useRef(false)
+  const [hasFocus, setHasFocus] = useState(false)
+  // rich-text-editor/press: a change of the error and a new layout wait for the end of the press that moves the focus out of
+  // the field, because they move the controls below the field.
+  const held = useHeld()
   const [open, setOpen] = useState(false)
   const [axes, setAxes] = useState(NO_AXES)
   const isClient = useClient()
   // rich-text-editor/layout-change: the layout changes only when the user is not in the field.
   const isNarrow = useMediaQuery(media.belowTablet)
   const [narrow, setNarrow] = useState(isNarrow)
-  if (narrow !== isNarrow && !focused && !open) setNarrow(isNarrow)
+  if (narrow !== isNarrow && !hasFocus && !held && !open) setNarrow(isNarrow)
   const isPhone = isClient && narrow && !readOnly
   const isEditor = isClient && !isPhone
+  // rich-text-editor/count: on a phone, the count is about the text of the app. This text can be different from the text of the
+  // editor that goes away.
+  useLayoutEffect(() => engine.show(text), [engine, text, isEditor])
   const editable = !disabled && !readOnly
   // rich-text-editor/keyboard-toolbar.
   const keyboard = useKeyboardHeight()
@@ -153,10 +160,18 @@ export function RichTextEditor(props: RichTextEditorProps) {
   useCaretInView(engine, aboveKeyboard ? -keyboard : 0, aboveKeyboard ? toolbar : undefined)
 
   // rich-text-editor/error: a new error waits while the user types.
+  const waits = held || (hasFocus && isEditor)
   const [shownError, setShownError] = useState(error)
-  const nextError = error && focused && isEditor ? shownError : error
+  const nextError = error && waits ? shownError : error
   if (nextError !== shownError) setShownError(nextError)
-  const message = disabled ? undefined : shownError
+  // rich-text-editor/limit: the field tells its own error at the same time. In the text, its number follows the count.
+  const over = useStore(engine.view, (view) => (limit !== undefined && view.count > limit ? view.count - limit : 0))
+  const [shownOver, setShownOver] = useState(over > 0)
+  const nextOver = over > 0 && (shownOver || !waits)
+  if (nextOver !== shownOver) setShownOver(nextOver)
+  const tooLong = shownOver && over > 0 && !readOnly ? messages.overLimit(over.toLocaleString(locale), over) : undefined
+  const steady = useSteady(shownError || tooLong)
+  const message = disabled ? undefined : steady
   useErrorMoment(emit, Boolean(message) && !readOnly)
   const helpText = disabled && disabledReason ? disabledReason : help
 
@@ -165,7 +180,7 @@ export function RichTextEditor(props: RichTextEditorProps) {
   useKeptFocus(root, control)
   const scrolls = useScrolls(control, disabled && isEditor)
 
-  const length = useMemo(() => (isEditor ? 0 : lengthOf(text)), [isEditor, text])
+  const length = useStore(engine.view, (view) => (isEditor ? 0 : view.count))
   const openScreen = () => {
     if (disabled) return
     setAxes(axesOf(root.current))
@@ -177,7 +192,6 @@ export function RichTextEditor(props: RichTextEditorProps) {
 
   const hint = describedBy(description, Boolean(message || helpText) && messageId)
   const footer = { id: countId, place: 'field', messages, limit, locale, disabled } as const
-  const over = useStore(engine.view, (view) => limit !== undefined && view.count > limit)
   const names = {
     ...rest,
     id: controlId,
@@ -194,13 +208,15 @@ export function RichTextEditor(props: RichTextEditorProps) {
         aria-labelledby={labelId}
         className={cx(vars, fieldGroup, className)}
         onFocus={(event) => {
-          if (focused) return
-          setFocused(true)
+          if (inside.current) return
+          inside.current = true
+          setHasFocus(true)
           onFocus?.(event)
         }}
         onBlur={(event) => {
           if (open || isInField(root.current, event.relatedTarget)) return
-          setFocused(false)
+          inside.current = false
+          setHasFocus(false)
           setLeft(false)
           onBlur?.(event)
         }}
@@ -253,7 +269,7 @@ export function RichTextEditor(props: RichTextEditorProps) {
               onBlur={() => setInText(false)}
               aria-labelledby={labelId}
               aria-required={required || undefined}
-              aria-invalid={message || over ? true : undefined}
+              aria-invalid={message || over > 0 ? true : undefined}
               aria-readonly={readOnly || undefined}
               aria-disabled={disabled || undefined}
             />
@@ -278,7 +294,7 @@ export function RichTextEditor(props: RichTextEditorProps) {
               aria-label={messages.edit(label)}
               aria-haspopup="dialog"
               // rich-text-editor/limit: on a phone, this button is the control of the field, and a form reads its state.
-              aria-invalid={message || (limit !== undefined && length > limit) ? true : undefined}
+              aria-invalid={message || over > 0 ? true : undefined}
               aria-disabled={disabled || undefined}
               onClick={openScreen}
               className={openButton}
@@ -319,8 +335,9 @@ export function RichTextEditor(props: RichTextEditorProps) {
           locale={locale}
           placeholder={placeholder}
           required={required}
-          aria-describedby={hint}
-          invalid={Boolean(message)}
+          // The error about the length is about the text of the field, and not about the draft. The draft has its own count.
+          aria-describedby={message && message === tooLong ? description : hint}
+          invalid={Boolean(message) && message !== tooLong}
           focusRef={focusScreen}
           finalFocus={control}
           onClose={(next, count = 0) => {
