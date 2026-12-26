@@ -12,7 +12,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type TabsItem, Tabs, type TabsProps } from '@monorithm/react/components/tabs/tabs'
 import { revealTab } from '@monorithm/react/components/tabs/tabs.scroll'
+import { misfits } from './fits'
 import { box, cell, openPage, style } from './harness'
+import { withLargeText } from './text'
 
 let browser: Browser
 let page: Page
@@ -466,6 +468,7 @@ describe('Tabs in Chrome', () => {
       expect(await style(page, tab('tv', name), 'line-height')).toBe('32px')
       expect(await style(page, tab('tv', name), 'font-weight')).toBe('500')
     }
+    await withLargeText(page, async () => expect([await style(page, tab('tv', 'Posts'), 'font-size'), await style(page, tab('tv', 'Posts'), 'line-height'), await misfits(page, '#tv')]).toEqual(['48px', '64px', []]))
   })
 
   it('tabs/foldable: a change of the width keeps the selected tab and the scroll position', async () => {
