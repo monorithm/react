@@ -2,11 +2,12 @@
 // (test/browser/toast.browser.test.tsx) measures the clauses that jsdom cannot compute.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, type ReactNode, StrictMode } from 'react'
+import { createRef, type ReactNode, StrictMode, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
+import { AnnouncerProvider } from '@monorithm/react/contexts/announcer-context'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { ToastProvider, type ToastProviderProps } from './toast'
@@ -37,6 +38,18 @@ function setup(props: Partial<ToastProviderProps> = {}, onMoment: (e: MomentEven
     </StrictMode>,
   )
 }
+
+/** A modal surface above the page, with the live regions of the announcer in it. */
+let setSurface: (open: boolean) => void
+function Surface() {
+  const [open, setOpen] = useState(true)
+  setSurface = (next) => act(() => setOpen(next))
+  return open ? <div role="dialog" aria-modal="true" aria-label="Share" /> : null
+}
+const inSurface = (level: string) => screen.getByRole('dialog').querySelector(`[data-mono="announcer"][data-level="${level}"]`)?.textContent
+/** The live regions that have a text. */
+const speakers = (text: string) =>
+  [...document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="alert"], [role="status"]:not([aria-live="off"])')].filter((el) => el.textContent?.includes(text))
 
 const add = (options: ToastOptions): string => {
   let id = ''
@@ -156,6 +169,65 @@ describe('Toast', () => {
     expect(alerts).toHaveLength(2)
     expect(alerts[0]).toBe(first)
     expect(first.textContent).toContain('Changes not saved')
+  })
+
+  it('toast/announce: while a modal surface is open, the message is in the surface, one time, also after the surface closes', () => {
+    vi.useFakeTimers()
+    // With the provider of the app, and with no provider.
+    for (const Provider of [AnnouncerProvider, StrictMode]) {
+      const { unmount } = render(
+        <Provider>
+          <ToastProvider>
+            <Surface />
+            <Capture />
+          </ToastProvider>
+        </Provider>,
+      )
+      add(undo())
+      expect(speakers('Product hidden')).toEqual([])
+      wait(100)
+      expect(inSurface('polite')).toBe('Product hidden. Black shirt. Undo is available.')
+      expect(speakers('Product hidden')).toHaveLength(1)
+      wait(10_000)
+      setSurface(false)
+      wait(10_000)
+      expect(titles()).toEqual(['Product hidden'])
+      expect(speakers('Product hidden')).toEqual([])
+      add(timed(1))
+      expect(announcer().textContent).toBe('Order 1 sent.')
+      unmount()
+    }
+  })
+
+  it('toast/announce-danger and toast/role: while a modal surface is open, a danger toast is assertive in the surface, and not an alert', () => {
+    vi.useFakeTimers()
+    setup({}, undefined, <Surface />)
+    add(notSaved)
+    const toast = containers()[0]
+    expect([toast?.getAttribute('role'), toast?.getAttribute('aria-live')]).toEqual(['status', 'off'])
+    wait(100)
+    expect([inSurface('polite'), inSurface('assertive')]).toEqual(['', 'Changes not saved. The connection was lost.'])
+    wait(10_000)
+    setSurface(false)
+    wait(10_000)
+    // It does not become an alert: the user does not hear it again.
+    expect([titles(), screen.queryByRole('alert')]).toEqual([['Changes not saved'], null])
+    add(danger(1))
+    expect(screen.getByRole('alert', { name: 'Order 1 not sent' })).toBeTruthy()
+  })
+
+  it('toast/announce and toast/loading-result: the result of a task is a new message, in the surface or on the page', () => {
+    vi.useFakeTimers()
+    setup({}, undefined, <Surface />)
+    const [one, two] = [add({ tone: 'loading', title: 'Uploading 3 photos' }), add({ tone: 'loading', title: 'Uploading 1 video' })]
+    // The result takes the place of the start that waits.
+    update(one, { tone: 'danger', title: 'Photos not uploaded' })
+    wait(100)
+    expect([inSurface('assertive'), screen.queryByRole('alert')]).toEqual(['Photos not uploaded.', null])
+    wait(10_000)
+    setSurface(false)
+    update(two, { tone: 'success', title: 'Video uploaded' })
+    expect(announcer().textContent).toBe('Video uploaded.')
   })
 
   it('toast/announce-action: the message of a toast with an action tells the action', () => {

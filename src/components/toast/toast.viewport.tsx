@@ -7,6 +7,7 @@ import { ToastItem } from './toast.item'
 import type { ToastQueue } from './toast.queue'
 import type { ToastData } from './toast.types'
 import { toastRegion } from './toast.variants'
+import { useLiveLines } from '@monorithm/react/contexts/announcer-context'
 import { cx } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
 
@@ -57,6 +58,11 @@ export function ToastViewport({ queue, label, dismissLabel, availableLabel, clas
   // Base UI keeps the newest toast first. The DOM order is the order on the screen: the oldest toast at the top and the
   // newest toast at the bottom (toast/queue-max). The focus order is the same.
   const ordered = [...toasts].reverse()
+  // While a modal surface is open, the announcer of the app tells the message in the surface. Then the line is not here, and a
+  // danger toast is not an alert (toast/role).
+  const announcer = useRef<HTMLDivElement>(null)
+  const lines = ordered.map((t) => ({ key: t.id, text: message(t, availableLabel), level: t.type === 'danger' ? 'assertive' : 'polite' }) as const)
+  const { told, regions } = useLiveLines(announcer, lines)
   return (
     <>
       <Base.Viewport
@@ -73,7 +79,7 @@ export function ToastViewport({ queue, label, dismissLabel, availableLabel, clas
         className={cx(toastRegion, className)}
       >
         {ordered.map((toast) => (
-          <ToastItem key={toast.id} toast={toast} queue={queue} dismissLabel={dismissLabel} />
+          <ToastItem key={toast.id} toast={toast} queue={queue} dismissLabel={dismissLabel} told={told.has(toast.id)} />
         ))}
       </Base.Viewport>
       {/*
@@ -81,13 +87,14 @@ export function ToastViewport({ queue, label, dismissLabel, availableLabel, clas
         when the toast shows. It is polite: the message waits until the current speech ends. Each message is a new line,
         and a removed line is not spoken. A danger toast is an alert, and the alert speaks its message.
       */}
-      <div data-part="announcer" aria-live="polite" className="sr-only">
+      <div ref={announcer} data-part="announcer" aria-live="polite" className="sr-only">
         {ready
           ? ordered
-              .filter((t) => t.type !== 'danger' && t.transitionStatus !== 'ending')
+              .filter((t) => t.type !== 'danger' && t.transitionStatus !== 'ending' && !told.has(t.id))
               .map((t) => <p key={t.id}>{message(t, availableLabel)}</p>)
           : null}
       </div>
+      {regions}
     </>
   )
 }

@@ -29,12 +29,15 @@ interface ToastItemProps {
   toast: ToastObject<ToastData>
   queue: ToastQueue
   dismissLabel: string
+  /** The announcer of the app tells the message, because a modal surface is open. */
+  told: boolean
 }
 
-export function ToastItem({ toast, queue, dismissLabel }: ToastItemProps) {
+export function ToastItem({ toast, queue, dismissLabel, told }: ToastItemProps) {
   const kind = (toast.type ?? 'info') as ToastKind
   const action = toast.data?.action
   const danger = kind === 'danger'
+  const alert = danger && !told
   const emit = useMoment('toast')
   const textId = useId()
 
@@ -61,9 +64,9 @@ export function ToastItem({ toast, queue, dismissLabel }: ToastItemProps) {
       data-part="container"
       // toast/role: each toast is a status message, and a danger toast is an alert. The announcer of the provider speaks
       // the status message, thus the container is not a live region (toast/announce). The alert is assertive: it speaks
-      // immediately (toast/announce-danger).
-      role={danger ? 'alert' : 'status'}
-      aria-live={danger ? undefined : 'off'}
+      // immediately (toast/announce-danger). A danger toast that the announcer tells is not an alert: it does not speak again.
+      role={alert ? 'alert' : 'status'}
+      aria-live={alert ? undefined : 'off'}
       aria-modal={undefined}
       // toast/keyboard: only the action and the close button are in the focus order.
       tabIndex={-1}
