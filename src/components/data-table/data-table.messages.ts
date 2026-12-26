@@ -16,6 +16,11 @@ export interface DataTableMessages {
   sortedBy: (column: string, direction: DataTableDirection) => string
   /** The button of the list layout that starts the selection. */
   select: string
+  /**
+   * The same button when the selection is on: it ends the selection. An app that gives `select` also gives this text. If it does not,
+   * the button keeps the text `select`, and shows its pressed state.
+   */
+  done?: string
   selectPage: string
   /** The name of the checkbox of a row: "Select order 1048". */
   selectRow: (row: string) => string
@@ -59,6 +64,7 @@ export function englishMessages(number: (value: number) => string): DataTableMes
     sortOption: (column, direction) => `${column}, ${direction}`,
     sortedBy: (column, direction) => `Sorted by ${column}, ${direction}`,
     select: 'Select',
+    done: 'Done',
     selectPage: 'Select all rows on this page',
     selectRow: (row) => `Select ${row}`,
     selected: (count) => `${number(count)} selected`,

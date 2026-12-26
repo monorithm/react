@@ -106,7 +106,7 @@ useEffect(() => {
 const time = formatRecentTime(event.dateTime, { now, locale, timeZone })
 ```
 
-The user can select rows of a `DataTable` when the app gives `bulkActions`, or `selectable` when it has no actions. In a wide window, each row has a checkbox. The checkbox in the header selects the page, and Shift with a press selects a range. On a phone, the Select button or a long press on a row starts the selection. The table keeps the selection itself, or the app keeps it:
+The user can select rows of a `DataTable` when the app gives `bulkActions`, or `selectable` when it has no actions. In a wide window, each row has a checkbox. The checkbox in the header selects the page, and Shift with a press selects a range. On a phone, the Select button or a long press on a row starts the selection. After a press on Select, the button shows Done while no row is selected, and Done ends the selection. While rows are selected, Clear selection ends it. The table keeps the selection itself, or the app keeps it:
 
 ```tsx
 const [selected, setSelected] = useState<readonly string[]>([]) // the keys from rowId

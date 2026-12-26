@@ -13,7 +13,7 @@ import { contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
-import { DataTable, type DataTableAmount, type DataTableColumn, type DataTableProps, dataTableParams, dataTableView } from '.'
+import { DataTable, type DataTableAmount, type DataTableColumn, type DataTableMessages, type DataTableProps, dataTableParams, dataTableView } from '.'
 import { formatAmount, formatDate, formatNumber, yearOf } from './data-table.format'
 import { sortRows } from './data-table.model'
 
@@ -888,7 +888,7 @@ describe('DataTable', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()
     act(() => void vi.advanceTimersByTime(1))
     expect(checkbox('Select INV-101').getAttribute('aria-checked')).toBe('true')
-    // The release sends a click to the checkbox that is now below the finger. That click changes nothing, the next one does.
+    // The end of the touch makes no click: the bar with the count can be below the finger now.
     fireEvent.pointerUp(checkbox('Select INV-101'), touch)
     expect(fireEvent.touchEnd(item())).toBe(false)
     // The release of a pen sends a click to the checkbox that is now below it. That click changes nothing, the next one does.
@@ -903,6 +903,37 @@ describe('DataTable', () => {
     render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
     fireEvent.click(button('Select'))
     expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
+  })
+
+  it('data-table/long-press: while the user selects, the Select button shows Done and ends the selection', () => {
+    render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
+    const state = () => [screen.queryAllByRole('checkbox').length, ...screen.queryAllByRole('button', { name: /^(Select|Done)$/ }).map((b) => b.textContent && b.getAttribute('aria-pressed'))]
+    const word = () => screen.queryAllByRole('button', { name: /^(Select|Done)$/ }).length === 1 && (screen.queryByRole('button', { name: 'Done' }) ? 'Done' : 'Select')
+    // The label tells the state, thus the button has no pressed state.
+    expect([word(), ...state()]).toEqual(['Select', 0, null])
+    fireEvent.click(button('Select'))
+    expect([word(), ...state()]).toEqual(['Done', 3, null])
+    fireEvent.click(button('Done'))
+    expect([word(), ...state()]).toEqual(['Select', 0, null])
+    // Clear selection ends it too.
+    fireEvent.click(button('Select'))
+    fireEvent.click(checkbox('Select INV-101'))
+    fireEvent.click(button('Clear selection'))
+    expect([word(), ...state()]).toEqual(['Select', 0, null])
+  })
+
+  it('data-table/long-press: the button has the two texts of the app. With only the text for Select, it keeps this text and has a pressed state', () => {
+    const start = (messages: Partial<DataTableMessages>) => render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} messages={messages} />)
+    const both = start({ select: 'Choisir', done: 'Terminer' })
+    fireEvent.click(button('Choisir'))
+    expect(button('Terminer').getAttribute('aria-pressed')).toBeNull()
+    both.unmount()
+    start({ select: 'Choisir' })
+    expect(button('Choisir').getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(button('Choisir'))
+    expect([button('Choisir').getAttribute('aria-pressed'), button('Choisir').textContent, screen.getAllByRole('checkbox').length]).toEqual(['true', 'Choisir', 3])
+    fireEvent.click(button('Choisir'))
+    expect([button('Choisir').getAttribute('aria-pressed'), screen.queryAllByRole('checkbox').length]).toEqual(['false', 0])
   })
 
   it('data-table/states: the header and the toolbar stay, and the message has a title, a text, and an action', async () => {

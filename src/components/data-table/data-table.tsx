@@ -54,7 +54,7 @@ import { TableMessage } from './data-table.state'
 import { TableRows } from './data-table.table'
 import { BulkBar, type DataTableForm, type DataTableLayout, SearchField, StatusFilter } from './data-table.toolbar'
 import type { DataTableBulkAction, DataTableColumn, DataTableDirection, DataTableEmpty, DataTableRemote, DataTableView } from './data-table.types'
-import { chipRow, container, endControls, heading, toolbar, viewport } from './data-table.variants'
+import { chipRow, container, endControls, heading, selectWords, toolbar, viewport } from './data-table.variants'
 
 export interface DataTableProps<Row> {
   /** The name of the table: the records, for example "Orders" (data-table/role). */
@@ -183,6 +183,8 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   const year = useCurrentYear(locale, timeZone, props.now)
   const format = (value: number) => formatNumber(value, locale)
   const text = useMemo(() => ({ ...englishMessages((value) => formatNumber(value, locale)), ...props.messages }), [locale, props.messages])
+  // An app can give `select` in its own language, and no `done`. Then no English word shows.
+  const done = props.messages?.select && !props.messages.done ? null : text.done
 
   // The view: the search, the status, the sort, the page, and the hidden columns.
   const [given, setView] = useControlled(props.view, { ...START, ...props.defaultView }, props.onViewChange)
@@ -411,8 +413,20 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         <>
           {sortMenu}
           {selectable ? (
-            <Button aria-pressed={choosing} onClick={() => setSelecting(!selecting)}>
-              {text.select}
+            // data-table/long-press: the button also ends the selection, and its label tells that.
+            <Button aria-pressed={done ? undefined : choosing} onClick={() => setSelecting(!selecting)}>
+              {done ? (
+                <span className={selectWords}>
+                  <span aria-hidden={selecting || undefined} className={cx(selecting && 'invisible')}>
+                    {text.select}
+                  </span>
+                  <span aria-hidden={!selecting || undefined} className={cx(!selecting && 'invisible')}>
+                    {done}
+                  </span>
+                </span>
+              ) : (
+                text.select
+              )}
             </Button>
           ) : null}
           {props.toolbar}
