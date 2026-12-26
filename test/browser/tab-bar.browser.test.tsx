@@ -8,7 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TabBar } from '@monorithm/react/components/tab-bar/tab-bar'
 import type { TabBarDestination, TabBarDestinations } from '@monorithm/react/components/tab-bar/tab-bar.destination'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { misfits } from './fits'
 import { box, cell, openPage, style } from './harness'
+import { withLargeText } from './text'
 
 let browser: Browser
 let page: Page
@@ -105,6 +107,15 @@ describe('Tab bar in Chrome', () => {
       expect([i.width, i.height]).toEqual([24, 24])
       expect(await style(page, part(id, 1, 'label'), 'font-size')).toBe('11px')
     }
+  })
+
+  it('tab-bar/text-size: with a text of 200 %, the label and the count stop at 130 %, and no label is cut', async () => {
+    await withLargeText(page, async () => {
+      expect(await Promise.all(['font-size', 'line-height'].map((prop) => style(page, part('touch', 1, 'label'), prop)))).toEqual(['14.3px', '19.5px'])
+      expect(await style(page, part('touch', 2, 'count'), 'font-size')).toBe('14.3px')
+      expect((await box(page, '#touch nav')).height).toBe(56)
+      for (const id of ['touch', 'wrap']) expect([id, await misfits(page, `#${id} nav`)]).toEqual([id, []])
+    })
   })
 
   it('tab-bar/safe-area and tab-bar/height: the safe area of 34 px adds to the bar; the destinations stay above it', async () => {
