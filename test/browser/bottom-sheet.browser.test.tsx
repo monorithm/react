@@ -748,7 +748,11 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
       await page.evaluate(() => (document.body.style.minHeight = '3000px'))
     }
     await page.goto('http://sheet.test/')
-    if (isOldRouter) await page.evaluate(() => addEventListener('popstate', () => (window as { old?: () => void }).old?.()))
+    if (isOldRouter)
+      await page.evaluate(() => {
+        addEventListener('popstate', () => (window as { old?: () => void }).old?.())
+        history.pushState = history.pushState.bind(history)
+      })
     await start()
     return {
       page,
@@ -1100,6 +1104,105 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     expect(await page.evaluate(() => (history.state as { page: string }).page)).toBe('form')
   })
 
+  it('bottom-sheet/web-back: a router with a guard starts before the package, and the user leaves at the close of a sheet: the document does not load again, and the next Back asks', async () => {
+    const { page, openSide } = await sideApp(undefined, true, true)
+    await addGuard(page, true, true)
+    await page.evaluate(() => (window as unknown as { app: App }).app.go('form'))
+    await openSide()
+    await close(page)
+    await page.waitForTimeout(900)
+    // Only Chrome gives this step to the router. A step of a sheet does not leave the form.
+    await page.evaluate(() => {
+      const { app } = window as unknown as { app: App }
+      if (app.asks) app.leave()
+      app.asks = false
+    })
+    await page.waitForTimeout(700)
+    expect(await look(page)).toMatchObject({ page: 'form', asks: false })
+    await goBack(page)
+    expect(await look(page)).toMatchObject({ page: 'form', asks: true })
+  })
+
+  it.each(['-0', '1'])('bottom-sheet/web-back: a guard waits for the user at the close of a sheet, and then calls history.go(%s): the document does not load again, and the next Back asks', async (steps) => {
+    const { page, openSide } = await sideApp(undefined, true, true)
+    // The guard of TanStack Router (useBlocker). It goes back by the entries of the step after the answer. Before 1.170.33, it always
+    // goes forward by one entry. The router puts its own functions in window.history.
+    await page.evaluate((isBefore) => {
+      const now = () => (history.state as { index?: number } | null)?.index ?? 0
+      let ignores = false
+      const app = { index: 1, asks: 0, stay: () => {} }
+      const step = async () => {
+        if (ignores) return void (ignores = false)
+        const delta = now() - app.index
+        app.asks += 1
+        await new Promise<void>((resolve) => (app.stay = resolve))
+        ignores = true
+        history.go(isBefore ? 1 : -delta)
+      }
+      Object.assign(window, { waiting: app, old: step })
+      history.pushState({ index: 1 }, '')
+    }, steps === '1')
+    const stay = async () => {
+      await page.evaluate(() => (window as unknown as { waiting: { stay: () => void } }).waiting.stay())
+      await page.waitForTimeout(700)
+    }
+    const at = () => page.evaluate(() => [(window as unknown as { waiting?: { asks: number } }).waiting?.asks, (history.state as { index?: number } | null)?.index])
+    await openSide()
+    await close(page)
+    await page.waitForTimeout(900)
+    const [asks] = await at()
+    await stay()
+    expect(await at()).toEqual([asks, 1])
+    await goBack(page)
+    expect(await at()).toEqual([asks! + 1, undefined])
+    await stay()
+    expect(await at()).toEqual([asks! + 1, 1])
+  })
+
+  it('bottom-sheet/web-back: an app that starts before the package loads its document again at each popstate, but not at the step of a sheet', async () => {
+    const { page, openSide } = await sideApp(undefined, true, true)
+    await page.evaluate(() => void Object.assign(window, { app: true, old: () => location.reload() }))
+    await openSide()
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(await page.evaluate(() => 'app' in window)).toBe(true)
+  })
+
+  it('bottom-sheet/web-back: a router that starts before the package goes to the top at each popstate, for example Next.js: the page stays at its place', async () => {
+    const { page, openSide } = await sideApp(undefined, true, true)
+    await page.evaluate(() => {
+      const old = () => {
+        history.replaceState({ ...history.state, router: true }, '')
+        document.documentElement.scrollTop = 0
+      }
+      Object.assign(window, { old })
+    })
+    const y = () => page.evaluate(() => scrollY)
+    await openSide()
+    // The page next to a side sheet can scroll.
+    await page.evaluate(() => scrollTo(0, 40))
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(await y()).toBe(40)
+    await openSide()
+    await goBack(page)
+    expect(await y()).toBe(40)
+    await page.goForward({ waitUntil: 'commit' })
+    await page.waitForTimeout(700)
+    expect(await y()).toBe(40)
+  })
+
+  it('bottom-sheet/web-back: with no Navigation API, a Forward to the entry of a closed sheet over a form with a guard does not load the document again', async () => {
+    const { page, openSide } = await sideApp(undefined, false)
+    await addGuard(page, true)
+    await openSide()
+    await goBack(page)
+    await page.goForward({ waitUntil: 'commit' })
+    await page.waitForTimeout(700)
+    expect(await look(page)).toMatchObject({ page: 'list', asks: true })
+    expect(await page.evaluate(() => (history.state as { monoBottomSheet?: string } | null)?.monoBottomSheet)).toBeUndefined()
+  })
+
   it('bottom-sheet/web-back: a router with a guard starts before the package. A Forward to the page that a sheet opened asks one time, and the address stays', async () => {
     const { page, openSide } = await sideApp(undefined, true, true)
     await addGuard(page, false, true)
@@ -1151,6 +1254,77 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     expect(await look(page)).toMatchObject({ page: 'next' })
     await goBack(page)
     expect(await look(page)).toMatchObject({ page: 'list', tab: 4 })
+  })
+
+  /** Next.js at a refresh and at a server action, and React Router when the app sends a form: the new state has only the keys of the router. */
+  const refresh = (page: Page) =>
+    page.evaluate(() => {
+      const { app } = window as unknown as { app: App }
+      history.replaceState({ page: app.page, index: app.index, tab: 2 }, '')
+      document.querySelector('[data-density="touch"]')!.append('New data')
+    })
+
+  it.each([
+    ['the user closes the sheet', true],
+    ['the sheet closed a short time before', true],
+    ['the user closes the sheet', false],
+    ['the sheet closed a short time before', false],
+  ])('bottom-sheet/web-back: a router refreshes the page with no copy of the state, and %s: one Back goes to the page before (Navigation API: %s)', async (when, hasNavigation) => {
+    const { page, openSide } = await sideApp(undefined, hasNavigation)
+    await addGuard(page)
+    await page.evaluate(() => (window as unknown as { app: App }).app.go('next'))
+    await openSide()
+    if (when.includes('before')) await close(page)
+    await refresh(page)
+    if (!when.includes('before')) await close(page)
+    await page.waitForTimeout(900)
+    expect(await look(page)).toEqual({ page: 'next', asks: false, steps: 0, tab: 2 })
+    await goBack(page)
+    expect(await look(page)).toMatchObject({ page: 'list', steps: 1 })
+  })
+
+  it('bottom-sheet/web-back: a router writes a filter from a sheet with no copy of the state, and then the first address again: one Back goes to the page before', async () => {
+    const { page, openSide } = await sideApp()
+    await addGuard(page)
+    await page.evaluate(() => (window as unknown as { app: App }).app.go('next'))
+    await openSide()
+    await page.evaluate(() => {
+      history.replaceState({ page: 'next', index: 1 }, '', '?color=red')
+      history.replaceState({ page: 'next', index: 1 }, '', '/')
+    })
+    await close(page)
+    await page.waitForTimeout(900)
+    await goBack(page)
+    expect(await look(page)).toMatchObject({ page: 'list', steps: 1 })
+  })
+
+  it('bottom-sheet/web-back: a router with a guard refreshes the page with no copy of the state. Back then closes the sheet, and the router gets no popstate', async () => {
+    const { page, openSide } = await sideApp()
+    await addGuard(page, true)
+    await openSide()
+    await refresh(page)
+    await goBack(page)
+    expect(await page.getByRole('dialog').count()).toBe(0)
+    expect(await look(page)).toEqual({ page: 'list', asks: false, steps: 0, tab: 2 })
+  })
+
+  it('bottom-sheet/web-back: with no Navigation API, a page that the app adds from a sheet stays after a second sheet closed', async () => {
+    const { page } = await sideApp(['pile'], false)
+    await addGuard(page)
+    for (const name of ['First', 'Second']) {
+      await page.getByRole('button', { name, exact: true }).click()
+      await page.waitForTimeout(500)
+    }
+    await goBack(page)
+    // The entry of the second sheet goes away: the history does not become longer.
+    await page.evaluate(() => {
+      ;(window as unknown as { app: App }).app.go('next')
+      document.querySelector('[role="dialog"]')!.append('Next')
+    })
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(await look(page)).toMatchObject({ page: 'next' })
+    expect(await page.evaluate(() => (history.state as { page?: string } | null)?.page)).toBe('next')
   })
 
   it('bottom-sheet/web-back: a Forward to the entry of a closed sheet gives no old state to the app', async () => {

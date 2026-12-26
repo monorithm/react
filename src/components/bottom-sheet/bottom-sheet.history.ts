@@ -68,12 +68,22 @@ let hidden = false
 let ahead = false
 let next = false
 let moved = false
+/** The scroll position of the page at the start of that step. */
+let place = 0
 /** The listeners of the app get the popstate of a step between the entry of a sheet and its page now. */
 let stepping = false
 /** They get a popstate from this module now, and not from the browser. */
 let telling = false
+/** The last step was a step of a sheet: the router of the app counts 0 entries for it. */
+let isStill = false
+/** How many times a guard of the router took back that step. */
+let undone = 0
 /** This module adds the entry, and not the app. */
 let adding = false
+/** The entry of a sheet, while the page is at this entry: its key, and the address where the sheet opened. */
+let held: { key: unknown; url: string } | undefined
+/** The current entry of a sheet is the last one in the history: no popstate came after this module added it. */
+let isLast = false
 let installed = false
 /** A sheet closed, and its entry is still the current one. */
 let spent = false
@@ -89,6 +99,11 @@ const stateOf = (): Record<string, unknown> => {
   const state: unknown = window.history.state
   return state && typeof state === 'object' ? (state as Record<string, unknown>) : {}
 }
+/**
+ * Writes the state of the current entry, or adds an entry. A router can put its own functions in window.history, for example TanStack
+ * Router: it loads the data of the page again at each call. Thus this module calls the functions of the browser.
+ */
+const write = (type: 'pushState' | 'replaceState', state: unknown): void => History.prototype[type].call(window.history, state, '')
 /** The part of the state that the app wrote, or the part of this module. */
 const partOf = (state: Record<string, unknown> | undefined, owner: 'app' | 'module') =>
   Object.fromEntries(Object.entries(state ?? {}).filter(([key]) => (key === KEY || key === MODE) === (owner === 'module')))
@@ -116,11 +131,12 @@ function push(token: string): void {
   const { history } = window
   const { [MODE]: kept, ...state } = stateOf()
   const mode = (kept ?? history.scrollRestoration) as ScrollRestoration
-  history.replaceState({ ...state, [MODE]: mode }, '')
+  write('replaceState', { ...state, [MODE]: mode })
   history.scrollRestoration = 'manual'
   adding = true
-  history.pushState({ ...state, [KEY]: token }, '')
+  write('pushState', { ...state, [KEY]: token })
   adding = false
+  isLast = true
   history.scrollRestoration = mode
   newest.add(token)
   hidden = false
@@ -135,15 +151,25 @@ function giveModeBack(marked?: unknown): void {
   const { [MODE]: mode, ...state } = stateOf()
   if (mode) {
     history.scrollRestoration = mode as ScrollRestoration
-    history.replaceState(Object.keys(state).length ? state : null, '')
+    write('replaceState', Object.keys(state).length ? state : null)
   } else if (marked && entryOf(state) === undefined) history.scrollRestoration = marked as ScrollRestoration
 }
 
 /** Removes the key of a sheet from the state: the entry is a page of the app. */
 function giveEntryBack(): void {
   const { [KEY]: _sheet, ...state } = stateOf()
-  window.history.replaceState(state, '')
+  held = seen = undefined
+  write('replaceState', state)
   spent = false
+}
+
+/**
+ * A router wrote a new state with no copy of the other keys, for example at a refresh, at a server action, or when the app sends a
+ * form. At the address where the sheet opened, the entry is still the one of the sheet, thus it gets its key back.
+ */
+function keepEntry(key: unknown): void {
+  spent ||= !open.has(key as string)
+  write('replaceState', { ...stateOf(), [KEY]: key })
 }
 
 /**
@@ -157,6 +183,10 @@ let looks: ReturnType<typeof setTimeout>[] = []
 function see(): void {
   if (window.navigation) return
   const entries = window.history.length
+  // A new page of the app does not make the history longer when a Forward entry goes away, or at the limit of 50 entries. Then this
+  // module cannot know if the app wrote into the entry or added a page.
+  const isSamePlace = isLast && entries === seen?.entries && entries < 50 && seen.url === window.location.href
+  if (isSamePlace && entryOf(stateOf()) === undefined) keepEntry(entryOf(seen?.state))
   // The app added a page with a copy of the state of a sheet, for example for a photo. A new document in a frame also adds an entry,
   // but then the state of this page stays the same object, until the app writes into it.
   if (seen && stateOf() !== seen.state && entryOf(stateOf()) === entryOf(seen.state) && entries > seen.entries) giveEntryBack()
@@ -233,40 +263,64 @@ function install(): void {
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
     telling = stepping = false
   }
+  // In Chrome, a router that started before the first component of this package loaded gets each step of a sheet. The guard of a form
+  // that is not saved asks the user, and then it takes the step back: it goes back by the entries of the step. This number is 0, and
+  // history.go(0) loads the document again: the form loses its values. The page is at its place already, thus this module only sends
+  // the popstate that the guard waits for. If it does not get one, it takes the next Back of the user for its own step.
+  const { go } = window.history
+  window.history.go = (steps) => {
+    // The router changes the sign of 0. TanStack Router before 1.170.33 always goes forward by 1, thus to the entry of the closed sheet.
+    const isLastEntry = !window.navigation?.entries()[indexNow() + 2]
+    const isUndo = Object.is(steps, -0) || (steps === 1 && isLastEntry && Object.hasOwn(window.history, 'pushState'))
+    // If the user leaves, React Router does the step one more time, with 0.
+    if (!isStill || !(isUndo || (undone > 0 && steps === 0))) return go.call(window.history, steps)
+    undone += 1
+    // After a Forward to the entry of a closed sheet, the page goes back: this is the step of the guard.
+    if (ahead) ahead = false
+    // A guard that does not wait takes back also this popstate.
+    else if (undone < 3) later(tell)
+  }
   window.navigation?.addEventListener('navigate', (event) => {
     const { navigationType, destination } = event
-    // The guard of a form that is not saved calls history.go(0) at such a step. The document then loads again, and the form loses
-    // its values. In Chrome, a router that started before the first component of this package loaded gets this popstate. The guard
-    // waits for the popstate of its own step: if it does not get one, it takes the next Back of the user for that step.
-    if (stepping && navigationType === 'reload') {
-      event.preventDefault()
-      // After a Forward to the entry of a closed sheet, the page goes back: this is the step of the guard.
-      if (ahead) ahead = false
-      else if (!telling) later(tell)
-      return
-    }
+    // An app can load the document again at each popstate. A step of a sheet is not a step of the app.
+    if (stepping && navigationType === 'reload') return event.preventDefault()
     sheetState = undefined
     if (navigationType !== 'traverse') {
       origin = undefined
       if (!destination.sameDocument) mark()
-    } else if (destination.index === indexNow() - 1 && entryOf(stateOf()) !== undefined) sheetState = stateOf()
+      return
+    }
+    place = window.scrollY
+    if (destination.index === indexNow() - 1 && entryOf(stateOf()) !== undefined) sheetState = stateOf()
   })
   window.navigation?.addEventListener('currententrychange', ({ navigationType, from }) => {
-    if (navigationType === 'replace') return
+    const key = entryOf(stateOf())
+    const isReplace = navigationType === 'replace'
+    if (isReplace && held && key === undefined) {
+      if (held.url === window.location.href) keepEntry(held.key)
+      return
+    }
+    if (!isReplace || key !== held?.key) held = key === undefined ? undefined : { key, url: window.location.href }
+    if (isReplace) return
     const steps = navigationType === 'traverse'
     ahead = steps && from.index < indexNow()
     next = steps && from.index === indexNow() - 1
     moved = steps && from.url !== window.location.href
-    stepping = !moved && (sheetState !== undefined || (next && isOld()))
+    isStill = stepping = !moved && (sheetState !== undefined || (next && isOld()))
+    undone = 0
     // The popstate comes before this timer.
     if (stepping) later(() => void (stepping = false))
     if (steps) return
     spent = false
     // The app added a page with a copy of the state of a sheet, for example for a photo.
-    if (!adding && entryOf(stateOf()) !== undefined) giveEntryBack()
+    if (!adding && key !== undefined) giveEntryBack()
   })
   const look = (event: PopStateEvent) => {
     if (telling) return
+    // A router that started before the first component of this package loaded got this step already, and Next.js goes to the top of
+    // the page. A step of a sheet does not move the page.
+    if (stepping && window.scrollY !== place) window.scrollTo({ top: place, behavior: 'instant' })
+    isLast = false
     const own = backInProgress
     const here = stateOf()
     const marked = here[MODE]
@@ -294,13 +348,17 @@ function install(): void {
     const isKnown = inPage && (ahead || hidden || isNewest || isSame(from, here))
     hidden = inPage && (ahead || hidden)
     if (isKnown) event.stopImmediatePropagation()
-    if (inPage && isNewest && !isSame(from, here)) window.history.replaceState({ ...partOf(from, 'app'), ...partOf(here, 'module') }, '')
+    if (inPage && isNewest && !isSame(from, here)) write('replaceState', { ...partOf(from, 'app'), ...partOf(here, 'module') })
     origin = undefined
     // A Back from the entry of a sheet that closed changes nothing on the screen: the page goes back one more time. If the app
     // wrote a new address into that entry, for example a filter, the Back is for that address.
     const again = spent && !own && !moved && (marked !== undefined || from !== undefined)
     spent = false
     untold ||= !own
+    if (!window.navigation) {
+      isStill = inPage || isOld()
+      undone = 0
+    }
     // The browser reads the mode after the popstate, thus the change comes later. The app can go to a different page in the
     // listeners, thus the mode comes first.
     later(() => {
@@ -370,7 +428,7 @@ export function useBackEntry(active: boolean, onBack: () => void): void {
       // strict mode) takes the entry of the first run.
       if (isOld()) {
         if (newest.delete(entryOf(state))) newest.add(token)
-        window.history.replaceState(entry, '')
+        write('replaceState', entry)
       } else if (entryOf(state) !== token) push(token)
       see()
       listeners.add(onPop)
