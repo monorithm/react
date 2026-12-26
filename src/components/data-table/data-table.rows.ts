@@ -1,6 +1,7 @@
 // What the table and the list need to show the rows: the props that the two layouts share.
 import type { MouseEvent } from 'react'
 import type { MenuGroup, MenuItem } from '../menu/menu.item'
+import type { CellContext } from './data-table.cell'
 import type { DataTableMessages } from './data-table.messages'
 import type { DataTableColumn, DataTableSort } from './data-table.types'
 
@@ -18,7 +19,7 @@ export interface RowsProps<Row> {
   rows: readonly Row[]
   rowId: (row: Row) => string
   rowName: (row: Row) => string
-  locale?: Intl.LocalesArgument
+  context: CellContext
   text: DataTableMessages
   sort: DataTableSort | null
   /** The number of skeleton rows, while the data loads. */
