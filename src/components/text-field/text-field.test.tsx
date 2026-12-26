@@ -6,6 +6,7 @@ import { type FormEvent, useState } from 'react'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
@@ -41,13 +42,13 @@ describe('TextField', () => {
       'text-field/autofill-group', 'text-field/paste', 'text-field/server-check', 'text-field/digits', 'text-field/amount',
       'text-field/amount-store', 'text-field/prefix', 'text-field/search', 'text-field/hint-look', 'text-field/hint', 'text-field/other-fields',
       'text-field/multi-line', 'text-field/counter', 'text-field/counter-count', 'text-field/disabled', 'text-field/read-only',
-      'text-field/direction', 'text-field/direction-end', 'text-field/motion', 'text-field/reduced-motion',
+      'text-field/direction', 'text-field/direction-end', 'text-field/language', 'text-field/motion', 'text-field/reduced-motion',
       'text-field/moment-error', 'text-field/moment-warning', 'text-field/moment-success', 'text-field/no-key-moment',
       'text-field/moment-disabled', 'text-field/no-direct-feedback', 'text-field/voice', 'text-field/form-layout',
       'text-field/not-obscured', 'text-field/foldable', 'text-field/tv', 'text-field/tv-reduced-motion', 'text-field/tv-fields',
       'text-field/car', 'text-field/watch', 'text-field/watch-target', 'text-field/xr-target',
       'text-field/money-value', 'text-field/money-currency', 'text-field/money-format', 'text-field/money-input', 'text-field/money-error',
-      'text-field/money-no-round', 'text-field/money-form', 'text-field/money-negative', 'text-field/money-limit',
+      'text-field/money-no-round', 'text-field/money-form', 'text-field/money-negative', 'text-field/money-minus', 'text-field/money-limit',
       'text-field/save', 'text-field/reset', 'text-field/required', 'text-field/disabled-focus', 'text-field/press',
       'text-field/early-text', 'text-field/money-meaning',
     ])
@@ -654,6 +655,10 @@ describe('TextField', () => {
     expect(screen.getByText(USER_NAME_ERROR)).toBeTruthy()
   })
 
+  it.each(['single-line', 'multi-line'] as const)('text-field/press, text-field/moment-error: an error that the app changes at the blur waits for the end of the press, and then it emits its moment (%s)', async (variant) => {
+    await expectSteadyError((props) => <TextField label="User name" variant={variant} {...props} />)
+  })
+
   it('text-field/press: the message after the press is the message of that time', async () => {
     const user = userEvent.setup()
     const { onMoment, moments } = withMoments()
@@ -713,6 +718,26 @@ describe('TextField', () => {
       </div>,
     )
     expect(['Phone number', 'Code', 'Price', 'Name'].map((n) => input(n).getAttribute('dir'))).toEqual(['ltr', 'ltr', 'ltr', null])
+  })
+
+  it.each(['single-line', 'multi-line'] as const)('text-field/language: the value has its language and its direction, and the other texts have the language of the page (%s)', (variant) => {
+    const props = { label: 'Address', help: 'Street and city', error: 'Type the street.', variant }
+    const { rerender } = render(<TextField {...props} lang="ar" defaultValue={'\u0634\u0627\u0631\u0639'} />)
+    const language = () => [input('Address').getAttribute('lang'), input('Address').getAttribute('dir')]
+    expect(language()).toEqual(['ar', 'rtl'])
+    expect(document.querySelectorAll('[lang]')).toHaveLength(1)
+    // The app gives the language after the first letter: the control is the same.
+    const control = input('Address')
+    rerender(<TextField {...props} lang="ja" />)
+    expect(language()).toEqual(['ja', 'ltr'])
+    rerender(<TextField {...props} />)
+    expect(language()).toEqual([null, null])
+    expect(input('Address')).toBe(control)
+  })
+
+  it('text-field/language: digits, phone numbers, and codes keep the left-to-right order in each language', () => {
+    render(<TextField label="Phone number" type="phone" lang="ar" />)
+    expect([input('Phone number').lang, input('Phone number').dir]).toEqual(['ar', 'ltr'])
   })
 
   it('text-field/motion and text-field/reduced-motion: the colors change in dur-fast; nothing moves or scales (measured in Chrome)', () => {
@@ -1529,7 +1554,7 @@ describe('TextField', () => {
     it('text-field/money-negative: a negative amount of the app shows and goes to the form, and a visit gives no error', async () => {
       const onSave = vi.fn()
       const user = userEvent.setup()
-      for (const [locale, text] of [['en-IE', '-5.00'], ['sv', '\u22125,00']] as const) {
+      for (const [locale, text] of [['en-IE', '\u22125.00'], ['sv', '\u22125,00']] as const) {
         const { container, unmount } = render(
           <form>
             <Price name="refund" locale={locale} defaultValue={-500} onSave={onSave} />
@@ -1561,7 +1586,45 @@ describe('TextField', () => {
       await user.type(price(), '-5')
       await user.tab()
       expect(onValueChange.mock.calls).toEqual([[-500]])
-      expect(price().value).toBe('-5.00')
+      expect(price().value).toBe('\u22125.00')
+    })
+
+    it('text-field/money-minus: a negative amount has the true minus sign, and the user can type, copy, and paste each of the two signs', async () => {
+      const user = userEvent.setup()
+      const { container } = render(
+        <form>
+          <Price negative name="refund" defaultValue={-123456} />
+        </form>,
+      )
+      const sent = () => new FormData(container.querySelector('form') as HTMLFormElement).get('refund')
+      expect([price().value, sent()]).toEqual(['\u22121,234.56', '-123456'])
+      // The text that the user copies is an amount again, and a spreadsheet reads its sign.
+      await user.tripleClick(price())
+      const copied = (await user.copy())?.getData('text') ?? ''
+      expect(copied).toBe('-1,234.56')
+      await user.clear(price())
+      await user.paste(copied)
+      expect(sent()).toBe('-123456')
+      for (const sign of ['-', '\u2212']) {
+        for (const text of [`${sign}7.50`, `${sign}\u20ac7.50`]) {
+          await retype(user, text)
+          expect(sent(), text).toBe('-750')
+          await user.tab()
+          expect(price().value, text).toBe('\u22127.50')
+        }
+      }
+      expect(['en', 'he', 'ar-EG', 'fy'].map((locale) => formatMinor(-500, 'EUR', locale).includes('-'))).toEqual([false, false, false, false])
+      // The user cannot cut the amount of a read-only field, thus the clipboard stays.
+      const setData = vi.fn()
+      render(<Price readOnly label="Fee" defaultValue={-500} />)
+      const fee = screen.getByLabelText<HTMLInputElement>(/Fee/)
+      fee.select()
+      fireEvent.cut(fee, { clipboardData: { setData } })
+      expect(setData).not.toHaveBeenCalled()
+      fireEvent.copy(fee, { clipboardData: { setData } })
+      expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', '-5.00')
+      // The plain number for a file, as the documentation of formatMinor tells.
+      expect(formatMinor(-123450, 'EUR', 'en').replaceAll(',', '').replace('\u2212', '-')).toBe('-1234.50')
     })
   })
 })

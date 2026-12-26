@@ -3,12 +3,13 @@
 // other cases the text is the format of the amount.
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
+import { copyPlainMinus } from '@monorithm/react/lib/true-minus'
 import { TextFieldBase, type TextFieldSingleLineProps, type TextFieldValidation } from './text-field'
 import { formatMinor, parseMinor } from './text-field.amount'
 
 type Shared = Omit<
   TextFieldSingleLineProps,
-  'variant' | 'type' | 'currency' | 'value' | 'defaultValue' | 'onValueChange' | 'validate' | 'onSave' | 'prefix' | 'startIcon' | 'hint' | 'maxLength' | 'inputMode'
+  'variant' | 'type' | 'currency' | 'value' | 'defaultValue' | 'onValueChange' | 'validate' | 'onSave' | 'prefix' | 'startIcon' | 'hint' | 'maxLength' | 'inputMode' | 'lang'
 >
 
 export interface MoneyFieldProps extends Shared {
@@ -149,6 +150,8 @@ export function MoneyField(props: MoneyFieldProps) {
       onEditEnd={() => {
         if (draft) setDraft(isWrong(draft) ? { ...draft, isLive: false } : null)
       }}
+      // text-field/money-minus: a program that gets a copy of the amount reads its sign.
+      onClipboard={copyPlainMinus}
       resets={false}
       // text-field/money-form: the form sends the integer of the minor unit, not the text.
       hidden={<input ref={hidden} type="hidden" name={name} form={form} value={amount ?? ''} disabled={field.disabled || !name} />}

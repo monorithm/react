@@ -3,6 +3,7 @@
 // The system stores the amount as an integer of the minor unit, with its ISO 4217 currency code (text-field/amount-store).
 
 import { minorDigits } from '@monorithm/react/lib/minor-unit'
+import { trueMinus } from '@monorithm/react/lib/true-minus'
 
 export interface MoneyFieldAffix {
   /** The symbol of the currency in the locale, for example "GH\u20b5" or "\u20ac". */
@@ -232,16 +233,20 @@ export function parseMinor(text: string, currency: string, locale?: Intl.Locales
 const AMOUNT_PARTS = new Set<Intl.NumberFormatPartTypes>(['minusSign', 'integer', 'group', 'decimal', 'fraction', 'nan'])
 
 /**
- * Writes an integer of the minor unit in the format of the locale, with no symbol: "1,234.50", "1.234,50", "-5.00"
- * (text-field/money-format). It gives the digits to Intl as a text, thus a large amount stays exact. For a number that is
- * not an integer, for example the result of 1.1 * 100, it writes NaN, as Intl does: it never rounds an amount.
+ * Writes an integer of the minor unit in the format of the locale, with no symbol: "1,234.50", "1.234,50"
+ * (text-field/money-format). It gives the digits to Intl as a text, thus a large amount stays exact. For a number that is not
+ * an integer, for example the result of 1.1 * 100, it writes NaN, as Intl does: it never rounds an amount.
+ *
+ * It is the text of the money field, for a person: a negative amount has the true minus sign, U+2212 (text-field/money-minus).
+ * parseMinor and parseAmount read this text, but Number() and most programs do not. For a file or a calculation, use the
+ * integer with the code of its currency. When a file needs the decimals, take the group signs away and write the hyphen:
+ * `formatMinor(-123450, 'EUR', 'en').replaceAll(',', '').replace('\u2212', '-')` is "-1234.50".
  */
 export function formatMinor(minor: number, currency: string, locale?: Intl.LocalesArgument): string {
   const { intl, digits } = formatOf(currency, locale)
   const all = String(Math.abs(minor)).padStart(digits + 1, '0')
   const exact = `${minor < 0 ? '-' : ''}${all.slice(0, all.length - digits)}${digits ? `.${all.slice(-digits)}` : ''}`
-  return intl
-    .formatToParts(Number.isSafeInteger(minor) ? (exact as `${number}`) : Number.NaN)
+  return trueMinus(intl.formatToParts(Number.isSafeInteger(minor) ? (exact as `${number}`) : Number.NaN))
     .filter((part) => AMOUNT_PARTS.has(part.type))
     .map((part) => part.value)
     .join('')
