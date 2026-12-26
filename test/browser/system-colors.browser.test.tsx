@@ -24,6 +24,7 @@ import { Select } from '@monorithm/react/components/select'
 import { Switch } from '@monorithm/react/components/switch'
 import { TabBar } from '@monorithm/react/components/tab-bar'
 import { ToastProvider } from '@monorithm/react/components/toast'
+import { IconVerifiedFilled } from '@monorithm/react/icons'
 
 const options = [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }]
 const cells = {
@@ -40,15 +41,16 @@ const cells = {
   segments: <SegmentedControl label="Period" segments={options} defaultValue="b" />,
   select: <Select label="Category" options={options} defaultValue="b" native={false} />,
   icons: <>{['ghost', 'round', 'primary', 'destructive'].map((variant) => <IconButton key={variant} variant={variant} label={variant} icon={<svg />} badge="New items" />)}</>,
-  menu: <Menu label="Actions" items={[{ label: 'Edit' }, { label: 'Copy' }]} />,
-  sheet: <Menu label="Share" container="action-sheet" items={[{ label: 'Send' }]} />,
+  menu: <Menu label="Actions" groups={[{ items: [{ label: 'Edit' }, { label: 'Copy' }] }, { items: [{ label: 'Move' }] }]} />,
+  sheet: <Menu label="Share" container="action-sheet" groups={[{ items: [{ label: 'Send' }] }, { items: [{ label: 'Save' }] }]} />,
   dialog: <Dialog trigger={<button type="button">Delete</button>} title="Delete this product?" description="You cannot undo it." confirmLabel="Delete product" onConfirm={() => {}} />,
   bottom: <BottomSheet title="Comments" trigger={<button type="button">Show comments</button>}><p>Text</p></BottomSheet>,
+  icon: <IconVerifiedFilled />,
   toasts: <ToastProvider defaultToasts={[{ tone: 'info', title: 'New order', text: 'Order 1042' }]} />,
 }
 `
 beforeAll(async () => {
-  client = await openClient({ switches: '', radios: '', tabs: '', group: '', skeleton: '', bar: '', segments: '', select: '', icons: '', menu: '', sheet: '', dialog: '', bottom: '', toasts: '' }, code)
+  client = await openClient({ switches: '', radios: '', tabs: '', group: '', skeleton: '', bar: '', segments: '', select: '', icons: '', menu: '', sheet: '', dialog: '', bottom: '', icon: '', toasts: '' }, code)
 }, 60_000)
 afterAll(async () => {
   await client?.browser.close()
@@ -150,11 +152,12 @@ describe('Forced colors in Chrome', () => {
     expect(await outline(page, '[data-part="list"]')).toEqual(['1px', 'solid', system.CanvasText])
   })
 
-  it('menu/forced-colors: an outline shows the edge of the menu and the active item, also in the action sheet', async () => {
+  it('menu/forced-colors: an outline shows the edge of the menu and the active item, and the line between two groups shows, also in the action sheet', async () => {
     const [page, system] = await forced()
     await page.getByRole('button', { name: 'Actions' }).click()
     await page.waitForSelector('[role="menu"]')
     expect(await outline(page, '[role="menu"]')).toEqual(['1px', 'solid', system.CanvasText])
+    expect(await fill(page, '[role="menu"] [role="separator"]')).toBe(system.CanvasText)
     await page.keyboard.press('ArrowDown')
     const active = '[role="menuitem"][data-highlighted]'
     await page.waitForSelector(active)
@@ -163,7 +166,7 @@ describe('Forced colors in Chrome', () => {
     await page.getByRole('button', { name: 'Share' }).click()
     await page.waitForSelector('[data-part="action-sheet"]')
     expect(await outline(page, '[data-part="action-sheet"]')).toEqual(['1px', 'solid', system.CanvasText])
-    expect(await fill(page, '[data-part="action-sheet"] [data-part="handle"]')).toBe(system.CanvasText)
+    for (const line of ['[data-part="handle"]', '[role="separator"]']) expect(await fill(page, `[data-part="action-sheet"] ${line}`), line).toBe(system.CanvasText)
   })
 
   it('dialog/forced-colors: an outline shows the edge of the dialog, and on a phone the handle has a system color', async () => {
@@ -174,13 +177,24 @@ describe('Forced colors in Chrome', () => {
     expect(await fill(page, '[role="alertdialog"] [data-part="handle"]')).toBe(system.CanvasText)
   })
 
-  it('bottom-sheet/forced-colors: an outline shows the edge of the sheet, at the bottom and at the side', async () => {
+  it('bottom-sheet/forced-colors: an outline shows the edge of the sheet, at the bottom and at the side, and the handle has a system color', async () => {
     for (const width of [390, 1024]) {
       const [page, system] = await forced({ width, height: 800 })
       await page.locator('#bottom button').click()
       await page.waitForSelector('[data-mono="bottom-sheet"][role="dialog"]')
       expect(await outline(page, '[data-mono="bottom-sheet"][role="dialog"]'), `${width} px`).toEqual(['1px', 'solid', system.CanvasText])
+      if (width === 390) expect(await fill(page, '[data-part="handle"]')).toBe(system.CanvasText)
     }
+  })
+
+  it('the cut of a filled icon has the color of the page, and its shape has the color of the text', async () => {
+    const [page, system] = await forced()
+    const canvas = await page.evaluate(() => {
+      document.body.style.backgroundColor = 'Canvas'
+      return getComputedStyle(document.body).backgroundColor
+    })
+    expect(await style(page, '#icon path:last-child', 'stroke')).toBe(canvas)
+    expect(await style(page, '#icon path:first-child', 'fill')).toBe(system.CanvasText)
   })
 
   it('toast/forced-colors: an outline shows the edge of the toast', async () => {

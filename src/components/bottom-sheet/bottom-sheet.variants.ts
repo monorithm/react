@@ -92,7 +92,7 @@ export const sheetHandleRow = 'flex shrink-0 justify-center pt-(--mono-bottom-sh
 
 /** The handle: a bar of 36 x 4 px in line-strong with round ends, at the center (bottom-sheet/handle). */
 export const sheetHandle = [
-  'relative block cursor-grab rounded-mono-full bg-mono-line-strong',
+  'relative block cursor-grab rounded-mono-full bg-mono-line-strong forced-colors:bg-[CanvasText]',
   'w-(--mono-size-sheet-handle-width) h-(--mono-size-sheet-handle-height)',
   // bottom-sheet/focus: the focus ring of the language, for keyboard focus only.
   FOCUS,
