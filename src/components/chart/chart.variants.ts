@@ -7,7 +7,7 @@
 import { PLACEHOLDER_EDGE } from '@monorithm/react/lib/forced-colors'
 import { FOCUS } from '@monorithm/react/lib/row'
 
-export type ChartVariant = 'line' | 'bar' | 'area'
+export type ChartVariant = 'line' | 'bar' | 'stacked-bar' | 'area'
 
 /**
  * With forced colors, the marks keep the colors of the series (chart/forced-colors). Without this class, Firefox gives each
@@ -67,7 +67,7 @@ export const viewSwitch = [
 ].join(' ')
 export const viewButton = [
   // The target has the full height of the switch. The pill is 2 px from its top edge and its bottom edge.
-  'relative isolate min-w-(--mono-size-target-min) cursor-pointer whitespace-nowrap rounded-mono-sm px-(--mono-chart-view-switch-padding)',
+  'relative isolate min-w-(--mono-size-target-min) cursor-pointer whitespace-nowrap rounded-mono-sm px-(--mono-chart-view-switch-padding) py-1',
   'before:absolute before:inset-x-0 before:inset-y-(--mono-chart-view-switch-inset) before:-z-1 before:rounded-mono-sm',
   'aria-pressed:before:bg-mono-segment-pill aria-pressed:before:shadow-mono-raised',
   'forced-colors:aria-pressed:before:border forced-colors:aria-pressed:before:border-[Highlight]',
@@ -79,7 +79,7 @@ export const frame = [
   // chart/height: the frame and its plot use the free height of the chart, for example next to a higher chart.
   'relative flex min-w-0 grow flex-col rounded-mono-lg border-(length:--mono-chart-frame-border) border-mono-line bg-mono-surface p-(--mono-chart-frame-padding)',
   // chart/states: the height of the plot with its two rows of axis texts. A frame with no chart keeps it.
-  '[--frame-size:calc(var(--mono-chart-plot-height)+2*(var(--mono-line-height-micro)+var(--mono-chart-axis-gap)))]',
+  '[--frame-size:calc(var(--mono-chart-plot-height)+2*var(--mono-line-height-micro)+var(--mono-chart-axis-gap)+max(var(--mono-chart-axis-gap),var(--mono-line-height-micro)/2))]',
 ].join(' ')
 
 /**
@@ -93,8 +93,24 @@ export const body =
 /** The space between the edges of the plot and the first and the last point: 16 px for a line on a time axis. */
 export const bodyInset = { edge: '[--inset:var(--mono-chart-label-gap)]', slots: '[--inset:0px]' } as const
 
+/**
+ * The plot and the table at the same time (chart/both). They are side by side when the plot has its smallest width and the table
+ * has the width of its texts. If not, the table is below the plot. Thus a table with more columns or with a larger text goes
+ * below in a larger width.
+ */
+export const both = 'flex grow flex-wrap gap-x-(--mono-space-6) gap-y-(--mono-space-4) data-[below]:content-start'
+const BOTH_PLOT = [
+  'flex min-w-0 shrink grow-2 basis-(--mono-chart-both-plot-width) flex-col',
+  // chart/height: above its table, the plot has all the height that the table does not use.
+  'in-data-[below]:min-h-[calc(100%-var(--table)-var(--mono-space-4))]',
+].join(' ')
+/** Next to a short table, the plot has the height of the table. Next to a long table, it keeps its own height, at the top. */
+export const bothPlot = { short: BOTH_PLOT, long: `${BOTH_PLOT} self-start` } as const
+export const bothTable = 'min-w-0 flex-auto'
+
 const AXIS_TEXT = 'text-mono-micro text-mono-fg-muted'
-export const axisTitle = `${AXIS_TEXT} col-span-full row-start-1 pb-(--mono-chart-axis-gap)`
+/** The highest label of the value axis goes half of its height over the plot. With a larger text, the space is this half (chart/text-space). */
+export const axisTitle = `${AXIS_TEXT} col-span-full row-start-1 pb-[max(var(--mono-chart-axis-gap),0.5lh)]`
 export const valueAxis = `${AXIS_TEXT} col-start-1 row-start-3 grid h-full pe-(--mono-chart-axis-gap) tabular-nums`
 export const valueTick = 'relative top-[calc(var(--y)*1%)] col-start-1 row-start-1 -translate-y-1/2 self-start justify-self-end whitespace-nowrap'
 
@@ -165,7 +181,7 @@ export const plotTrack = '@container absolute inset-x-(--inset) inset-y-0'
 const PRINTS = '[print-color-adjust:exact]'
 const GRID_LINE = `pointer-events-none absolute inset-x-0 top-[calc(var(--y)*1%)] h-(--mono-chart-grid-width) ${PRINTS}`
 export const gridLine = {
-  step: `${GRID_LINE} bg-mono-line-subtle`,
+  step: `${GRID_LINE} bg-mono-line-subtle forced-colors:bg-[GrayText]`,
   zero: `${GRID_LINE} bg-mono-line-strong forced-colors:bg-[CanvasText]`,
   goal: `${GRID_LINE} bg-mono-fg-muted forced-colors:bg-[CanvasText]`,
 } as const
@@ -179,15 +195,15 @@ export const goalPlace = {
 } as const
 export const goalSide = { start: 'start-[var(--hidden-start,0px)]', end: 'end-[var(--hidden-end,0px)]' } as const
 
-/** The text of the last actual value: 4 px from the marker (chart/projected). */
+/** The text of the last actual value: 4 px from the marker (chart/projected). A text that is wider than the plot has two lines. */
 export const lastValue = [
-  'pointer-events-none absolute w-max max-w-[100cqi] whitespace-nowrap text-mono-micro font-mono-strong tabular-nums text-mono-fg',
+  'pointer-events-none absolute w-max max-w-[100cqi] text-mono-micro font-mono-strong tabular-nums text-mono-fg',
   '[--room:var(--inset)] [--space:calc(var(--mono-chart-marker-active-size)/2+var(--mono-space-1))]',
   AT_X_INSIDE,
 ].join(' ')
 export const lastValuePlace = {
-  above: 'bottom-[calc((100-var(--y))*1%+var(--space))]',
-  below: 'top-[calc(var(--y)*1%+var(--space))]',
+  above: 'bottom-[calc((100-var(--y))*1%+var(--space)+var(--push,0px))]',
+  below: 'top-[calc(var(--y)*1%+var(--space)+var(--push,0px))]',
 } as const
 export const lastValueSide = { center: '', before: '[--align:-100%]', after: '[--align:0%]' } as const
 
@@ -205,9 +221,9 @@ const THIN = 'fill-none [stroke-width:var(--mono-chart-grid-width)] [vector-effe
 export const leaderTrack = 'pointer-events-none absolute inset-x-(--inset) inset-y-0'
 export const leader =
   'absolute inset-y-0 start-[calc(var(--x)*1%)] h-full w-[calc((100-var(--x))*1%+var(--inset)-var(--mono-space-1))] overflow-visible rtl:-scale-x-100'
-export const leaderLine = `${THIN} stroke-mono-line-strong`
+export const leaderLine = `${THIN} stroke-mono-line-strong forced-colors:stroke-[CanvasText]`
 export const guide = `pointer-events-none absolute inset-y-0 h-full w-px overflow-visible ${AT_X}`
-export const guideLine = `${THIN} stroke-mono-fg-muted [stroke-dasharray:var(--mono-chart-guide-dash)]`
+export const guideLine = `${THIN} stroke-mono-fg-muted forced-colors:stroke-[CanvasText] [stroke-dasharray:var(--mono-chart-guide-dash)]`
 
 /** The point of a value on a line. The button is the target, and the marker is at its center (chart/target). */
 export const point = [
@@ -249,6 +265,31 @@ export const barSpace = BAR_WIDTH
 const BAR = `absolute inset-x-0 ${MARK_FOCUS}`
 /** The corners are round at the end of the value, not at the baseline. */
 export const bar = { up: `${BAR} rounded-t-mono-xs`, down: `${BAR} rounded-b-mono-xs` } as const
+
+/** The bar of one category with its parts (chart/stacked). */
+export const stack = `relative h-full ${BAR_WIDTH}`
+/** The target of a part has the height of the part. The active part and the selected part are over the others. */
+export const stackPoint = 'group/point absolute inset-x-0 cursor-pointer outline-none data-[active]:z-1 aria-pressed:z-1'
+/**
+ * A part. The space to the part before it is 2 px, and the surface shows there. In a low part, this space becomes smaller, and
+ * the part has a height of 1 px or more. The part after the baseline has no space.
+ */
+export const stackPart = {
+  up: `${BAR} isolate min-h-px top-0 bottom-(--gap)`,
+  down: `${BAR} isolate min-h-px bottom-0 top-(--gap)`,
+} as const
+export const stackGap = { base: '[--gap:0px]', part: '[--gap:clamp(0px,calc(100%-1px),var(--mono-chart-stack-gap))]' } as const
+/** The corners are round at the end of the last part only. */
+export const stackEnd = { up: 'rounded-t-mono-xs', down: 'rounded-b-mono-xs' } as const
+/**
+ * The surface color around the active part and the selected part. Thus the ring of the selection is not on the color of a
+ * different part (chart/selected). With the keyboard focus, it is also around the focus ring (chart/focus).
+ */
+export const stackHalo = [
+  'before:absolute before:-z-1 before:bg-mono-surface forced-colors:before:bg-[Canvas]',
+  'before:inset-[calc(-2*var(--mono-chart-marker-ring))]',
+  'group-focus-visible/point:before:inset-[calc(-1*(var(--ring-offset)+var(--mono-focus-ring-width)+var(--mono-chart-marker-ring)))]',
+].join(' ')
 const FILL = 'absolute inset-x-(--grow) h-[calc(100%-2*var(--grow))] overflow-hidden rounded-[inherit] border-current'
 export const barFill = {
   solid: FILL,
@@ -262,6 +303,9 @@ export const barPaint = 'absolute inset-0 size-full'
 /** A thin projected bar: one line with the dashes of a projected line. The drawing cuts it at the two sides of the bar. */
 export const barDash =
   'stroke-current [stroke-width:calc(2*var(--mono-chart-bar-min-width))] [stroke-dasharray:var(--mono-chart-projected-dash)_var(--mono-chart-projected-space)]'
+/** A projected part of a stacked bar with little height: one line with the same dashes along the part. */
+export const barDashFlat =
+  'stroke-current [stroke-width:var(--mono-chart-line-width)] [stroke-dasharray:var(--mono-chart-projected-dash)_var(--mono-chart-projected-space)]'
 /** The active bar is 2 px larger at each side, as the marker of an active point is (chart/focus). */
 export const barGrow = { rest: '[--grow:0px]', active: '[--grow:calc(-1*var(--mono-chart-marker-ring))]' } as const
 
@@ -297,6 +341,12 @@ export const valueLabelSide = {
   edge: 'top-(--edge)',
   above: 'bottom-[calc((100-var(--y))*1%+var(--mono-chart-value-label-offset))]',
   below: 'top-[calc(var(--y)*1%+var(--mono-chart-value-label-offset))]',
+} as const
+/** The label of a part of a stacked bar at the top edge: it is next to the bar, on the side with more space. */
+const BESIDE = '[--beside:calc(var(--mono-chart-bar-max-width)/2+var(--mono-chart-label-gap))]'
+export const valueLabelBeside = {
+  before: `${BESIDE} [--align:calc(-100%-var(--beside))]`,
+  after: `${BESIDE} [--align:var(--beside)]`,
 } as const
 export const valueLabelTitle = 'text-mono-body font-mono-strong text-mono-fg-strong'
 export const valueLabelText = 'text-mono-small tabular-nums text-mono-fg-2'
@@ -345,3 +395,23 @@ export const shareRow = 'flex min-h-(--mono-chart-share-row-height) items-center
 export const shareName = 'min-w-0 grow text-mono-fg [overflow-wrap:anywhere]'
 export const shareValue = 'shrink-0 tabular-nums text-mono-fg-strong'
 export const sharePercent = 'min-w-(--mono-chart-share-percent-width) shrink-0 text-end text-mono-caption tabular-nums text-mono-fg-muted'
+
+/**
+ * The sparkline (chart/sparkline): a small line with no axis. The padding has the space for the point at the last value, thus no
+ * part of the drawing is out of the box. A width or a height class of the app wins.
+ */
+export const sparkline = [
+  'inline-block max-w-full p-[calc(var(--mono-chart-sparkline-dot)/2)] align-middle',
+  '[:where(&)]:h-(--mono-chart-sparkline-height) [:where(&)]:w-(--mono-chart-sparkline-width)',
+  // chart/forced-colors: the line has no other sign, thus it has the color of the text.
+  'forced-color-adjust-none text-mono-chart-c1 forced-colors:text-[CanvasText]',
+].join(' ')
+/** Its unit is 1 % of the box. In right-to-left, it is a mirror image (chart/direction). */
+export const sparklineDrawing = 'block size-full overflow-visible rtl:-scale-x-100'
+/** A line with no length and with round ends is a circle. Its size does not change with the box. */
+const DOT = 'fill-none stroke-current [stroke-linecap:round] [vector-effect:non-scaling-stroke]'
+export const sparklineDot = {
+  last: `${DOT} [stroke-width:var(--mono-chart-sparkline-dot)]`,
+  /** A value between two gaps: two times the width of the line. */
+  alone: `${DOT} [stroke-width:calc(2*var(--mono-chart-line-width))]`,
+} as const
