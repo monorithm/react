@@ -40,6 +40,13 @@ describe('topSurface', () => {
     expect(surface()).toBe('open')
   })
 
+  it('ignores a surface that a different surface above it hides, for example a sheet below a full-screen list', () => {
+    show('<div aria-hidden="true"><div aria-modal="true" id="sheet"></div></div><div role="dialog" id="list"></div>')
+    expect(surface()).toBe(null)
+    show('<div><div aria-modal="true" id="sheet"></div></div>')
+    expect(surface()).toBe('sheet')
+  })
+
   it('gives the element that fills the screen, or the modal surface in it', () => {
     show('<div aria-modal="true" id="behind"></div><div id="player"></div>')
     fill('player')
