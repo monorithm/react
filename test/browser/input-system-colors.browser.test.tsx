@@ -127,7 +127,7 @@ describe.concurrent('Forced colors of the fields in Chrome', () => {
     expect(await outline(page, '[data-part="popup"]')).toEqual(EDGE(system.CanvasText))
   })
 
-  it('phone-field/forced-colors: the focus of the box, the edge of the country list, and the active country', async () => {
+  it('phone-field/forced-colors: the focus of the box, the chevron of the country button, the edge of the country list, and the active country', async () => {
     const [page, system] = await forced()
     await page.focus('#phone input')
     expect(await outline(page, '#phone [data-part="box"]')).toEqual(RING(system.Highlight))
