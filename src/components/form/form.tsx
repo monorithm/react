@@ -13,13 +13,14 @@ import {
   useEffect,
   useEffectEvent,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
 import { flushSync } from 'react-dom'
 import { MomentContext, MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
-import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
+import { treeOf, useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -31,7 +32,7 @@ import { useAfterRender } from './form.after'
 import { useEnter } from './form.enter'
 import { areasOf, fieldByName, fieldOf, firstField, formOf, goTo, isOpen } from './form.fields'
 import { type FormErrors, type FormProblem, keepProblems, problemsOf } from './form.problems'
-import { createRefused } from './form.refused'
+import { contentOf, createRefused } from './form.refused'
 import { FormSummary } from './form.summary'
 import { formActions, formActionsPhone, formFields, formRoot } from './form.variants'
 
@@ -103,8 +104,19 @@ const RESULTS = new Set(['error', 'warning', 'success'])
 const summaryText = (count: number) =>
   count === 0 ? 'The form was not sent' : count === 1 ? 'Correct 1 field to continue' : `Correct ${count} fields to continue`
 
-/** The errors that have a text. */
-const withText = (errors: object | null | undefined | void): FormErrors => Object.fromEntries(Object.entries(errors ?? {}).filter(([, text]) => text))
+/** A field shows its state in these attributes, also after a selection in a list outside the form. */
+const CHANGES = { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-invalid', 'aria-checked', 'disabled', 'value', 'name'] }
+
+/**
+ * The errors that have a text. An answer that is not an object has no errors, for example the number of a new order. The check of
+ * a library can give a list of texts for one name. `strict`: each other value also is an error. An app with no types can give it.
+ */
+function withText(errors: unknown, strict = false): FormErrors {
+  const textOf = (error: unknown): string =>
+    typeof error === 'string' ? error : Array.isArray(error) ? error.map(textOf).filter(Boolean).join(' ') : strict && error ? String(error) : ''
+  const all = Object.entries(typeof errors === 'object' ? (errors ?? {}) : {})
+  return Object.fromEntries(all.map(([name, error]) => [name, textOf(error)]).filter(([, text]) => text))
+}
 const isPromise = <Answer,>(answer: Answer | Promise<Answer>): answer is Promise<Answer> =>
   typeof (answer as Promise<Answer> | undefined)?.then === 'function'
 /** The monitor of the app gets an error of the app (form/failure). */
@@ -172,7 +184,7 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
   /** The errors of the check of the app. A check that throws gives null: the data stays on the page (form/failure). */
   function check(values: FormData): FormErrors | null {
     try {
-      return withText(validate?.(values))
+      return withText(validate?.(values), true)
     } catch (error) {
       report(error)
       return null
@@ -279,7 +291,7 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
   /** form/error-time: the error of one field shows, and no other error. */
   const examine = useEffectEvent((field: Element) => {
     const form = root.current
-    const { activeElement } = field.ownerDocument
+    const { activeElement } = treeOf(field)
     opened.current = isOpen(field) ? field : null
     // A press on the label of a field moves the focus back to the field.
     if (!validate || !form || busy.current || opened.current || field.contains(activeElement)) return
@@ -294,37 +306,59 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
 
   /** The focus went out of an element. A send examines all the fields: then this step does nothing. */
   const leave = useEffectEvent((event: FocusEvent) => {
-    // The calendar of a date is not in the form: the focus goes from its day to the next field.
-    const field = ownField(event.target as Element) ?? opened.current
+    // The path starts at the element, also when it is in a shadow root. An element of the app with its own shadow root is a field:
+    // thus the first element in the tree of the form counts. The calendar of a date is not in the form: the focus goes from its day
+    // to the next field.
+    const tree = treeOf(root.current)
+    const own = event.composedPath().find((node) => (node as Partial<Node>).getRootNode?.() === tree)
+    const field = (own ? ownField(own as Element) : null) ?? opened.current
     if (quiet.current || !field || field.contains(event.relatedTarget as Element | null)) return
     const reset = resets.current
     const look = () => {
       // form/reset: the press was on an action that resets the form.
-      if (reset === resets.current) examine(field)
+      if (reset !== resets.current) return
+      // form/correct: the app can give the new value of the field a short time after the change.
+      if (watching) review()
+      examine(field)
     }
     // form/press: the error waits for the end of the press.
     afterPress(() => afterRender(look))
   })
   useEffect(() => {
-    const page = root.current?.ownerDocument
-    const blur = (event: FocusEvent) => leave(event)
-    // form/moment-fields: an address examines its parts at the document, before the event comes to the form.
+    const seen = new WeakSet<Event>()
+    const blur = (event: Event) => {
+      if (seen.has(event)) return
+      seen.add(event)
+      leave(event as FocusEvent)
+    }
+    // The focus that moves in a shadow root is not an event of the document. The calendar of a date can be out of this root.
+    const places = new Set([document, treeOf(root.current)])
+    for (const place of places) place.addEventListener('focusout', blur, true)
+    return () => {
+      for (const place of places) place.removeEventListener('focusout', blur, true)
+    }
+  }, [])
+  // form/moment-fields: an address examines its parts at the document, before the event comes to the form. In a shadow root, the
+  // two listeners are on this root. This one is then the first, because the address adds its listener in an effect.
+  useLayoutEffect(() => {
     const submits = (event: Event) => {
       if (event.target === root.current) hush()
     }
-    page?.addEventListener('focusout', blur, true)
-    window.addEventListener('submit', submits, true)
+    const places = [window, treeOf(root.current)]
+    for (const place of places) place.addEventListener('submit', submits, true)
     return () => {
-      page?.removeEventListener('focusout', blur, true)
-      window.removeEventListener('submit', submits, true)
+      for (const place of places) place.removeEventListener('submit', submits, true)
     }
   }, [hush])
   useEnter(root, primary)
 
+  const observer = useRef<MutationObserver>(null)
   /** form/correct: a correct value removes its error. No new error shows (form/summary-stable). */
   const review = useEffectEvent(() => {
     const form = root.current
     if (!form || busy.current) return
+    // form/outside: a field can come into the form after the send, for example with a dialog.
+    for (const area of areasOf(form)) observer.current?.observe(area, CHANGES)
     const values = new FormData(form)
     const found = check(values)
     if (!found) return
@@ -334,22 +368,36 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     const now = problemsOf(form, next)
     setProblems((before) => keepProblems(before, now))
   })
+  // React changes the state of a native checkbox and of a native select with no mutation. The app can do it after the event, for
+  // example when it saved the new value. Thus the form also looks after a render that changed the value of a field with an error.
+  // It does not look after each render: a check that stores its result in the app would then render without end.
+  const content = useRef('')
+  const compare = useEffectEvent(() => {
+    const names = Object.keys(errors)
+    if (names.length === 0 || !root.current) return
+    const next = contentOf(new FormData(root.current), names)
+    if (next === content.current) return
+    content.current = next
+    review()
+  })
+  useEffect(() => compare())
   const watching = problems.length > 0 || Object.keys(errors).length > 0
   useEffect(() => {
     const form = root.current
     if (!watching || !form) return undefined
     const look = () => review()
-    // A field shows its state in these attributes, also after a selection in a list outside the form.
-    const observer = new MutationObserver(look)
-    const attributeFilter = ['aria-invalid', 'aria-checked', 'disabled', 'value']
-    for (const area of areasOf(form)) observer.observe(area, { subtree: true, childList: true, characterData: true, attributeFilter })
+    // React writes the name of an input again at each of its renders, for example when a component in the form gives the new state
+    // to a native checkbox.
+    const changes = new MutationObserver((all) => (all.every(({ attributeName }) => attributeName === 'name') ? compare() : review()))
+    observer.current = changes
+    for (const area of areasOf(form)) changes.observe(area, CHANGES)
     const page = form.ownerDocument
     const end = new AbortController()
     const on = (type: string, listener: () => void) => page.addEventListener(type, listener, { capture: true, signal: end.signal })
     on('pointerdown', () => refused.act(look))
     on('keydown', () => refused.act(look))
     // At these two events, the browser already shows the new value or the new state. A render before the handler of the field
-    // gives the old value back to a controlled field: the first key, selection, or press is then lost. Thus nothing renders at
+    // gives the old value back to a controlled field, and the first key, selection, or press is lost. Thus nothing renders at
     // the click, and form/correct waits for the end of the event. A list sends input, and its handler gets change after it.
     on('click', () => refused.act())
     on('input', () => {
@@ -357,11 +405,10 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
       setTimeout(() => flushSync(look))
     })
     return () => {
-      observer.disconnect()
+      changes.disconnect()
       end.abort()
     }
   }, [watching, refused])
-
   // form/reset: the fields bring their values back. The form removes the errors.
   useFormReset(root, () => {
     refused.forget()
@@ -381,7 +428,7 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
 
   /** True when the focus is in the form, or in a field of the form in a different place of the page. */
   function hasFocus(): boolean {
-    const { activeElement } = document
+    const { activeElement } = treeOf(root.current)
     return activeElement !== null && (root.current?.contains(activeElement) === true || ownField(activeElement) !== null)
   }
 

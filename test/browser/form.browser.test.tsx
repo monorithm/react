@@ -15,12 +15,20 @@ beforeAll(async () => {
       touch: 'data-density="touch" data-theme="light" style="width:358px"',
       rtl: 'data-density="pointer" dir="rtl" style="width:700px"',
       long: 'data-density="touch" data-theme="light" style="width:358px"',
+      shadow: 'data-density="pointer" style="width:700px"',
+      lists: 'data-density="pointer" style="width:700px"',
+      voice: 'data-density="pointer" style="width:700px"',
+      rating: 'data-density="pointer" style="width:700px"',
+      ratingInShadow: 'data-density="pointer" style="width:700px"',
     },
     `
+import { useEffect, useRef, useState } from 'react'
 import { Accordion } from '@monorithm/react/components/accordion'
 import { Button } from '@monorithm/react/components/button'
 import { Checkbox } from '@monorithm/react/components/checkbox'
+import { Combobox } from '@monorithm/react/components/combobox'
 import { Form, FormSection } from '@monorithm/react/components/form'
+import { MultiCombobox } from '@monorithm/react/components/multi-combobox'
 import { Radio, RadioGroup } from '@monorithm/react/components/radio-group'
 import { TextField } from '@monorithm/react/components/text-field'
 const names = ['name', 'email', 'street', 'city', 'plan', 'terms']
@@ -68,7 +76,72 @@ const long = (
     )}
   </Form>
 )
-const cells = { pointer: form, touch: form, rtl: form, long }
+/** An app in a shadow root. */
+function Shadow() {
+  const host = useRef(null)
+  useEffect(() => {
+    const root = host.current.attachShadow({ mode: 'open' })
+    const box = document.createElement('div')
+    root.append(...[...document.querySelectorAll('style')].map((style) => style.cloneNode(true)), box)
+    createRoot(box).render(
+      <Form
+        validate={(data) => ({ name: data.get('name') ? undefined : 'Give the name.' })}
+        onSubmit={(data) => void sends(data.get('name') + ' ' + data.get('email'))}
+        secondary={<Button type="submit" formNoValidate onClick={() => sends('draft')}>Save as a draft</Button>}
+      >
+        {(errors) => <><TextField label="Name" name="name" error={errors.name} /><TextField label="Email" name="email" defaultValue="sam" validate={email} /></>}
+      </Form>,
+    )
+  }, [])
+  return <div ref={host} />
+}
+const options = [{ value: 'north', label: 'North' }, { value: 'south', label: 'South' }]
+const lists = (
+  <Form onSubmit={() => ({ code: 'Not this code.', region: 'Not this region.', tags: 'Not these tags.' })}>
+    {(errors) => (
+      <>
+        <label htmlFor="code">Code</label>
+        <input id="code" name="code" aria-invalid={Boolean(errors.code)} />
+        <Combobox label="Region" name="region" options={options} error={errors.region} />
+        <MultiCombobox label="Tags" name="tags" options={options} error={errors.tags} />
+      </>
+    )}
+  </Form>
+)
+/** The app adds a voice note to the data of the form. Its check stores the result in the state of the app. */
+function Voice() {
+  const [errors, setErrors] = useState({})
+  const ref = useRef(null)
+  window.renders = (window.renders ?? 0) + 1
+  useEffect(() => ref.current.addEventListener('formdata', ({ formData }) => formData.append('voice', new Blob(['hum']))), [])
+  const validate = () => {
+    // The time of the next read of the form is different.
+    for (const start = performance.now(); performance.now() < start + 2; );
+    const found = { voice: 'Record a longer note.' }
+    setErrors(found)
+    return found
+  }
+  return <Form ref={ref} validate={validate} onSubmit={() => undefined}><p>{errors.voice}</p></Form>
+}
+/** An element of the app is a field of the form. Its input is in its own shadow root. */
+customElements.define('app-rating', class extends HTMLElement {
+  static formAssociated = true
+  internals = this.attachInternals()
+  connectedCallback() {
+    if (this.shadowRoot) return
+    this.tabIndex = 0
+    const root = this.attachShadow({ mode: 'open', delegatesFocus: true })
+    root.innerHTML = '<input aria-label="Stars">'
+    root.firstChild.addEventListener('input', ({ currentTarget }) => this.internals.setFormValue(currentTarget.value))
+  }
+})
+const rating = (
+  <Form validate={(data) => ({ rating: data.get('rating') ? undefined : 'Give a rating.', name: data.get('name') ? undefined : 'Give the name.' })} onSubmit={() => undefined}>
+    {(errors) => <><app-rating name="rating" /><p id="rating-error">{errors.rating}</p><TextField label="Name" name="name" error={errors.name} /></>}
+  </Form>
+)
+const RatingInShadow = () => <div ref={(host) => { if (host && !host.shadowRoot) createRoot(host.attachShadow({ mode: 'open' })).render(rating) }} />
+const cells = { pointer: form, touch: form, rtl: form, long, shadow: <Shadow />, lists, voice: <Voice />, rating, ratingInShadow: <RatingInShadow /> }
 `,
   )
 }, 60_000)
@@ -295,6 +368,75 @@ describe.concurrent('Form in Chrome', () => {
       expect(await style(page, at, 'outline-color')).toBe(await color(page, 'pointer', 'ring'))
       await page.keyboard.press('Tab')
     }
+  })
+
+  it('form/error-time, form/summary, form/enter, form/press: a form in a shadow root operates as in the page', async ({ expect }) => {
+    const page = await open('shadow')
+    const shown = () => page.locator('#shadow [data-part="error"]').allTextContents()
+    await page.locator('#shadow input[name="name"]').focus()
+    await page.keyboard.press('Tab')
+    await expect.poll(shown).toEqual(['Give the name.'])
+    await page.locator('#shadow input[name="name"]').fill('Sam')
+    await page.keyboard.press('Enter')
+    await page.locator(`#shadow ${SUMMARY}`).waitFor()
+    expect(await page.locator(`#shadow ${SUMMARY} li`).allTextContents()).toEqual(['Email Enter an email address, for example name@example.com.'])
+    expect(await page.evaluate(() => [document.activeElement?.shadowRoot?.activeElement?.getAttribute('data-part'), document.body.dataset.sent])).toEqual(['summary', undefined])
+    await page.locator(`#shadow ${SUMMARY} button`).click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('sam@example.com')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => page.evaluate(() => document.body.dataset.sent)).toBe('Sam sam@example.com ')
+    // During the press of an action, the focus stays in the field.
+    const draft = (await page.locator('#shadow button', { hasText: 'Save as a draft' }).boundingBox())!
+    await page.mouse.move(draft.x + 5, draft.y + 5)
+    await page.mouse.down()
+    expect(await page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.getAttribute('name'))).toBe('email')
+    await page.mouse.up()
+  })
+
+  it.for(['rating', 'ratingInShadow'])('form/error-time, form/correct: a field that is an element of the app with its own shadow root (%s)', async (id, { expect }) => {
+    const page = await open(id)
+    const stars = page.locator(`#${id} app-rating input`)
+    const error = page.locator(`#${id} #rating-error`)
+    await stars.click()
+    expect(await error.textContent()).toBe('')
+    await page.locator(`#${id} input[name="name"]`).click()
+    await expect.poll(() => error.textContent()).toBe('Give a rating.')
+    await stars.click()
+    await page.keyboard.type('5')
+    await expect.poll(() => error.textContent()).toBe('')
+    // No other field gets the focus.
+    await page.keyboard.press('Backspace')
+    await stars.evaluate((input) => (input as HTMLInputElement).blur())
+    await expect.poll(() => error.textContent()).toBe('Give a rating.')
+    await page.close()
+  })
+
+  it('form/summary, form/correct: the rows stay with their labels while a list is open, and the first option corrects its field', async ({ expect }) => {
+    // The list is in the body, next to the cells.
+    const page = await client.open({ only: ['lists'] })
+    const rows = () => page.locator(`#lists ${SUMMARY} li`).allTextContents()
+    await send(page, 'lists')
+    const [code, region, tags] = ['Code Not this code.', 'Region Not this region.', 'Tags Not these tags.']
+    expect(await rows()).toEqual([code, region, tags])
+    for (const [id, before, after] of [['combobox', [code, region, tags], [code, tags]], ['multi-combobox', [code, tags], [code]]] as const) {
+      await page.locator(`#lists [data-mono="${id}"] input[type="text"], #lists [data-mono="${id}"] input[role="combobox"]`).first().click()
+      await page.keyboard.type('n')
+      await page.locator('[role="option"]', { hasText: 'North' }).waitFor()
+      await frames(page)
+      expect([await page.locator('[data-base-ui-inert]').count() > 0, await rows()]).toEqual([true, before])
+      await page.locator('[role="option"]', { hasText: 'North' }).click()
+      await page.keyboard.press('Escape')
+      await expect.poll(rows).toEqual(after)
+      await expect.poll(() => page.locator('[role="option"]').count()).toBe(0)
+    }
+  })
+
+  it('form/correct: a check that stores its result in the app does not render without end when the app adds a file to the data', async () => {
+    const page = await client.open({ only: ['voice'] })
+    await send(page, 'voice')
+    await page.waitForTimeout(400)
+    expect(await page.evaluate(() => (window as unknown as { renders: number }).renders)).toBeLessThan(12)
   })
 
   it('form/direction: in right-to-left, the icon is at the right, and the primary action is the leftmost', async () => {
