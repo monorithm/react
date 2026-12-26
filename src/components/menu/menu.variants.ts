@@ -160,7 +160,8 @@ export const menuGroupLabel = [
 /** The separator: 1 px in the subtle line color, 4 px above and below, to the edges of the menu (menu/separator). */
 export const menuSeparator = [
   'shrink-0 h-(--mono-menu-separator-height) my-(--mono-menu-separator-margin) -mx-(--mono-menu-menu-padding)',
-  'bg-mono-line-subtle',
+  // menu/forced-colors: the browser removes a fill. Thus the line needs a color of the system.
+  'bg-mono-line-subtle forced-colors:bg-[CanvasText]',
 ].join(' ')
 
 // The action sheet (menu/action-sheet-look, menu/action-sheet-rows, menu/action-sheet-motion). The open and the close
@@ -217,7 +218,7 @@ export const sheetList = 'flex flex-col gap-(--mono-menu-sheet-gap)'
 export const sheetSeparator = [
   'shrink-0 h-(--mono-menu-separator-height) -mx-(--mono-menu-sheet-padding)',
   'my-[calc(var(--mono-menu-separator-margin)-var(--mono-menu-sheet-gap))]',
-  'bg-mono-line-subtle',
+  'bg-mono-line-subtle forced-colors:bg-[CanvasText]',
 ].join(' ')
 
 /** The close button of the action sheet, for assistive technology only. The scrim is the close target on the screen. */
