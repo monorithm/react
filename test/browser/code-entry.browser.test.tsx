@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CodeEntry } from '@monorithm/react/components/code-entry/code-entry'
 import { box, cell, openPage, style } from './harness'
+import { forceColors } from './navigation'
 
 let browser: Browser
 let page: Page
@@ -189,6 +190,27 @@ describe('Code entry in Chrome', () => {
     for (let p = 1; p <= 6; p += 1) expect(await style(page, b('disabled', p), 'opacity')).toBe('0.4')
     expect(await style(page, part('disabled', 'disabled-reason'), 'opacity')).toBe('1')
     expect(await style(page, part('disabled', 'disabled-reason'), 'color')).toBe('rgb(158, 158, 158)')
+  })
+
+  it('code-entry/forced-colors: an outline shows the box with the focus, a border of 2 px shows an error, and a disabled code entry is gray', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const system = await forceColors(page)
+    const outline = (selector: string) => Promise.all(['outline-style', 'outline-width', 'outline-color'].map((name) => style(page, selector, name)))
+    for (const id of ['code-pointer', 'error']) {
+      await page.click(b(id, 4))
+      expect(await outline(b(id, 4)), id).toEqual(['solid', '2px', system.Highlight])
+      // Only the box with the focus has the outline.
+      expect((await outline(b(id, 1)))[0], id).toBe('none')
+    }
+    for (const p of [1, 4, 6]) {
+      expect([await style(page, b('code-pointer', p), 'border-top-width'), await style(page, b('error', p), 'border-top-width')]).toEqual(['1px', '2px'])
+      const disabled = ['border-top-width', 'border-top-color', 'color', 'opacity'].map((name) => style(page, b('disabled', p), name))
+      expect(await Promise.all(disabled)).toEqual(['1px', system.GrayText, system.GrayText, '1'])
+    }
+    // The larger border does not move or change a box.
+    expect((await positions('error')).map((r) => [r.width, r.height])).toEqual((await positions('code-pointer')).map((r) => [r.width, r.height]))
+    await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' })
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
   })
 
   it('code-entry/timer: the timer has tabular figures, in the muted text color and the small size', async () => {

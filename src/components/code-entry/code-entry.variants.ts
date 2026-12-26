@@ -38,6 +38,11 @@ export const codeEntryBox = [
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
   // code-entry/disabled
   'aria-disabled:cursor-not-allowed aria-disabled:opacity-(--mono-opacity-disabled)',
+  // code-entry/forced-colors: the browser removes the ring, and each border has the same color. An outline then shows the
+  // focus, a thicker border shows the error, and the gray of the system takes the place of the disabled opacity.
+  'forced-colors:focus:outline-solid forced-colors:focus:outline-2 forced-colors:focus:outline-[Highlight]',
+  'forced-colors:aria-invalid:border-2',
+  'forced-colors:aria-disabled:border-[GrayText] forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:opacity-100',
 ].join(' ')
 
 /** The line below the boxes. It keeps the height of one line, thus the error text moves nothing (code-entry/motion). */
