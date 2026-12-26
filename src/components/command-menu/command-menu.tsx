@@ -11,6 +11,7 @@ import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { cx } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
+import { TriggerElement } from '@monorithm/react/lib/trigger-element'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { useKeyboardInset } from '../action-bar/action-bar.keyboard'
 import { type CommandMenuKeys, keyShortcuts, useCommandKeys } from './command-menu.keys'
@@ -172,7 +173,7 @@ export function CommandMenu({
   return (
     <Base.Root open={open} onOpenChange={(next) => setOpen(next)} onOpenChangeComplete={(next) => (next ? undefined : reset())}>
       {trigger ? (
-        <Base.Trigger ref={triggerRef} render={trigger} aria-keyshortcuts={keyShortcuts[openKeys]} />
+        <Base.Trigger ref={triggerRef} render={<TriggerElement element={trigger} />} aria-keyshortcuts={keyShortcuts[openKeys]} />
       ) : (
         // The menu gets the theme, the density, the motion, the language, and the direction of this place.
         <span ref={placeRef} hidden />

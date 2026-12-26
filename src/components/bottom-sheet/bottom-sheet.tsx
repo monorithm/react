@@ -35,6 +35,7 @@ import { cx } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
+import { TriggerElement } from '@monorithm/react/lib/trigger-element'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { IconClose } from '@monorithm/react/icons'
@@ -549,7 +550,7 @@ function ModalSheet({
   return (
     // bottom-sheet/side-sheet: a side sheet has no scrim, and the page behind it continues to operate.
     <Dialog.Root open={open} onOpenChange={(next) => setOpen(next)} modal={!side} disablePointerDismissal={side}>
-      {trigger ? <Dialog.Trigger ref={triggerRef} render={trigger} /> : null}
+      {trigger ? <Dialog.Trigger ref={triggerRef} render={<TriggerElement element={trigger} />} /> : null}
       <span ref={anchor} hidden />
       <Dialog.Portal
         container={portalContainer ?? undefined}
