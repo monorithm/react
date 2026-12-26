@@ -1,18 +1,14 @@
 // The own error of a field, for a text that has no value: the date picker, the phone field, and the address field. An error
 // shows after the user moves away and when the form sends, never at a key. A form with such a text does not send: the app
 // gets an empty value, thus it cannot know that the text of the user is lost.
-import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
-import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
+import { treeOf, useFormReset } from '@monorithm/react/hooks/use-form-reset'
+import { hasFocus } from './combobox.control'
 
 /** True for the Form of the language: it shows its own summary, and the summary takes the focus. */
 export const hasSummary = (form: Element): boolean => form.getAttribute('data-mono') === 'form'
 
-/** The document, or the shadow root that has the field: the event submit and the event reset do not go out of a shadow root. */
-function treeOf(element: Element | null): Document | ShadowRoot {
-  const root = element?.getRootNode()
-  return root?.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? (root as ShadowRoot) : (element?.ownerDocument ?? document)
-}
 /** The form of the field, as the browser finds it. */
 export const formOf = (element: Element | null, form: string | undefined): Element | null | undefined =>
   form === undefined ? element?.closest('form') : treeOf(element).getElementById(form)
@@ -91,6 +87,12 @@ export function useResetting(root: RefObject<Element | null>, form?: string): ()
 export interface TextError {
   /** The text is wrong, and the user knows it: the error shows. */
   shown: boolean
+  /** The error of the app, when it can show. While the user types, it can only stay or go away (form/error-time). */
+  given: ReactNode
+  /** The user changes the text. */
+  edit: () => void
+  /** The user ends the edit, and the focus stays in the field: Enter. */
+  rest: () => void
   /** Examines the text: the user moved away from the field. */
   examine: () => void
   /** Removes the error, for example at a key that corrects the text. */
@@ -103,12 +105,19 @@ export interface TextErrorOptions {
   input: RefObject<HTMLElement | null>
   /** The field has a text, and the text gives no value. */
   wrong: boolean
+  /** The error of the app for the current value. An error for a different value does not show, for example with a wrong text. */
+  error?: ReactNode
   form?: string
 }
 
 /** The state of the error of a text that has no value. */
-export function useTextError({ root, input, wrong, form }: TextErrorOptions): TextError {
+export function useTextError({ root, input, wrong, error, form }: TextErrorOptions): TextError {
   const [examined, setExamined] = useState(false)
+  // From a key to the end of the edit: the blur, Enter, or the send. An error that comes in this time waits.
+  const [edits, setEdits] = useState(false)
+  const [gives, setGives] = useState(Boolean(error))
+  const given = edits && !gives ? undefined : error
+  if (gives !== Boolean(given)) setGives(!gives)
   const afterPress = useAfterPress()
   const resetting = useResetting(root, form)
   const latest = useRef(wrong)
@@ -116,10 +125,18 @@ export function useTextError({ root, input, wrong, form }: TextErrorOptions): Te
     latest.current = wrong
   })
   // The error of a value that stays also goes away, for example of a first date that a new limit removed.
-  useFormReset(root, () => setExamined(false), form)
+  useFormReset(
+    root,
+    () => {
+      setExamined(false)
+      setEdits(false)
+    },
+    form,
+  )
   useFormCheck(
     root,
     () => {
+      setEdits(false)
       if (wrong) setExamined(true)
       return wrong && input.current
     },
@@ -127,7 +144,15 @@ export function useTextError({ root, input, wrong, form }: TextErrorOptions): Te
   )
   return {
     shown: examined && wrong,
-    examine: () => afterPress(() => setExamined(latest.current && !resetting())),
+    given,
+    // Autofill also changes a field with no focus: then no blur ends the edit.
+    edit: () => setEdits(input.current !== null && hasFocus(input.current)),
+    rest: () => setEdits(false),
+    examine: () =>
+      afterPress(() => {
+        setExamined(latest.current && !resetting())
+        setEdits(false)
+      }),
     clear: () => setExamined(false),
   }
 }

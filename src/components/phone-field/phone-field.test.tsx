@@ -722,6 +722,55 @@ describe('PhoneField', () => {
     expect(part('error')?.textContent).toMatch(/^Enter /)
   })
 
+  it('phone-field/error-timing: the error of the app does not come back at a key; it waits for the end of the edit', async () => {
+    const user = userEvent.setup()
+    const refused = 'Use a different number'
+    const page = (error?: string) => <Phone defaultValue="+4930123456" error={error} />
+    const { rerender } = render(page(refused))
+    const error = () => part('error')?.textContent
+    // A number that stays complete keeps the error.
+    await user.type(input(), '7')
+    expect([input().value, error()]).toEqual(['30 1234567', refused])
+    await user.type(input(), '{Backspace>7/}')
+    await leave(user)
+    await waitFor(() => expect(error()).toMatch(/^Enter /))
+    await user.type(input(), '12345')
+    expect([sent(), error()]).toEqual(['+493012345', undefined])
+    // Also a number that is removed.
+    await user.clear(input())
+    expect(error()).toBeUndefined()
+    await user.type(input(), '3012345')
+    await leave(user)
+    await waitFor(() => expect(error()).toBe(refused))
+    // Enter ends the edit too: an app with no form asks its server at this key.
+    rerender(page())
+    await user.type(input(), '6{Enter}')
+    rerender(page(refused))
+    expect([document.activeElement, error()]).toEqual([input(), refused])
+    // Autofill changes a field with no focus, and no blur comes.
+    rerender(page())
+    await leave(user)
+    fireEvent.change(input(), { target: { value: '30 654321' } })
+    rerender(page(refused))
+    expect([sent(), error()]).toEqual(['+4930654321', refused])
+  })
+
+  it('phone-field/error-timing: after the form sends, the error of the server shows immediately, also with the focus in the field', async () => {
+    const user = userEvent.setup()
+    function App() {
+      const [error, setError] = useState<string>()
+      return (
+        <Form onSend={() => setError('Use a different number')}>
+          <Phone error={error} />
+        </Form>
+      )
+    }
+    render(<App />)
+    await user.type(input(), '30123456{Enter}')
+    await waitFor(() => expect(part('error')?.textContent).toBe('Use a different number'))
+    expect(document.activeElement).toBe(input())
+  })
+
   it('phone-field/incomplete: a form with a number that is not complete does not send, and the input gets the focus', async () => {
     const user = userEvent.setup()
     const onSend = vi.fn()
