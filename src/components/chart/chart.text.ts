@@ -9,6 +9,8 @@ export interface ChartMessages {
   table: string
   /** The name of the series that has the sixth and later series (chart/series-limit). */
   other: string
+  /** The total of the parts, for stacked bars: a column of the table, and a line of the value label. The default is "Total". */
+  total?: string
   /** The header of a series that is in Other: "Ferry (Other)" (chart/series-limit). */
   part: (series: string, other: string) => string
   /** The label of the projected values (chart/projected). */
@@ -32,11 +34,15 @@ export interface ChartMessages {
   change: (change: string, previous: string) => string
 }
 
-export const chartMessages: ChartMessages = {
+/** Each text has a default. */
+export type ChartTexts = Required<ChartMessages>
+
+export const chartMessages: ChartTexts = {
   view: 'View',
   chart: 'Chart',
   table: 'Table',
   other: 'Other',
+  total: 'Total',
   part: (series, other) => `${series} (${other})`,
   projected: 'Projected',
   noValue: 'No value',
@@ -51,31 +57,35 @@ export const chartMessages: ChartMessages = {
 }
 
 /**
- * The default summary, in English: the trend of the first series, the highest value, and the lowest value (chart/summary).
+ * The default summary, in English: the highest value and the lowest value, and for dates also the trend of the first series
+ * (chart/summary). For stacked bars, it tells these facts of the total (chart/stacked-total).
  * Give the summary of the app when the app has a different language, or when a different fact is more important.
  */
-export function summaryOf({ goal, ...facts }: SummaryFacts & { goal: { label: string; value: string } | null }): string {
-  return [...sentencesOf(facts), goal ? `${goal.label}: ${goal.value}.` : ''].filter(Boolean).join(' ')
+export function summaryOf({ goal, totals, ...facts }: Omit<SummaryFacts, 'noun'> & { goal: { label: string; value: string } | null; totals: (number | null)[] | null }): string {
+  const about = totals ? { series: [{ label: 'The total', values: totals }], noun: 'total' } : { series: facts.series, noun: 'value' }
+  return [...sentencesOf({ ...facts, ...about }), goal ? `${goal.label}: ${goal.value}.` : ''].filter(Boolean).join(' ')
 }
 
 interface SummaryFacts {
-  series: readonly PlotSeries[]
+  series: readonly Pick<PlotSeries, 'label' | 'values'>[]
+  /** The name of the numbers in the sentences: value or total. */
+  noun: string
   categories: readonly PlotCategory[]
   /** The text of a value with its unit. */
   value: (value: number) => string
   projectedFrom: number
 }
 
-function sentencesOf({ series, categories, value: text, projectedFrom }: SummaryFacts): string[] {
+function sentencesOf({ series, noun, categories, value: text, projectedFrom }: SummaryFacts): string[] {
   const one = series.length === 1
   const points = series.flatMap((s) => s.values.flatMap((value, i) => (value === null ? [] : [{ series: s.label, category: categories[i]!, value, i }])))
   const first = points[0]
   if (!first) return []
   const high = points.reduce((a, b) => (b.value > a.value ? b : a))
   const low = points.reduce((a, b) => (b.value < a.value ? b : a))
-  if (high.value === low.value) return [`Each value is ${text(high.value)}.`]
+  if (high.value === low.value) return [`Each ${noun} is ${text(high.value)}.`]
   const place = (p: typeof high) => [one ? '' : p.series, p.category.name, p.i >= projectedFrom ? 'projected' : ''].filter(Boolean).join(', ')
-  const sentences = [`The highest value is ${text(high.value)}: ${place(high)}.`, `The lowest value is ${text(low.value)}: ${place(low)}.`]
+  const sentences = [`The highest ${noun} is ${text(high.value)}: ${place(high)}.`, `The lowest ${noun} is ${text(low.value)}: ${place(low)}.`]
   // A trend needs a time: two actual values or more of the first series.
   const line = points.filter((p) => p.series === first.series && p.i < projectedFrom)
   const last = line[line.length - 1]

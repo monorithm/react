@@ -1,6 +1,8 @@
 // The data of the Chart (contract: ir/contracts/chart.json): the series and the group Other, the round steps of the value
 // axis, and the formats of the locale. The functions are pure. The positions are in percent of the plot, from its top
 // edge. Thus the marks need no measurement, also in a page from the server.
+import type { Positions } from './chart.motion'
+import { numberText } from '@monorithm/react/lib/true-minus'
 
 /** A category: a name, for example "Photos", or a date. The locale of the chart formats a date (chart/locale). */
 export type ChartCategory = string | Date
@@ -37,12 +39,25 @@ export interface PlotSeries {
 export const lowest = (values: readonly number[]): number => values.reduce((a, b) => (b < a ? b : a), Infinity)
 export const highest = (values: readonly number[]): number => values.reduce((a, b) => (b > a ? b : a), -Infinity)
 
-/** The missing value: null, or a value that is not a number (chart/missing). */
-export const clean = (value: number | null | undefined): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+/** The largest size of a value. With larger numbers, a sum or a step of the axis can be infinite. No real data has such a value. */
+const LARGEST = 1e300
+
+/** The missing value: null, a value that is not a number, or a value that is too large (chart/missing). */
+export const clean = (value: number | null | undefined): number | null => (typeof value === 'number' && Math.abs(value) <= LARGEST ? value : null)
 
 const cleanSeries = (series: ChartSeries, count: number): (number | null)[] => Array.from({ length: count }, (_, i) => clean(series.values[i]))
 
-const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0)
+/**
+ * The sum, with no noise of the calculation: 10.1 + 20.2 is 30.3, and 0.3 - 0.1 - 0.2 is 0, not a very small number below zero.
+ * The sum has 15 digits, counted from the first digit of the sizes of the values. A whole number keeps all its digits.
+ */
+export function sum(values: readonly number[]): number {
+  const total = values.reduce((a, b) => a + b, 0)
+  const size = values.reduce((a, b) => a + Math.abs(b), 0)
+  const digits = 14 - Math.floor(Math.log10(size))
+  // The platform writes 100 digits or less. The + 0 removes the sign of zero.
+  return (digits > 0 && digits <= 100 ? Number(total.toFixed(digits)) : total) + 0
+}
 
 /**
  * The series of the plot, and the series that go into Other (chart/series-limit). The first five series keep their order
@@ -66,6 +81,42 @@ export function plotSeries(
     return present.length ? clean(otherValue(present)) : null
   })
   return { series: [...colored, { id: null, label: otherLabel, slot: MAX_SERIES, values }], rest }
+}
+
+/**
+ * The sums of stacked bars (chart/stacked). The ends are the values of the axis where a bar ends, above and below zero. The
+ * total of a category is the sum of its values, or null when it has no value (chart/stacked-negative).
+ */
+export function sumsOf(series: readonly PlotSeries[], count: number): { ends: number[]; totals: (number | null)[] } {
+  const bars = Array.from({ length: count }, (_, i) => series.map((s) => s.values[i]!).filter((v) => v !== null))
+  return {
+    ends: bars.flatMap((values) => [sum(values.filter((v) => v > 0)), sum(values.filter((v) => v < 0))]),
+    totals: bars.map((values) => (values.length ? sum(values) : null)),
+  }
+}
+
+/** The place of a part of a stacked bar, in percent of the plot: from the end of the part before it to its own end. */
+export interface PartPlace {
+  from: number
+  to: number
+}
+
+/**
+ * The parts of stacked bars (chart/stacked), one list for each series. The positions are those of the values alone: the
+ * distance from the baseline is the height of the part. The parts from zero up are on top of each other, and the parts below
+ * zero go down (chart/stacked-negative). In the motion, this is true in each frame: when one part changes, the other parts
+ * keep their heights, and no part hides a different part (chart/motion).
+ */
+export function stackOf({ base, series }: Positions): PartPlace[][] {
+  const [up, down]: [number[], number[]] = [[], []]
+  return series.map((ys) =>
+    ys.map((y, i) => {
+      const height = (y ?? base) - base
+      const side = height > 0 ? down : up
+      const from = side[i] ?? base
+      return { from, to: (side[i] = from + height) }
+    }),
+  )
 }
 
 export interface Scale {
@@ -214,13 +265,13 @@ function exactFormat({ step }: Scale, locale?: Intl.LocalesArgument, format: Int
   return { ...format, maximumFractionDigits: Math.max(usual, digits + 2) }
 }
 
-/** The formats of the values: the value, its change with a sign, and the label of the axis (chart/locale). */
+/** The formats of the values: the value, its change with a sign, and the label of the axis (chart/locale, chart/minus). */
 export function valueFormats(scale: Scale, locale?: Intl.LocalesArgument, format?: Intl.NumberFormatOptions, axis?: Intl.NumberFormatOptions) {
   const exact = exactFormat(scale, locale, format)
   const value = new Intl.NumberFormat(locale, exact)
   const change = new Intl.NumberFormat(locale, { ...exact, signDisplay: 'exceptZero' })
   const label = new Intl.NumberFormat(locale, axis ?? axisFormat(scale, format))
-  return { value: (v: number) => value.format(v), change: (v: number) => change.format(v), axis: (v: number) => label.format(v) }
+  return { value: (v: number) => numberText(value, v), change: (v: number) => numberText(change, v), axis: (v: number) => numberText(label, v) }
 }
 
 /**
