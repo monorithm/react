@@ -890,10 +890,15 @@ describe('DataTable', () => {
     expect(checkbox('Select INV-101').getAttribute('aria-checked')).toBe('true')
     // The release sends a click to the checkbox that is now below the finger. That click changes nothing, the next one does.
     fireEvent.pointerUp(checkbox('Select INV-101'), touch)
+    expect(fireEvent.touchEnd(item())).toBe(false)
+    // The release of a pen sends a click to the checkbox that is now below it. That click changes nothing, the next one does.
     fireEvent.click(checkbox('Select INV-101'))
     expect(checkbox('Select INV-101').getAttribute('aria-checked')).toBe('true')
     fireEvent.click(checkbox('Select INV-102'))
     expect(checkbox('Select INV-102').getAttribute('aria-checked')).toBe('true')
+    // The next touch of the same item makes its click.
+    fireEvent.pointerDown(item(), touch)
+    expect(fireEvent.touchEnd(item())).toBe(true)
     unmount()
     render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
     fireEvent.click(button('Select'))

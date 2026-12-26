@@ -140,15 +140,19 @@ const SLOP = 8
 const CLICK_AFTER = 400
 
 /**
- * A long press on an element with the attribute data-row (data-table/long-press). The handlers go on the list. The click
- * at the end of the press does not open the record, and it does not clear the checkbox that is now below the finger.
- * Thus the handlers stay while the user selects (choosing), but no new press starts.
+ * A long press on an element with the attribute data-row (data-table/long-press). The handlers go on the list.
+ *
+ * The end of the press does not open the record. It also does not press the checkbox or the bulk bar, which can be below the finger now.
+ * Without the default action of touchend, the browser makes no click. The pressed element gets this event, also when it is no longer in
+ * the page. A pen can have no such event: for it, the list ignores the click. Thus the handlers stay while the user selects (choosing),
+ * but no new press starts.
  */
 export function useLongPress(onPress: (row: string) => void, enabled: boolean, choosing: boolean) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const start = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
   const ignoreUntil = useRef(0)
+  const touch = useRef<AbortController>(undefined)
   const stop = () => {
     clearTimeout(timer.current)
     start.current = null
@@ -164,13 +168,18 @@ export function useLongPress(onPress: (row: string) => void, enabled: boolean, c
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       const target = event.target as HTMLElement
       const row = target.closest<HTMLElement>('[data-row]')?.dataset.row
+      // A click after this event belongs to the new press.
       fired.current = false
+      ignoreUntil.current = 0
+      touch.current?.abort()
       if (choosing || event.pointerType === 'mouse' || !event.isPrimary || row === undefined || target.closest('[data-part="actions"]')) return
       start.current = { x: event.clientX, y: event.clientY }
       clearTimeout(timer.current)
       timer.current = setTimeout(() => {
         start.current = null
         fired.current = true
+        touch.current = new AbortController()
+        target.addEventListener('touchend', (end) => end.cancelable && end.preventDefault(), { signal: touch.current.signal })
         onPress(row)
       }, LONG_PRESS)
     },
