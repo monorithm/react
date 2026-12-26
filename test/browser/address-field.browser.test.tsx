@@ -19,20 +19,36 @@ beforeAll(async () => {
       rtl: at(20, 1900, 640, 'data-density="pointer" dir="rtl"'),
       light: at(700, 1900, 560, 'data-density="pointer" data-theme="light" class="bg-mono-bg"'),
       dark: at(20, 2900, 560, 'data-density="pointer" data-theme="dark" class="bg-mono-bg"'),
+      shadow: at(700, 2900, 560),
     },
     `
+import { useEffect, useRef, useState } from 'react'
 import { AddressField } from '@monorithm/react/components/address-field'
 const formats = [{
   country: 'US',
   parts: [
     { part: 'name', label: 'Full name', width: 'half' }, { part: 'phone', label: 'Phone number', width: 'half' },
     { part: 'line1', label: 'Street address' },
-    { part: 'city', label: 'City', width: 'third', suggestions: ['North', 'South'] }, { part: 'region', label: 'State', width: 'third' }, { part: 'postalCode', label: 'ZIP code', width: 'third', fill: () => new Promise((resolve) => { window.answer = resolve }) },
+    { part: 'city', label: 'City', width: 'third', suggestions: ['North', 'South'] }, { part: 'region', label: 'State', width: 'third' }, { part: 'postalCode', label: 'ZIP code', width: 'third', fill: () => new Promise((resolve) => { window.answer = resolve; window.searches = (window.searches ?? 0) + 1 }) },
   ],
   lines: ['{name}'],
 }]
 const one = () => <form onSubmit={(event) => { event.preventDefault(); window.sent = (window.sent ?? 0) + 1 }}><AddressField label="Address" formats={formats} locale="en-US" location={{ label: 'Location', pin: true, areas: [{ value: 'a', label: 'Harbor' }, { value: 'b', label: 'Old town' }] }} /><button type="submit" className="send">Continue</button></form>
-const cells = { wide: one(), narrow: one(), touch: one(), rtl: one(), light: one(), dark: one() }
+/** An app in a shadow root. It examines the city at each key. */
+function App() {
+  const [address, setAddress] = useState({ country: 'US', values: {} })
+  const { city } = address.values
+  return <AddressField label="Address" name="home" formats={formats} locale="en-US" value={address} onValueChange={setAddress} errors={{ city: city && city !== 'North' ? 'Not this city.' : undefined }} />
+}
+function Shadow() {
+  const host = useRef(null)
+  useEffect(() => {
+    const box = host.current.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'))
+    createRoot(box).render(<App />)
+  }, [])
+  return <div ref={host} />
+}
+const cells = { wide: one(), narrow: one(), touch: one(), rtl: one(), light: one(), dark: one(), shadow: <Shadow /> }
 `,
   )
 }, 60_000)
@@ -160,6 +176,34 @@ describe.concurrent('AddressField in Chrome', () => {
     expect(await pin.getAttribute('aria-checked')).toBe('true')
     // The error moves the control more than half of its height. Thus a press with no wait loses its click.
     expect((await distance()) - before).toBeGreaterThan(height / 2)
+  })
+
+  it('address-field/error-timing, address-field/fill: in a shadow root, the error of the app waits for the blur, and a text with no change starts no search', async ({ expect }) => {
+    const page = await client.open()
+    const errors = () => page.locator(`${part('shadow', 'city')} [data-part="error"]`).allTextContents()
+    const go = (name: string) => page.locator(`#shadow [name="home.${name}"]`).click()
+    // The user corrects the error of the empty city.
+    await go('city')
+    await go('postalCode')
+    await expect.poll(errors).toEqual(['Type a value.'])
+    await go('city')
+    await page.keyboard.type('Nor')
+    await page.waitForTimeout(50)
+    expect(await errors()).toEqual([])
+    await go('postalCode')
+    await expect.poll(errors).toEqual(['Not this city.'])
+    const searches = () => page.evaluate(() => (window as unknown as { searches?: number }).searches)
+    await page.keyboard.type('12345')
+    await go('line1')
+    await expect.poll(searches).toBe(1)
+    await page.evaluate(() => (window as unknown as { answer: (values: object) => void }).answer({}))
+    await go('postalCode')
+    await page.keyboard.press('End')
+    await page.keyboard.type('6')
+    await page.keyboard.press('Backspace')
+    await go('line1')
+    await page.waitForTimeout(100)
+    expect(await searches()).toBe(1)
   })
 
   it('address-field/role: the texts have a contrast of 4.5 to 1 in the two themes', async () => {

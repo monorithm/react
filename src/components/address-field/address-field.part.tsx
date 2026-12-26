@@ -92,13 +92,19 @@ export function AddressPartField({ part, address, messages, locale, error, group
   // address-field/focus-stays: a suggestion with the focus stays while the address is disabled.
   const { held, follow } = useHeldFocus(disabled ?? false)
   const suggestions = disabled && !held ? [] : listOf(part.suggestions, values)
+  const own = address.shown.includes(id) ? partError(part, value, values, messages) : undefined
+  // address-field/error-timing: the user corrected the error of the part. No new error shows at a key, thus the error of the app
+  // waits for the end of the edit.
+  const [corrects, setCorrects] = useState(false)
+  const waits = own === undefined && corrects && address.edited === id
+  if (corrects !== (own !== undefined || waits)) setCorrects(!corrects)
   const focus = address.focusOf(id)
   const change = (text: string) => address.changePart(id, text)
   const shared = {
     label: part.label,
     help: part.help,
     placeholder: part.placeholder,
-    error: (address.shown.includes(id) ? partError(part, value, values, messages) : undefined) ?? error,
+    error: own ?? (waits ? undefined : error),
     optional: part.optional,
     optionalLabel: messages.optional,
     required: !part.optional,

@@ -3,7 +3,7 @@
 import { type FocusEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
-import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
+import { treeOf, useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { FOCUSABLE, nearestFocusable, useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { type ComboboxControlProps, useGroupFocus, useSame } from '../combobox/combobox.control'
 import { hasSummary, useFormCheck, useResetting } from '../combobox/combobox.error'
@@ -60,6 +60,8 @@ export interface AddressState extends Pick<Errors, 'shown' | 'sent'> {
   phone: number
   /** The number of the different addresses that the app gave. A location request is for one address only. */
   source: number
+  /** The part that the user edits now: from a change with the focus in it, until the focus goes out of it or the form sends. */
+  edited: string | null
   changeCountry: (country: string) => void
   changePart: (name: string, text: string) => void
   changeLocation: (location: AddressFieldValue['location']) => void
@@ -219,13 +221,15 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
 
   // The parts that changed in this task. A person changes one part in a task. Autofill changes more: its city is of its region.
   const together = useRef(new Set<string>())
+  const [edited, setEdited] = useState<string | null>(null)
   const changePart = (name: string, text: string) => {
     const { country: region, values } = latest.current
     if (text === (values[name] ?? '') || resetting()) return
     // address-field/fill: an answer for the old text is late.
     stopSearch(searches.current[`${region} ${name}`])
-    // A press on a suggestion can change a part that does not have the focus: this is its text before the change.
-    if (!cellOf(name)?.contains(document.activeElement)) entered.current[name] = values[name] ?? ''
+    // A press on a suggestion, or autofill, can change a part that does not have the focus: this is its text before the change.
+    if (inside.current === name) setEdited(name)
+    if (!hasFocus(name)) entered.current[name] = values[name] ?? ''
     if (together.current.size === 0) setTimeout(() => together.current.clear())
     together.current.add(name)
     tell(withTexts(latest.current, { [name]: text }, (other) => together.current.has(other)))
@@ -268,6 +272,9 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   }
 
   const cellOf = (name: string | null | undefined) => [...(root.current?.children ?? [])].find((cell) => cell.getAttribute('data-name') === name)
+  const hasFocus = (name: string) => cellOf(name)?.contains(treeOf(root.current).activeElement) === true
+  /** The part with the focus, also while the focus is in its list. The list is not in the address. */
+  const inside = useRef<string | null>(null)
   const group = useGroupFocus(props)
   // address-field/focus-stays: the nearest part, or the country when the part is not in the new country.
   // In a disabled address, the two can be off: then the focus goes to the next control of the page.
@@ -275,10 +282,11 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
 
   /** address-field/error-timing: the error of one part, after its blur. */
   const examine = (name: string) => {
+    // The press was on the label of the part, and the focus is in the part again.
+    if (hasFocus(name)) return
+    setEdited((now) => (now === name ? null : now))
     // address-field/reset: the press was on the reset button.
     if (resetting() || disabled || errors.shown.includes(name) || !wrongOf(latest.current).includes(name)) return
-    // The press was on the label of the part, and the focus is in the part again.
-    if (cellOf(name)?.contains(document.activeElement)) return
     setErrors((now) => ({ ...now, shown: [...now.shown, name] }))
   }
   // The functions of the last render, for the work that waits: the end of a press, and the answer of a search.
@@ -294,11 +302,14 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
     return {
       onFocus: (event: FocusEvent<HTMLElement>) => {
         if (!within(event)) entered.current[name] = latest.current.values[name] ?? ''
+        inside.current = name
         part.onFocus?.(event)
       },
       onBlur: (event: FocusEvent<HTMLElement>) => {
         part.onBlur?.(event)
         if (within(event)) return
+        // A part with a list tells its blur after the list is closed. The focus can already be in a different part.
+        if (inside.current === name) inside.current = null
         search(name)
         afterPress(() => live.current.examine(name))
       },
@@ -310,6 +321,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
   useFormCheck(
     root,
     (owner) => {
+      setEdited(null)
       // address-field/fill: an answer that waits for the end of this press comes before the check.
       const waiting = Object.values(searches.current).filter((run) => run.state === 'runs' && run.write)
       if (waiting.length > 0) flushSync(() => waiting.forEach((run) => run.write?.()))
@@ -350,6 +362,7 @@ export function useAddress(props: AddressFieldProps, texts: PartErrors, root: Re
     round,
     phone,
     source,
+    edited,
     changeCountry,
     changePart,
     changeLocation: (location) => {
