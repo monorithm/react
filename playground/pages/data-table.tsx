@@ -1,4 +1,4 @@
-// The page of the Data table: the full table, the list layout, the states, and a table with only a few parts.
+// The page of the Data table: the full table, the tablet and the list layouts, the states, and a table with only a few parts.
 import { useState } from 'react'
 import { IconBox, IconExport } from '@monorithm/react/icons'
 import { Button } from '@monorithm/react/components/button'
@@ -49,6 +49,18 @@ const columns: DataTableColumn<Invoice>[] = [
   { id: 'items', header: 'Items', type: 'number', value: (r) => r.items, optional: true },
   { id: 'total', header: 'Total', type: 'amount', value: (r) => r.total, sortable: true },
 ]
+
+/** In the tablet layout, the date goes below the invoice, and the number of items has no place. */
+const tablet = columns.map((c): DataTableColumn<Invoice> => (c.id === 'day' ? { ...c, place: { tablet: 'below' } } : c.id === 'items' ? { ...c, place: { tablet: 'none' } } : c))
+
+/** Two years, a credit, and names with other letters: search for "lodz" or "sorby". */
+const credits: Invoice[] = [
+  ['Caf\u00e9 Central', '2026-10-28', 124000],
+  ['\u0141\u00f3d\u017a Textile School', '2026-10-05', -8950],
+  ['S\u00f8rby Studio', '2026-01-02', 32000],
+  ['North Library', '2025-12-30', 45750],
+  ['Garden Studio', '2025-10-28', -2100],
+].map(([client, day, minor], i) => ({ id: `INV-${1128 - i}`, client: String(client), day: String(day), status: statuses[i] as string, items: i + 1, total: { minor: Number(minor), currency: 'EUR' } }))
 
 const base = {
   label: 'Invoices',
@@ -107,6 +119,9 @@ export default function DataTablePage() {
           }
         />
       </div>
+      <Section title="The tablet layout" column>
+        <DataTable {...base} {...actions} label="Invoices, tablet layout" layout="tablet" columns={tablet} rows={credits} defaultView={{ ...base.defaultView, search: 'o' }} />
+      </Section>
       <Section title="The list layout" column>
         <DataTable {...base} {...actions} label="Invoices, list layout" layout="list" />
       </Section>

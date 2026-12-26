@@ -18,6 +18,7 @@ export type {
   DataTableSort,
   DataTableStatus,
   DataTableStatusColumn,
+  DataTableTabletPlace,
   DataTableTextColumn,
   DataTableView,
 } from './data-table.types'

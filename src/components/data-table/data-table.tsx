@@ -20,13 +20,15 @@ import {
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { usePlainCopy } from '@monorithm/react/hooks/use-plain-copy'
 import { cx } from '@monorithm/react/lib/cx'
+import { fold, words } from '@monorithm/react/lib/match'
 import { Button } from '../button/button'
 import { Menu } from '../menu/menu'
 import { IconCheck } from '@monorithm/react/icons'
 import { ColumnsMenu } from './data-table.columns'
-import { formatNumber } from './data-table.format'
-import { keepHidden, readHidden, useControlled, useScrolls } from './data-table.hooks'
+import { type DateContext, formatAmount, formatDate, formatNumber } from './data-table.format'
+import { keepHidden, readHidden, useControlled, useCurrentYear, useScrolls } from './data-table.hooks'
 import { type DataTableMessages, englishMessages } from './data-table.messages'
 import { ListRows } from './data-table.list'
 import {
@@ -43,13 +45,14 @@ import {
   searchRows,
   sortRows,
   statusColumn,
+  tabletColumns,
   visibleColumns,
 } from './data-table.model'
 import { LoadMore, Pager } from './data-table.pager'
 import type { DataTableRowActions } from './data-table.rows'
 import { TableMessage } from './data-table.state'
 import { TableRows } from './data-table.table'
-import { BulkBar, type DataTableLayout, SearchField, StatusFilter } from './data-table.toolbar'
+import { BulkBar, type DataTableForm, type DataTableLayout, SearchField, StatusFilter } from './data-table.toolbar'
 import type { DataTableBulkAction, DataTableColumn, DataTableDirection, DataTableEmpty, DataTableRemote, DataTableView } from './data-table.types'
 import { chipRow, container, endControls, heading, toolbar, viewport } from './data-table.variants'
 
@@ -77,6 +80,17 @@ export interface DataTableProps<Row> {
    * it when a server renders the page: the locale of the server can be different.
    */
   locale?: Intl.LocalesArgument
+  /**
+   * The time zone of the dates with a time, for example "Africa/Accra". The default is that of the platform. Always give it when
+   * a server renders the page: the time zone of the server can be different.
+   */
+  timeZone?: string
+  /**
+   * The time of the server render, for the current year (data-table/current-year). The first render in the browser uses it too,
+   * thus the two write the same text. After that, the table uses the clock of the device. With no value, each date of the
+   * server render has its year.
+   */
+  now?: Date | number
   /** The search field. The default is true when a text column exists. */
   searchable?: boolean
   searchPlaceholder?: string
@@ -93,7 +107,10 @@ export interface DataTableProps<Row> {
   /** The view at the start, when the table keeps it. */
   defaultView?: Partial<DataTableView>
   onViewChange?: (view: DataTableView) => void
-  /** The server does the search, the filter, the sort, and the pages. */
+  /**
+   * The server does the search, the filter, the sort, and the pages. The table puts a mark on each word of the search in the text
+   * columns (data-table/match-sign). Give `searchable: false` to a column that the server does not search.
+   */
   remote?: DataTableRemote
   /** With remote, in the list layout: called to add the next rows to `rows`. */
   onLoadMore?: () => void
@@ -119,7 +136,7 @@ export interface DataTableProps<Row> {
   toolbar?: ReactNode
   /** The numbers of rows on a page. The first one is the default (data-table/pages). */
   pageSizes?: readonly number[]
-  /** The layout. With no value, the width of the window sets it (data-table/list). */
+  /** The layout. With no value, the width of the window sets it (data-table/list, data-table/tablet). */
   layout?: DataTableLayout
   /** The largest height of the box of the rows. The default is 520 px. "none" shows all the rows of the page. */
   maxHeight?: string
@@ -135,6 +152,8 @@ export interface DataTableProps<Row> {
   ref?: Ref<HTMLDivElement>
 }
 
+/** On paper, the tablet layout is the full table (data-table/tablet). */
+const BELOW_DESKTOP = `screen and ${media.belowDesktop}`
 const START: DataTableView = { search: '', status: null, sort: null, page: 1, pageSize: 0, hidden: [] }
 const DIRECTIONS: readonly DataTableDirection[] = ['descending', 'ascending']
 /** The attributes data-* and aria-* of the app: they go to the root. */
@@ -143,7 +162,7 @@ const attributesOf = (props: object) => Object.fromEntries(Object.entries(props)
 const SKELETONS = 11
 
 export function DataTable<Row>(props: DataTableProps<Row>) {
-  const { label, rows, rowId, columns, locale, remote, bulkActions = [], rowActions, pageSizes = PAGE_SIZES, storageKey } = props
+  const { label, rows, rowId, columns, locale, timeZone, remote, bulkActions = [], rowActions, pageSizes = PAGE_SIZES, storageKey } = props
   // With remote, the server can tell that there are rows, and the rows of this page are not there: they load.
   const isWaiting = props.state !== 'loading' && props.state !== 'error' && rows.length === 0 && remote !== undefined && remote.total > 0
   const state = isWaiting ? 'loading' : (props.state ?? 'ready')
@@ -153,7 +172,12 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   // After Load more, the focus goes to the first new row, when the row is there.
   const newRow = useRef<number | null>(null)
   const narrow = useMediaQuery(media.belowTablet)
-  const layout = props.layout ?? (narrow ? 'list' : 'table')
+  const belowDesktop = useMediaQuery(BELOW_DESKTOP)
+  const isPaper = useMediaQuery('print')
+  const place = props.layout === 'tablet' && isPaper ? 'table' : (props.layout ?? (narrow ? 'list' : belowDesktop ? 'tablet' : 'table'))
+  const compact = place === 'tablet'
+  const layout: DataTableForm = place === 'list' ? 'list' : 'table'
+  const year = useCurrentYear(locale, timeZone, props.now)
   const format = (value: number) => formatNumber(value, locale)
   const text = useMemo(() => ({ ...englishMessages((value) => formatNumber(value, locale)), ...props.messages }), [locale, props.messages])
 
@@ -177,7 +201,8 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
 
   // The rows. The server did the work, or the table does it here.
   const status = statusColumn(columns)
-  const found = useMemo(() => (remote ? rows : searchRows(rows, columns, view.search)), [remote, rows, columns, view.search])
+  const query = fold(view.search.trim())
+  const found = useMemo(() => (remote ? rows : searchRows(rows, columns, query)), [remote, rows, columns, query])
   const matched = useMemo(() => {
     if (remote) return rows
     const some = view.status === null || !status ? found : found.filter((row) => status.value(row) === view.status)
@@ -317,8 +342,11 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   const announced = [message ? message.message.title : range, bulk ? text.selected(selected.length) : ''].filter(Boolean).join('. ')
 
   // The controls of the toolbar.
-  const columnsShown = visibleColumns(columns, view.hidden)
-  const optional = optionalColumns(columns)
+  const visible = visibleColumns(columns, view.hidden)
+  const columnsShown = compact ? tabletColumns(visible, 'column') : visible
+  // data-table/tablet: a column with no place there is not in the Columns menu, because a change of it shows nothing.
+  const away = compact ? tabletColumns(columns, 'none') : []
+  const optional = optionalColumns(columns).filter((column) => !away.includes(column))
   const sortable = columns.filter(canSort)
   const statuses = chipsOf(status)
   const searchable = props.searchable ?? columns.some((c) => c.type === 'text' && c.searchable !== false)
@@ -342,6 +370,23 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     change({ hidden })
   }
 
+  // data-table/tablet-sort: the list layout has no headers. The tablet layout has this menu only when a column that can sort
+  // has no header there.
+  const headers = compact ? tabletColumns(columns, 'column') : layout === 'table' ? columns : []
+  const sortMenu = sortable.some((column) => !headers.includes(column)) ? (
+    <Menu
+      label={text.sort}
+      aria-describedby={view.sort ? captionId : undefined}
+      items={sortable.flatMap((column) =>
+        DIRECTIONS.map((direction) => ({
+          label: text.sortOption(column.header, direction),
+          icon: view.sort?.column === column.id && view.sort.direction === direction ? <IconCheck /> : <span />,
+          onSelect: () => sortBy({ column: column.id, direction }),
+        })),
+      )}
+    />
+  ) : null
+
   const controls = (
     <>
       {title ? <span className={heading}>{title}</span> : null}
@@ -351,8 +396,9 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
       {layout === 'table' ? (
         <>
           {chips}
-          {props.toolbar || optional.length > 0 ? (
+          {sortMenu || props.toolbar || optional.length > 0 ? (
             <span className={endControls}>
+              {sortMenu}
               {props.toolbar}
               {optional.length > 0 ? <ColumnsMenu label={text.columns} columns={optional} hidden={view.hidden} onToggle={toggleColumn} emit={emit} /> : null}
             </span>
@@ -360,19 +406,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         </>
       ) : (
         <>
-          {sortable.length > 0 ? (
-            <Menu
-              label={text.sort}
-              aria-describedby={view.sort ? captionId : undefined}
-              items={sortable.flatMap((column) =>
-                DIRECTIONS.map((direction) => ({
-                  label: text.sortOption(column.header, direction),
-                  icon: view.sort?.column === column.id && view.sort.direction === direction ? <IconCheck /> : <span />,
-                  onSelect: () => sortBy({ column: column.id, direction }),
-                })),
-              )}
-            />
-          ) : null}
+          {sortMenu}
           {selectable ? (
             <Button aria-pressed={choosing} onClick={() => setSelecting(!selecting)}>
               {text.select}
@@ -383,7 +417,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
       )}
     </>
   )
-  const empty = !title && !searchable && !props.toolbar && (layout === 'table' ? !chips && optional.length === 0 : sortable.length === 0 && !selectable)
+  const empty = !title && !searchable && !props.toolbar && !sortMenu && (layout === 'table' ? !chips && optional.length === 0 : !selectable)
   const sortedColumn = columns.find((c) => c.id === view.sort?.column)
 
   const shared = {
@@ -391,8 +425,9 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     columns: columnsShown,
     rows: shown,
     rowId,
-    rowName: props.rowName ?? ((row: Row) => nameOf(columns[0], row)),
-    locale,
+    rowName: props.rowName ?? ((row: Row) => nameOf(columns[0], row, locale, { timeZone, year })),
+    // data-table/match-sign: the server can search for each word of the query. The table itself searches for the full query.
+    context: { locale, timeZone, year, marks: remote ? words(view.search) : query ? [query] : [] },
     text,
     sort: view.sort,
     skeletons: state !== 'loading' ? 0 : what === last.what ? last.count : Math.min(view.pageSize, last.count),
@@ -455,6 +490,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         {layout === 'table' ? (
           <TableRows
             {...shared}
+            below={compact ? tabletColumns(visible, 'below') : []}
             captionId={captionId}
             sorted={sortedColumn}
             onSort={(column) => {
@@ -532,16 +568,23 @@ function triggerOf(element: Element): Element | null {
 }
 
 /** The text of the first column: the name of a row. */
-function nameOf<Row>(column: DataTableColumn<Row> | undefined, row: Row): string {
+function nameOf<Row>(column: DataTableColumn<Row> | undefined, row: Row, locale: Intl.LocalesArgument, dates: DateContext): string {
   if (!column || column.type === 'custom') return ''
+  if (column.type === 'text') return column.value(row) ?? ''
+  if (column.type === 'status') return column.statuses.find(({ value }) => value === column.value(row))?.label ?? ''
+  if (column.type === 'amount') {
+    const amount = column.value(row)
+    return amount ? formatAmount(amount, locale) : ''
+  }
   const value = column.value(row)
-  return value === null || value === undefined ? '' : typeof value === 'object' && 'minor' in value ? String(value.minor) : String(value)
+  if (value === null || value === undefined) return ''
+  return column.type === 'number' ? formatNumber(value as number, locale, column.format) : (formatDate(value, locale, column.format, dates)?.text ?? '')
 }
 
 interface BoxProps {
   box: RefObject<HTMLDivElement | null>
   label: string
-  layout: DataTableLayout
+  layout: DataTableForm
   busy: boolean
   maxHeight?: string
   children: ReactNode
@@ -554,6 +597,8 @@ interface BoxProps {
 function Box({ box, label, layout, busy, maxHeight, children }: BoxProps) {
   const scrolls = useScrolls(box, layout === 'table')
   const afterPress = useAfterPress()
+  // data-table/minus: a program that gets a copy of the rows reads each negative number.
+  usePlainCopy(box)
   return (
     <div
       ref={box}

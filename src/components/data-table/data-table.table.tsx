@@ -6,13 +6,14 @@ import { cx } from '@monorithm/react/lib/cx'
 import { Checkbox } from '../checkbox/checkbox'
 import { Menu } from '../menu/menu'
 import { SkeletonShape } from '../progress/progress.skeleton'
-import { alignOf, CellValue } from './data-table.cell'
+import { alignOf, CellValue, inLine, NamedValue, SkeletonBadge } from './data-table.cell'
 import { canSort } from './data-table.model'
 import type { RowsProps } from './data-table.rows'
 import type { DataTableColumn } from './data-table.types'
 import {
   actionsCell,
   align,
+  belowLine,
   cell,
   cellLink,
   cellPadding,
@@ -23,15 +24,20 @@ import {
   selectBoxHeader,
   selectCell,
   skeleton,
+  skeletonBelow,
   sortArrow,
   sortButton,
   sortSide,
+  stack,
+  stackLink,
   stay,
   table,
   wrapHeader,
 } from './data-table.variants'
 
 interface TableProps<Row> extends RowsProps<Row> {
+  /** The columns that show below the identifier: only in the tablet layout (data-table/tablet). */
+  below: readonly DataTableColumn<Row>[]
   /** The sorted column. The user can hide it, and the caption still tells the sort (data-table/role). */
   sorted: DataTableColumn<Row> | undefined
   onSort: (column: string) => void
@@ -40,7 +46,7 @@ interface TableProps<Row> extends RowsProps<Row> {
 }
 
 export function TableRows<Row>(props: TableProps<Row>) {
-  const { label, columns, rows, rowId, rowName, locale, text, sort, sorted, skeletons, selectable, isSelected, onSelect, rowActions, onRowOpen } = props
+  const { label, columns, below, rows, rowId, rowName, context, text, sort, sorted, skeletons, selectable, isSelected, onSelect, rowActions, onRowOpen } = props
   const chosen = rows.filter((r) => isSelected(rowId(r))).length
   // The identifier stays at the start side, after the checkbox (data-table/header).
   const stays = (i: number) => (i === 0 ? cx(selectable ? stay.after : stay.select, stay.edge) : undefined)
@@ -114,13 +120,33 @@ export function TableRows<Row>(props: TableProps<Row>) {
               ) : null}
               {columns.map((column, i) => {
                 const value = (
-                  <CellValue column={column} row={record} locale={locale} noValue={text.noValue} first={i === 0} onOpen={onRowOpen} linkClass={cellLink} wraps={i === 0} />
+                  <CellValue column={column} row={record} context={context} noValue={text.noValue} first={i === 0} onOpen={onRowOpen} linkClass={below.length === 0 ? cellLink : stackLink} wraps={i === 0} />
                 )
                 const look = cx(cell, cellPadding, align[alignOf(column)], i === 0 && cx(stay.cell, stays(i), 'font-mono-regular'))
                 // data-table/role: the identifier is the header of its row.
                 return i === 0 ? (
-                  <th key={column.id} scope="row" data-part="identifier" className={look}>
-                    {value}
+                  <th
+                    key={column.id}
+                    scope="row"
+                    // data-table/tablet: a screen reader can repeat the header of a row. Its short name has no line below it.
+                    abbr={below.length === 0 ? undefined : rowName(record) || undefined}
+                    data-part="identifier"
+                    className={look}
+                  >
+                    {/* data-table/tablet: the link is the same element in each layout, thus it keeps the focus. These are not div
+                        elements, because Firefox puts a new line into a copy for each div, also in the table layout. */}
+                    <span className={below.length === 0 ? 'contents' : stack}>
+                      {value}
+                      {below.length === 0 ? null : (
+                        <span data-part="below" className={belowLine}>
+                          {inLine(below, (other) => (
+                            <NamedValue column={other} separator={text.separator}>
+                              <CellValue column={other} row={record} context={context} noValue={text.noValue} asText />
+                            </NamedValue>
+                          ))}
+                        </span>
+                      )}
+                    </span>
                   </th>
                 ) : (
                   <td key={column.id} className={look}>
@@ -140,9 +166,19 @@ export function TableRows<Row>(props: TableProps<Row>) {
         {Array.from({ length: skeletons }, (_, r) => (
           <tr key={r} aria-hidden="true" data-part="skeleton">
             {selectable ? <td className={cx(cell, selectCell)} /> : null}
-            {columns.map((column) => (
+            {columns.map((column, i) => (
               <td key={column.id} className={cx(cell, cellPadding)}>
-                <SkeletonShape className={skeleton[alignOf(column)]} />
+                {i === 0 && below.length > 0 ? (
+                  <div className={stack}>
+                    <SkeletonShape className={skeleton.start} />
+                    <div className={skeletonBelow.line}>
+                      <SkeletonShape className={skeletonBelow.shape} />
+                      {below.some((other) => other.type === 'status') ? <SkeletonBadge /> : null}
+                    </div>
+                  </div>
+                ) : (
+                  <SkeletonShape className={skeleton[alignOf(column)]} />
+                )}
               </td>
             ))}
             {rowActions ? <td className={cx(cell, actionsCell)} /> : null}

@@ -11,6 +11,11 @@ export interface DataTableAmount {
 /** The place of a value in an item of the list layout (data-table/list). */
 export type DataTablePlace = 'title' | 'status' | 'detail' | 'value' | 'none'
 
+/**
+ * The place of a column in the tablet layout (data-table/tablet): its own column, the line below the identifier, or no place.
+ */
+export type DataTableTabletPlace = 'column' | 'below' | 'none'
+
 interface ColumnBase {
   /** The key of the column, for the sort and for the hidden columns. */
   id: string
@@ -25,10 +30,15 @@ interface ColumnBase {
   /** The width of the column, for example "180px". With no value, the content sets it. */
   width?: string
   /**
-   * The place in an item of the list layout. The default: the first column is the title, a status is the status, the
-   * first amount is the value, and the others are details.
+   * The place in the two layouts with less space, for example `{ list: 'detail', tablet: 'below' }`. A name alone is the place
+   * in the list layout. The defaults:
+   * - list: the first column is the title, a status is the status, the first amount is the value, and the others are details.
+   * - tablet: each column has its own column. The first column always has it, because it identifies the row.
+   *
+   * Outside its own column, a value is a text: a link of the column does not show, because the identifier is the link of the
+   * row. The line below the identifier is for values: a status makes each row higher, and a control needs its own column.
    */
-  place?: DataTablePlace
+  place?: DataTablePlace | { list?: DataTablePlace; tablet?: DataTableTabletPlace }
 }
 
 /** A text. The first column of a table is a text with a link: the identifier (data-table/row). */
@@ -44,7 +54,7 @@ export interface DataTableTextColumn<Row> extends ColumnBase {
    * cut a long content here: it stays at the start side, over the other columns (data-table/header).
    */
   cell?: (row: Row) => ReactNode
-  /** false: the search does not read this column. */
+  /** false: the search does not read this column, and its text gets no mark (data-table/match-sign). */
   searchable?: boolean
   /** The text is a code, for example the number of an order: it has the font of the code (data-table/values). */
   code?: boolean
@@ -65,11 +75,15 @@ export interface DataTableAmountColumn<Row> extends ColumnBase {
 
 /**
  * A date. A text with no time, for example "2026-10-28", is a day with no time zone. The time zone of a date with a time is
- * that of the platform. When a server renders the page, give the format a timeZone.
+ * that of the table, or that of the format.
  */
 export interface DataTableDateColumn<Row> extends ColumnBase {
   type: 'date'
   value: (row: Row) => Date | number | string | null | undefined
+  /**
+   * The format of each date of the column. With no value, a date of the current year has no year: "28 Oct"
+   * (data-table/current-year). To show each year, give a format: `{ dateStyle: 'medium' }`.
+   */
   format?: Intl.DateTimeFormatOptions
 }
 
