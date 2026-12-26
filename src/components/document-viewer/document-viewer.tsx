@@ -12,6 +12,7 @@ import type { DocumentViewerPage } from './document-viewer.page'
 import { type DocumentViewerMessages, ENGLISH } from './document-viewer.messages'
 import { place, viewer } from './document-viewer.variants'
 import { cx } from '@monorithm/react/lib/cx'
+import { TriggerElement } from '@monorithm/react/lib/trigger-element'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 
@@ -112,7 +113,7 @@ export function DocumentViewer({
 
   return (
     <Dialog.Root open={open} onOpenChange={change}>
-      {trigger ? <Dialog.Trigger ref={triggerRef} render={trigger} /> : null}
+      {trigger ? <Dialog.Trigger ref={triggerRef} render={<TriggerElement element={trigger} />} /> : null}
       <Dialog.Portal data-theme={axes.theme} data-density={axes.density} data-motion={axes.motion} lang={axes.lang} dir={axes.dir}>
         <Dialog.Backdrop data-part="scrim" className={dialogScrim} />
         <Dialog.Viewport ref={placeRef} className={place}>

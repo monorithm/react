@@ -10,6 +10,7 @@ import { dialogContainer, dialogScrim, dialogViewport, type DialogVariant } from
 import { useCloseDrag } from '../bottom-sheet/bottom-sheet.close'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
+import { TriggerElement } from '@monorithm/react/lib/trigger-element'
 import { useBack } from '@monorithm/react/hooks/use-back'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
@@ -153,7 +154,7 @@ export function Dialog({
 
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => setOpen(next)}>
-      {trigger ? <AlertDialog.Trigger ref={triggerRef} render={trigger} /> : null}
+      {trigger ? <AlertDialog.Trigger ref={triggerRef} render={<TriggerElement element={trigger} />} /> : null}
       <AlertDialog.Portal data-theme={axes.theme} data-density={axes.density} data-motion={axes.motion} lang={axes.lang} dir={axes.dir}>
         <AlertDialog.Backdrop ref={scrimRef} data-part="scrim" className={dialogScrim} />
         <AlertDialog.Viewport
