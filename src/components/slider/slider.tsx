@@ -8,6 +8,7 @@ import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { numberText } from '@monorithm/react/lib/true-minus'
 import {
   sliderCarrier,
   sliderField,
@@ -174,7 +175,8 @@ export function Slider<Value extends SliderValue = number>({
   useLayoutEffect(readDirection, [])
 
   const number = typeof format === 'function' ? null : new Intl.NumberFormat(locale, format)
-  const text = (v: number): string => (typeof format === 'function' ? format(v) : (number as Intl.NumberFormat).format(v))
+  // slider/minus: a function of the app gives the full text.
+  const text = (v: number): string => (typeof format === 'function' ? format(v) : numberText(number as Intl.NumberFormat, v))
   const place = (v: number | undefined): number => (v !== undefined && max > min ? (v - min) / (max - min) : 0)
   const given = (next: SliderValue) => (typeof next === 'number' ? next : [next[0], next[1]]) as SliderChange<Value>
 
