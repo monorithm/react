@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Select } from '@monorithm/react/components/select/select'
 import { type Client, openClient } from './bundle'
+import { contrast } from './contrast'
 import { AT_BLUR, atBlurCells, expectOnePress } from './error-at-blur'
 import { box, cell, openPage, style } from './harness'
 
@@ -304,19 +305,25 @@ describe('Select in Chrome', () => {
   })
 })
 
-// The static page above has no script. This clause needs one.
+// The static page above has no script. These clauses need one.
 describe('Select with a script in Chrome', () => {
   let client: Client
   beforeAll(async () => {
     const cell = 'data-density="pointer" style="width:320px"'
     client = await openClient(
-      { ...atBlurCells('list', cell), ...atBlurCells('native', cell) },
+      { ...atBlurCells('list', cell), ...atBlurCells('native', cell), dark: `${cell} data-theme="dark"`, light: `${cell} data-theme="light"` },
       `
 import { useState } from 'react'
 import { Select } from '@monorithm/react/components/select'
 const options = [{ value: 'home', label: 'Home' }]
 ${AT_BLUR}
-const cells = { ...atBlur('list', { of: Select, options, native: false }), ...atBlur('native', { of: Select, options, native: true }) }
+const described = [
+  ...options,
+  { value: 'garden', label: 'Garden', description: 'Plants, tools, and furniture' },
+  { value: 'sport', label: 'Sport', description: 'Not available in your area at this time', disabled: true },
+]
+const shop = <Select label="Category" options={described} native={false} />
+const cells = { ...atBlur('list', { of: Select, options, native: false }), ...atBlur('native', { of: Select, options, native: true }), dark: shop, light: shop }
 `,
     )
   }, 60_000)
@@ -324,5 +331,23 @@ const cells = { ...atBlur('list', { of: Select, options, native: false }), ...at
 
   it.each(['list', 'native'])('select/error: an error that comes or goes away at the blur does not move a control during the press (%s)', async (mode) => {
     await expectOnePress(client, mode, '[data-part="trigger"]')
+  })
+
+  it.each([
+    ['light', 'rgb(107, 107, 107)', 'rgb(82, 82, 82)'],
+    ['dark', 'rgb(158, 158, 158)', 'rgb(176, 176, 176)'],
+  ])('select/active-option: a description has the muted color, and the second text color on the active option; a contrast of 4.5 to 1 or more (%s)', async (theme, muted, second) => {
+    const page = await client.open({ only: [theme] })
+    await page.click(`#${theme} [data-part="trigger"]`)
+    // The second one is a disabled option.
+    for (const [name, other] of [['Garden', 'Sport'], ['Sport', 'Garden']]) {
+      await page.hover(`[role="option"]:has-text("${name}")`)
+      const active = `[role="option"][data-highlighted]:has-text("${name}") [data-part="description"]`
+      const rest = `[role="option"]:not([data-highlighted]):has-text("${other}") [data-part="description"]`
+      await page.waitForSelector(active)
+      expect([await style(page, active, 'color'), await style(page, rest, 'color')]).toEqual([second, muted])
+      expect(await contrast(page, active)).toBeGreaterThanOrEqual(4.5)
+      expect(await contrast(page, rest)).toBeGreaterThanOrEqual(4.5)
+    }
   })
 })
