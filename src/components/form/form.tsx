@@ -391,6 +391,8 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     const changes = new MutationObserver((all) => (all.every(({ attributeName }) => attributeName === 'name') ? compare() : review()))
     observer.current = changes
     for (const area of areasOf(form)) changes.observe(area, CHANGES)
+    // The text of an error can come after its state: the summary read the field before the text came, and it is there now.
+    review()
     const page = form.ownerDocument
     const end = new AbortController()
     const on = (type: string, listener: () => void) => page.addEventListener(type, listener, { capture: true, signal: end.signal })

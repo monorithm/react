@@ -374,6 +374,27 @@ describe('a value that is empty or that comes late', () => {
     expect([rows(), onSubmit.mock.calls.length]).toEqual([['Name Give the name. Use two words.', 'true'], 0])
   })
 
+  it('form/summary: a row has the text of an error that the app shows from its own state, also when the text comes after the state', async () => {
+    function App() {
+      const [error, setError] = useState<string>()
+      return (
+        <Form
+          onSubmit={vi.fn()}
+          validate={(data) => {
+            setError(data.get('code') ? undefined : 'Give the code.')
+            return {}
+          }}
+        >
+          <TextField label="Code" name="code" error={error} />
+        </Form>
+      )
+    }
+    render(<App />)
+    await save()
+    await settle(50)
+    expect(rows()).toEqual(['Code Give the code.'])
+  })
+
   it('form/correct: the error of the server also goes away when a component in the form has the late value', async () => {
     function Fields({ errors }: { errors: FormErrors }) {
       const [on, setOn] = useState(false)
