@@ -23,15 +23,21 @@ const tagOf = (element: Element): string => element.tagName.toLowerCase()
 const isList = (element: Element): boolean => /^[uo]l$/.test(tagOf(element))
 const isPre = (element: HTMLElement): boolean => /^(?:pre|break-spaces)/.test(element.style.whiteSpace)
 
-/** The marks of an element: from its name, and from its style. A style can also remove a mark. */
+/**
+ * The marks of an element: from its name, and from its style. A style can also remove a mark. Two styles tell nothing about a
+ * mark. Safari copies a style with the name of a variable, which has no value here. And in a script with no italic form, an
+ * emphasis and a part in that language are upright (text/emphasis): the rule in tokens.css that makes them upright also sets
+ * --mono-lang-upright. An upright emphasis of a page with other styles is not an emphasis for its reader.
+ */
 function marksOf(element: HTMLElement, marks: readonly ProseMark[]): readonly ProseMark[] {
   const own = new Set(marks)
   const set = (mark: ProseMark, on: boolean) => void (on ? own.add(mark) : own.delete(mark))
   const byTag = TAGS[tagOf(element)]
   if (byTag) own.add(byTag)
   const { fontWeight, fontStyle, textDecoration, textDecorationLine } = element.style
-  if (fontWeight) set('bold', /^bold/.test(fontWeight) || Number(fontWeight) >= 600)
-  if (fontStyle) set('italic', /^(?:italic|oblique)/.test(fontStyle))
+  if (fontWeight && !fontWeight.startsWith('var(')) set('bold', /^bold/.test(fontWeight) || Number(fontWeight) >= 600)
+  if (/^(?:italic|oblique)/.test(fontStyle)) own.add('italic')
+  else if (fontStyle && !fontStyle.startsWith('var(') && !element.style.getPropertyValue('--mono-lang-upright')) own.delete('italic')
   if (/line-through/.test(`${textDecoration} ${textDecorationLine}`)) own.add('strike')
   return own.has('code') ? ['code'] : [...own]
 }

@@ -100,7 +100,7 @@ export interface Engine {
   editor: LexicalEditor
   view: Store<EditorView>
   changes: Store<{ last: FormatChange | null }>
-  /** Shows a text of the app, if it is a new one. It is not a change by the user, and it removes the history. */
+  /** Shows a text of the app, if it is a new one, and counts it. It is not a change by the user, and it removes the history. */
   show: (text: string) => void
   /** Removes the history. */
   forget: () => void
@@ -114,6 +114,8 @@ export interface Engine {
   connect: (element: HTMLElement) => () => void
 }
 
+const lengthOf = (text: string) => proseLength(parseProse(text))
+
 export function createEngine(options: { current: EngineOptions }): Engine {
   const editor = createEditor({
     namespace: 'monorithm-rich-text',
@@ -124,7 +126,8 @@ export function createEngine(options: { current: EngineOptions }): Engine {
     onError: (error) => reportError(error),
   })
   const history = createEmptyHistoryState()
-  const view = createStore<EditorView>({ ...NO_FORMATS, canUndo: false, canRedo: false, active: false, blank: options.current.text === '', count: 0 })
+  // The count is correct before Lexical has the text, thus an error that is there from the start is not a new one.
+  const view = createStore<EditorView>({ ...NO_FORMATS, canUndo: false, canRedo: false, active: false, blank: options.current.text === '', count: lengthOf(options.current.text) })
   const changes = createStore<{ last: FormatChange | null }>({ last: null })
   // The Markdown of the text on the screen: as the app gave it, and as the editor writes it.
   let text: string | undefined
@@ -253,6 +256,8 @@ export function createEngine(options: { current: EngineOptions }): Engine {
     view,
     changes,
     show: (next) => {
+      // On a phone, the field has no text box, and its count is the count of the text of the app.
+      if (!editor.getRootElement()) view.set({ count: lengthOf(next) })
       // An app can give a text back late, for example after it is saved. The user has typed more by then: the text stays.
       const echo = sent.lastIndexOf(next)
       if (echo >= 0) sent = sent.slice(echo + 1)
