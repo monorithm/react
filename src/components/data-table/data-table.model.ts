@@ -1,16 +1,10 @@
 // The model of the Data table: the search, the filter, the sort, the pages, and the selection, with no React. The
 // contract is ir/contracts/data-table.json.
-import type { DataTableColumn, DataTableStatus, DataTableStatusColumn, DataTableView } from './data-table.types'
+import { fold } from '@monorithm/react/lib/match'
+import type { DataTableColumn, DataTableStatus, DataTableStatusColumn, DataTableTabletPlace, DataTableView } from './data-table.types'
 
 /** The number of rows on a page (data-table/pages). */
 export const PAGE_SIZES: readonly number[] = [25, 50, 100]
-
-/** The text for the search: no case and no accents (data-table/search). */
-export const fold = (text: string): string =>
-  text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -40,6 +34,10 @@ export const visibleColumns = <Row>(columns: readonly DataTableColumn<Row>[], hi
   return columns.filter((c) => !(optional.includes(c) && hidden.includes(c.id)))
 }
 
+/** The visible columns with this place in the tablet layout. The first column identifies the row (data-table/tablet). */
+export const tabletColumns = <Row>(columns: readonly DataTableColumn<Row>[], place: DataTableTabletPlace): readonly DataTableColumn<Row>[] =>
+  columns.filter(({ place: given }, i) => ((i > 0 && typeof given === 'object' && given.tablet) || 'column') === place)
+
 /**
  * A view with only correct values. The view can come from the address of the page, and an address can have an unknown
  * column or a very large page.
@@ -56,9 +54,8 @@ export function cleanView<Row>(view: DataTableView, columns: readonly DataTableC
   }
 }
 
-/** The rows that contain the text of the search in one of their texts (data-table/search). */
-export function searchRows<Row>(rows: readonly Row[], columns: readonly DataTableColumn<Row>[], search: string): readonly Row[] {
-  const query = fold(search.trim())
+/** The rows that contain the text of the search in one of their texts (data-table/search). The query comes from `fold`. */
+export function searchRows<Row>(rows: readonly Row[], columns: readonly DataTableColumn<Row>[], query: string): readonly Row[] {
   if (!query) return rows
   const texts = columns.flatMap((c) => (c.type === 'text' && c.searchable !== false ? [c.value] : []))
   return rows.filter((row) => texts.some((text) => fold(text(row) ?? '').includes(query)))
