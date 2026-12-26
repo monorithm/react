@@ -4,12 +4,13 @@
 // cost nothing before it shows. The tooltip of Base UI adds more than 40 KB (gzip) to a button of 6 KB, and a store with
 // listeners to each button, also on a phone that never shows a tip.
 import { mergeProps } from '@base-ui/react/merge-props'
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef } from 'react'
+import { autoUpdate } from '@floating-ui/dom'
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { cx } from '@monorithm/react/lib/cx'
 import { placeOf, type TooltipSide } from './tooltip.place'
-import { reduceTip, setTriggerOf, TIP, type Tip, type TipAction, tipTrigger } from './tooltip.trigger'
+import { afterPress, reduceTip, setTriggerOf, showsPopup, TIP, type Tip, type TipAction, tipTrigger } from './tooltip.trigger'
 import { tooltipKeys, tooltipPositioner, tooltipTip } from './tooltip.variants'
 
 export interface TipOptions {
@@ -43,6 +44,8 @@ export function useTip({ label, keys, side = 'top', id, when }: TipOptions) {
   return {
     open,
     cause: tip?.cause,
+    /** The control that the tip shows for. */
+    at: tip?.trigger,
     send,
     // The mark also tells the parents that the tip shows, for example the controls on a photo that go away with the pointer.
     trigger: label ? { ...tipTrigger(send, when), [TIP]: open ? 'open' : '' } : {},
@@ -87,69 +90,100 @@ function TipSurface({ label, keys, side, id, tip: { trigger, cause, leaving }, s
   const axes = useOverlayAxes(true, () => trigger)
   const box = useRef<HTMLDivElement>(null)
   const surface = useRef<HTMLDivElement>(null)
+  /** The tip waits for a trigger that does not show yet. */
+  const [waiting, setWaiting] = useState(false)
 
   // tooltip/position: React does not know the final side, because the attribute of the first render does not change.
   const place = useEffectEvent(() => {
     const window = trigger.ownerDocument.defaultView
     if (!box.current || !surface.current || !window) return
-    // The component can give a new element to its control, for example when the window becomes narrow.
-    if (!trigger.isConnected) return send({ type: 'hide' })
+    // The component can give a new element to its control, for example when the window becomes narrow. It can also hide the
+    // control, for example an action of a row when the pointer goes out of the row.
+    const hidden = trigger.checkVisibility?.() === false
+    // A tip that the app shows waits for its trigger, for example in a section that is not open.
+    const waits = hidden && cause === 'app' && trigger.isConnected
+    setWaiting(waits)
+    if (!trigger.isConnected || (hidden && !waits)) return send({ type: 'hide' })
+    box.current.style.visibility = waits ? 'hidden' : ''
+    if (waits) return
     const { clientWidth, clientHeight } = trigger.ownerDocument.documentElement
     const { offsetLeft = 0, offsetTop = 0, width = clientWidth, height = clientHeight } = window.visualViewport ?? {}
     const to = placeOf(trigger.getBoundingClientRect(), box.current.getBoundingClientRect(), { left: offsetLeft, top: offsetTop, width, height }, side)
     box.current.dataset.side = to.side
     surface.current.dataset.side = to.side
-    // On a full pixel of the screen, the text is sharp.
-    const sharp = (value: number) => `${Math.round(value * window.devicePixelRatio) / window.devicePixelRatio}px`
+    // tooltip/press: a press on a tip that covers its trigger is for the trigger.
+    box.current.style.pointerEvents = to.covers ? 'none' : ''
+    // On a full pixel of the screen, the text is sharp. The property zoom of the page also changes the values of the style.
+    const zoom = box.current.currentCSSZoom ?? 1
+    const sharp = (value: number) => `${Math.round(value * window.devicePixelRatio) / window.devicePixelRatio / zoom}px`
     box.current.style.translate = `${sharp(to.left)} ${sharp(to.top)}`
   })
 
   useLayoutEffect(() => {
     const element = box.current
     const text = surface.current
-    const page = trigger.ownerDocument
-    const window = page.defaultView
+    const window = trigger.ownerDocument.defaultView
     if (!element || !text || !window) return
     setTriggerOf(element, trigger)
     // tooltip/motion: the entrance starts in the first frame. The start style comes first: the next lines can make the browser
     // calculate the style, and the fade would then start from the end.
     text.dataset.startingStyle = ''
-    const frame = window.requestAnimationFrame(() => delete text.dataset.startingStyle)
+    const start = window.requestAnimationFrame(() => delete text.dataset.startingStyle)
     // tooltip/layer: the top layer of the browser is above a dialog, a toast, and an element in full screen. A test environment
     // can know the attribute and not the method: it would hide the tip.
     if (element.showPopover) {
       element.popover = 'manual'
       element.showPopover()
     }
-    // The tip follows its trigger.
+    // The observers of autoUpdate do not see a move after which the same part of the trigger is in view, for example at the edge
+    // of a list. At a scroll, the app can also move the trigger itself, for example in the header of a table. Thus the tip follows
+    // one frame later, when the handlers of the app are done.
+    let next = 0
+    const follow = () => {
+      window.cancelAnimationFrame(next)
+      next = window.requestAnimationFrame(() => place())
+    }
     const end = new AbortController()
-    const follow = () => place()
-    const always = { capture: true, passive: true, signal: end.signal }
-    for (const type of ['scroll', 'resize', 'transitionend']) window.addEventListener(type, follow, always)
-    for (const type of ['scroll', 'resize']) window.visualViewport?.addEventListener(type, follow, always)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow)
-    for (const part of [trigger, element, page.body]) observer?.observe(part)
+    // The end of a transition in a shadow root does not go to the document.
+    for (const tree of new Set<Node>([trigger.ownerDocument, trigger.getRootNode()]))
+      for (const type of ['scroll', 'transitionend', 'animationend']) tree.addEventListener(type, follow, { capture: true, signal: end.signal })
+    const page = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow)
+    page?.observe(trigger.ownerDocument.body)
+    // tooltip/press: a key can open the popup of the trigger while the pointer stays on the trigger.
+    const popup = new MutationObserver(() => showsPopup(trigger) && send({ type: 'hide' }))
+    popup.observe(trigger, { attributeFilter: ['aria-expanded'] })
     return () => {
-      window.cancelAnimationFrame(frame)
+      window.cancelAnimationFrame(start)
+      window.cancelAnimationFrame(next)
       end.abort()
-      observer?.disconnect()
+      page?.disconnect()
+      popup.disconnect()
       element.hidePopover?.()
     }
-  }, [trigger])
+  }, [trigger, send])
+  // The tip follows its trigger: a scroll, a resize, an animation, or new content can move it. The observers do not see the moves
+  // of a trigger that had no size at their start: they start again when the wait ends.
+  useLayoutEffect(() => (box.current ? autoUpdate(trigger, box.current, () => place()) : undefined), [trigger, waiting])
   // After each render: the text, the density, or the language can change the size.
   useLayoutEffect(() => place())
 
-  // tooltip/focus: the user can scroll the page while the focus stays. The tip goes away together with its trigger.
+  // tooltip/focus: the user can scroll the page while the focus stays. The tip goes away together with its trigger. A tip that
+  // the app shows can start out of view: until its trigger comes into view, Escape is not for the tip.
+  const inView = useRef(true)
   useEffect(() => {
-    if (cause !== 'focus' || typeof IntersectionObserver === 'undefined') return
+    if (cause === 'pointer' || typeof IntersectionObserver === 'undefined') return
     let seen = false
     const observer = new IntersectionObserver((entries) => {
       const visible = entries.at(-1)?.isIntersecting === true
       if (seen && !visible) send({ type: 'hide' })
       seen ||= visible
+      inView.current = visible
     })
     observer.observe(trigger)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      inView.current = true
+    }
   }, [trigger, cause, send])
 
   // tooltip/escape: Escape hides only the tip. The focus can be in a field of a dialog while the pointer is on the trigger: the
@@ -159,7 +193,7 @@ function TipSurface({ label, keys, side, id, tip: { trigger, cause, leaving }, s
     if (leaving || !window) return
     const end = new AbortController()
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
+      if (event.key !== 'Escape' || event.isComposing || !inView.current) return
       event.preventDefault()
       event.stopPropagation()
       send({ type: 'hide' })
@@ -171,15 +205,13 @@ function TipSurface({ label, keys, side, id, tip: { trigger, cause, leaving }, s
   // tooltip/motion: the tip goes out of the page after its exit.
   useLayoutEffect(() => {
     if (!leaving) return
-    let back = false
-    const gone = () => back || send({ type: 'gone' })
+    const end = new AbortController()
+    const gone = () => send({ type: 'gone' })
     const moves = surface.current?.getAnimations?.() ?? []
-    if (moves.length) void Promise.allSettled(moves.map((move) => move.finished)).then(gone)
+    if (moves.length) void Promise.allSettled(moves.map((move) => move.finished)).then(() => afterPress(trigger, gone, end.signal))
     else gone()
-    return () => {
-      back = true
-    }
-  }, [leaving, send])
+    return () => end.abort()
+  }, [trigger, leaving, send])
 
   return (
     <div

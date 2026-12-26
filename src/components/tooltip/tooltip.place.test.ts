@@ -9,8 +9,8 @@ const trigger = (left: number, top: number): Area => ({ left, top, width: 20, he
 
 describe('the place of the tip', () => {
   it('tooltip/position: it is above the trigger, at its center', () => {
-    expect(placeOf(trigger(500, 300), TIP, VIEW, 'top')).toEqual({ side: 'top', left: 460, top: 270 })
-    expect(placeOf(trigger(500, 300), TIP, VIEW, 'bottom')).toEqual({ side: 'bottom', left: 460, top: 320 })
+    expect(placeOf(trigger(500, 300), TIP, VIEW, 'top')).toEqual({ side: 'top', left: 460, top: 270, covers: false })
+    expect(placeOf(trigger(500, 300), TIP, VIEW, 'bottom')).toEqual({ side: 'bottom', left: 460, top: 320, covers: false })
   })
 
   it('tooltip/position: with no space on its side, it goes to the other side', () => {
@@ -29,6 +29,12 @@ describe('the place of the tip', () => {
     expect([placeOf(trigger(500, 20), TIP, low, 'top').side, placeOf(trigger(500, 20), TIP, low, 'bottom').side]).toEqual(['top', 'bottom'])
   })
 
+  it('tooltip/position: at a trigger as high as the window, it is on the trigger and in the window, and it tells it', () => {
+    const high = { left: 500, top: 5, width: 20, height: 590 }
+    expect(placeOf(high, TIP, VIEW, 'top')).toEqual({ side: 'top', left: 460, top: space1, covers: true })
+    expect(placeOf(high, TIP, VIEW, 'bottom')).toEqual({ side: 'bottom', left: 460, top: 600 - space1 - TIP.height, covers: true })
+  })
+
   it('tooltip/position: it stays in the window at the two edges', () => {
     expect(placeOf(trigger(0, 300), TIP, VIEW, 'top').left).toBe(space1)
     expect(placeOf(trigger(980, 300), TIP, VIEW, 'top').left).toBe(1000 - space1 - TIP.width)
@@ -36,8 +42,8 @@ describe('the place of the tip', () => {
 
   it('tooltip/position: with a zoom of two fingers, it stays in the part that the user sees', () => {
     const part = { left: 300, top: 200, width: 400, height: 240 }
-    expect(placeOf(trigger(310, 210), TIP, part, 'top')).toEqual({ side: 'bottom', left: 300 + space1, top: 230 })
-    expect(placeOf(trigger(670, 410), TIP, part, 'bottom')).toEqual({ side: 'top', left: 700 - space1 - TIP.width, top: 380 })
+    expect(placeOf(trigger(310, 210), TIP, part, 'top')).toEqual({ side: 'bottom', left: 300 + space1, top: 230, covers: false })
+    expect(placeOf(trigger(670, 410), TIP, part, 'bottom')).toEqual({ side: 'top', left: 700 - space1 - TIP.width, top: 380, covers: false })
   })
 
   it('tooltip/position: it stays at a trigger that scrolls out of the window', () => {

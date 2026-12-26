@@ -1,7 +1,8 @@
 // The tests of the Tooltip. Each name starts with the id of a clause of the contract. The browser test
 // (test/browser/tooltip.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { type HTMLAttributes, type Ref, useState } from 'react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -442,6 +443,23 @@ describe('Tooltip', () => {
     expect(tip()).toBeNull()
   })
 
+  it('tooltip/press: a press with a key hides a tip of the first render, also when the focus is on its trigger from the start', () => {
+    vi.useFakeTimers()
+    const onClick = vi.fn()
+    render(
+      <Tooltip label="Start here" defaultOpen>
+        <Button autoFocus onClick={onClick}>
+          New
+        </Button>
+      </Tooltip>,
+    )
+    expect(tip()?.textContent).toBe('Start here')
+    // The browser makes a click from Enter and from Space, with no event of a pointer.
+    fireEvent.click(named('New'))
+    wait(1)
+    expect([onClick.mock.calls.length, tip()]).toEqual([1, null])
+  })
+
   it('tooltip/press: no tip shows while the popup of the trigger is open', () => {
     vi.useFakeTimers()
     const trigger = (open: boolean, popup = true) => (
@@ -463,6 +481,145 @@ describe('Tooltip', () => {
     rerender(trigger(true, false))
     hover(named('More'))
     expect(tip()).toBeTruthy()
+  })
+
+  it('tooltip/press and tooltip/role: a list of the browser keeps the pressed option when the focus comes after it, as in Firefox', () => {
+    vi.useFakeTimers()
+    const Cities = () => {
+      const [chosen, setChosen] = useState(['Accra'])
+      return (
+        <Tooltip label="The cities of the shops">
+          <select multiple aria-label="Cities" value={chosen} onChange={(event) => setChosen([...event.target.selectedOptions].map((option) => option.value))}>
+            {['Accra', 'Kumasi', 'Tamale'].map((city) => (
+              <option key={city}>{city}</option>
+            ))}
+          </select>
+        </Tooltip>
+      )
+    }
+    render(<Cities />)
+    const list = screen.getByRole<HTMLSelectElement>('listbox')
+    const chosen = () => [...list.selectedOptions].map((option) => option.value)
+    /** Firefox chooses the option at the start of the press, gives the focus, and tells the app at the release. */
+    const press = (index: number, release: 'pointerUp' | 'pointerCancel') => {
+      fireEvent.pointerDown(list)
+      for (const [i, option] of [...list.options].entries()) option.selected = i === index
+      act(() => list.focus())
+      wait(250)
+      const during = { chosen: chosen(), description: list.getAttribute('aria-describedby') }
+      fireEvent[release](list)
+      if (release === 'pointerUp') fireEvent.change(list)
+      return during
+    }
+    expect(press(2, 'pointerUp')).toEqual({ chosen: ['Tamale'], description: null })
+    expect(chosen()).toEqual(['Tamale'])
+    // The description comes after the press.
+    wait(0)
+    expect(document.getElementById(list.getAttribute('aria-describedby')!)?.textContent).toBe('The cities of the shops')
+    act(() => list.blur())
+    expect(list.getAttribute('aria-describedby')).toBeNull()
+    // The focus can go away at the release, for example to a dialog. Then no description comes.
+    expect(press(1, 'pointerCancel')).toEqual({ chosen: ['Kumasi'], description: null })
+    act(() => list.blur())
+    wait(0)
+    expect(list.getAttribute('aria-describedby')).toBeNull()
+    // With the keyboard, it comes at once.
+    act(() => list.focus())
+    expect(list.getAttribute('aria-describedby')).not.toBeNull()
+    act(() => list.blur())
+    // The press of a finger ends before the focus comes.
+    fireEvent.pointerDown(list, { pointerType: 'touch' })
+    fireEvent.pointerUp(list, { pointerType: 'touch' })
+    act(() => list.focus())
+    expect(list.getAttribute('aria-describedby')).not.toBeNull()
+    act(() => list.blur())
+    // The menu of the system ends a press with no pointerup.
+    fireEvent.pointerDown(list, { button: 2 })
+    act(() => list.focus())
+    expect(list.getAttribute('aria-describedby')).toBeNull()
+    fireEvent.contextMenu(list)
+    wait(0)
+    expect(list.getAttribute('aria-describedby')).not.toBeNull()
+  })
+
+  it('tooltip/press and tooltip/role: a list keeps the pressed option when the focus comes from a different control of the same trigger', () => {
+    vi.useFakeTimers()
+    const Picker = ({ chosen, onChosen, ...props }: { chosen: string; onChosen: (city: string) => void }) => (
+      <div data-testid="picker" {...props}>
+        <input aria-label="Find a city" />
+        <select size={2} aria-label="Cities" value={chosen} onChange={(event) => onChosen(event.target.value)}>
+          <option>Accra</option>
+          <option>Kumasi</option>
+        </select>
+      </div>
+    )
+    const Cities = () => {
+      const [chosen, setChosen] = useState('Accra')
+      return (
+        <Tooltip label="The cities of the shops">
+          <Picker chosen={chosen} onChosen={setChosen} />
+        </Tooltip>
+      )
+    }
+    render(<Cities />)
+    const list = screen.getByRole<HTMLSelectElement>('listbox')
+    const description = () => screen.getByTestId('picker').getAttribute('aria-describedby')
+    act(() => screen.getByRole('textbox').focus())
+    const id = description()
+    expect(id).not.toBeNull()
+    // Firefox chooses the option before the input loses the focus.
+    fireEvent.pointerDown(list)
+    list.value = 'Kumasi'
+    act(() => list.focus())
+    expect([list.value, description()]).toEqual(['Kumasi', id])
+    fireEvent.pointerUp(list)
+    fireEvent.change(list)
+    wait(0)
+    expect([list.value, description()]).toEqual(['Kumasi', id])
+    act(() => list.blur())
+    expect(description()).toBeNull()
+  })
+
+  it.each([
+    ['list', 'element around it'],
+    ['element around it', 'list'],
+    ['element around it', 'field next to it'],
+    ['list', 'field next to it'],
+  ])('tooltip/press: a list keeps the pressed option when a tip of the first render goes away (the ref goes to the %s, and the attributes to the %s)', async (toRef, toRest) => {
+    // The exit of the tip takes some time.
+    let end = () => {}
+    const finished = new Promise<void>((resolve) => (end = resolve))
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', { value: () => [{ finished }], configurable: true })
+    onTestFinished(() => void Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations'))
+    interface CitiesProps extends HTMLAttributes<HTMLElement> {
+      chosen: string
+      ref?: Ref<HTMLElement>
+    }
+    const Cities = ({ chosen, ref, ...props }: CitiesProps) => {
+      const of = (place: string) => ({ ...(place === toRef && { ref: ref as Ref<never> }), ...(place === toRest && props) })
+      return (
+        <div {...of('element around it')}>
+          <input aria-label="Find a city" {...of('field next to it')} />
+          <select size={2} aria-label="Cities" value={chosen} onChange={() => {}} {...of('list')}>
+            <option>Accra</option>
+            <option>Kumasi</option>
+          </select>
+        </div>
+      )
+    }
+    render(
+      <Tooltip label="The cities of the shops" defaultOpen>
+        <Cities chosen="Accra" />
+      </Tooltip>,
+    )
+    const list = screen.getByRole<HTMLSelectElement>('listbox')
+    expect(tip()).not.toBeNull()
+    fireEvent.pointerDown(list)
+    list.value = 'Kumasi'
+    await act(async () => end())
+    expect(list.value).toBe('Kumasi')
+    fireEvent.pointerUp(list)
+    await waitFor(() => expect(tip()).toBeNull())
   })
 
   it('tooltip/position: the tip goes away together with its trigger, also when the component gives a new element', () => {
