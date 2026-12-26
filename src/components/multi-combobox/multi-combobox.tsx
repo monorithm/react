@@ -333,8 +333,8 @@ export function MultiCombobox(props: MultiComboboxProps) {
             </span>
           </Base.InputGroup>
         </DirectionProvider>
-        {/* A form gets nothing from a field with no value. This control tells the form which field has the name. */}
-        {props.name && (empty || focus.held) ? <input type="hidden" name={props.name} form={props.form} disabled /> : null}
+        {/* A form gets nothing from a field with no value. This control tells the form which field has the name (data-empty). */}
+        {props.name && (empty || focus.held) ? <input type="hidden" name={props.name} form={props.form} disabled data-empty={props.disabled ? undefined : ''} /> : null}
         <ComboboxPopup focus={focus} axes={axes} container={container} close={messages.close} labelledBy={screen ? labelId : undefined} inputRef={screen ? searchRef : undefined}>
           {screen ? (
             <ComboboxSearchBar
