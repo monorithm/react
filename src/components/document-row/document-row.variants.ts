@@ -19,11 +19,14 @@ export const row = [
   FOCUS,
 ].join(' ')
 
-/** The page: a small sheet with a fold at its top right corner, as on a sheet of paper. It has no mirror. */
+/**
+ * The page: a small sheet with a fold at its top right corner, as on a sheet of paper. It has no mirror. document-row/page: the
+ * type follows the text size of the user, and it stops when four letters fill the width of the page.
+ */
 export const page = [
   'relative grid shrink-0 place-items-end justify-center overflow-hidden',
   'h-(--mono-document-row-page-height) w-(--mono-document-row-page-width) pb-(--mono-document-row-page-text-bottom)',
-  'rounded-mono-sm bg-mono-selected font-mono-code font-mono-strong text-(length:--mono-document-row-page-text-size) leading-none tracking-(--mono-letter-spacing-code)',
+  'rounded-mono-sm bg-mono-selected font-mono-code font-mono-strong text-[length:min(var(--mono-document-row-page-text-size),var(--mono-document-row-page-text-max-size))] leading-none tracking-(--mono-letter-spacing-code)',
   'text-[color:var(--document-type,var(--mono-color-role-fg-2))]',
   "before:absolute before:top-0 before:right-0 before:size-(--mono-document-row-page-fold) before:content-['']",
   'before:rounded-bl-(--mono-document-row-page-fold-radius) before:bg-mono-line-strong',

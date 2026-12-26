@@ -20,7 +20,7 @@ describe('DocumentRow', () => {
     const tested = new Set(
       [
         'role', 'details', 'name-cut', 'direction', 'view', 'action-name', 'uploading', 'not-done', 'examining', 'refused', 'failed',
-        'announce', 'focus', 'size', 'density', 'no-direct-feedback', 'forced-colors',
+        'announce', 'focus', 'size', 'page', 'density', 'no-direct-feedback', 'forced-colors',
       ].map((c) => `document-row/${c}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
