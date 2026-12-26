@@ -72,6 +72,10 @@ let moved = false
 let stepping = false
 /** They get a popstate from this module now, and not from the browser. */
 let telling = false
+/** The last step was a step of a sheet: the router of the app counts 0 entries for it. */
+let isStill = false
+/** How many times a guard of the router took back that step. */
+let undone = 0
 /** This module adds the entry, and not the app. */
 let adding = false
 /** The entry of a sheet, while the page is at this entry: its key, and the address where the sheet opened. */
@@ -257,18 +261,27 @@ function install(): void {
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
     telling = stepping = false
   }
+  // In Chrome, a router that started before the first component of this package loaded gets each step of a sheet. The guard of a form
+  // that is not saved asks the user, and then it takes the step back: it goes back by the entries of the step. This number is 0, and
+  // history.go(0) loads the document again: the form loses its values. The page is at its place already, thus this module only sends
+  // the popstate that the guard waits for. If it does not get one, it takes the next Back of the user for its own step.
+  const { go } = window.history
+  window.history.go = (steps) => {
+    // The router changes the sign of 0. TanStack Router before 1.170.33 always goes forward by 1, thus to the entry of the closed sheet.
+    const isLastEntry = !window.navigation?.entries()[indexNow() + 2]
+    const isUndo = Object.is(steps, -0) || (steps === 1 && isLastEntry && Object.hasOwn(window.history, 'pushState'))
+    // If the user leaves, React Router does the step one more time, with 0.
+    if (!isStill || !(isUndo || (undone > 0 && steps === 0))) return go.call(window.history, steps)
+    undone += 1
+    // After a Forward to the entry of a closed sheet, the page goes back: this is the step of the guard.
+    if (ahead) ahead = false
+    // A guard that does not wait takes back also this popstate.
+    else if (undone < 3) later(tell)
+  }
   window.navigation?.addEventListener('navigate', (event) => {
     const { navigationType, destination } = event
-    // The guard of a form that is not saved calls history.go(0) at such a step. The document then loads again, and the form loses
-    // its values. In Chrome, a router that started before the first component of this package loaded gets this popstate. The guard
-    // waits for the popstate of its own step: if it does not get one, it takes the next Back of the user for that step.
-    if (stepping && navigationType === 'reload') {
-      event.preventDefault()
-      // After a Forward to the entry of a closed sheet, the page goes back: this is the step of the guard.
-      if (ahead) ahead = false
-      else if (!telling) later(tell)
-      return
-    }
+    // An app can load the document again at each popstate. A step of a sheet is not a step of the app.
+    if (stepping && navigationType === 'reload') return event.preventDefault()
     sheetState = undefined
     if (navigationType !== 'traverse') {
       origin = undefined
@@ -288,7 +301,8 @@ function install(): void {
     ahead = steps && from.index < indexNow()
     next = steps && from.index === indexNow() - 1
     moved = steps && from.url !== window.location.href
-    stepping = !moved && (sheetState !== undefined || (next && isOld()))
+    isStill = stepping = !moved && (sheetState !== undefined || (next && isOld()))
+    undone = 0
     // The popstate comes before this timer.
     if (stepping) later(() => void (stepping = false))
     if (steps) return
@@ -333,6 +347,10 @@ function install(): void {
     const again = spent && !own && !moved && (marked !== undefined || from !== undefined)
     spent = false
     untold ||= !own
+    if (!window.navigation) {
+      isStill = inPage || isOld()
+      undone = 0
+    }
     // The browser reads the mode after the popstate, thus the change comes later. The app can go to a different page in the
     // listeners, thus the mode comes first.
     later(() => {
