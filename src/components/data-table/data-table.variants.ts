@@ -44,10 +44,11 @@ export const toolbar = cx(
 
 /**
  * data-table/focus: in the list layout, the bulk bar stays at the top of the window. The browser scrolls to a control that
- * gets the focus, and the control is not under the bar.
+ * gets the focus, and the control is not under the bar. useBarHeight gives the height of a bar with more than one row, and useCover
+ * the space of an app bar above it.
  */
 const belowBar =
-  '**:scroll-mt-[calc(var(--dt-top,0px)+var(--mono-size-control-md)+2*var(--mono-data-table-toolbar-padding-block)+var(--mono-space-2))]'
+  '**:scroll-mt-[calc(var(--dt-top,var(--dt-above,0px))+var(--dt-bar,var(--mono-size-control-md)_+_2*var(--mono-data-table-toolbar-padding-block))+var(--mono-space-2))]'
 
 /**
  * The bulk bar: the accent tint on the surface, in the place of the toolbar (data-table/bulk). It has one row: thus it is not
@@ -56,10 +57,10 @@ const belowBar =
 export const bulkBar = {
   // Only with a very large text in a narrow table, Clear selection goes to a second row. If not, the bar would cut it.
   table: cx(bar, 'flex-wrap z-4 row-start-1 col-start-1 bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]'),
-  // In the list layout, the page scrolls. The bar stays at the top until the end of the list.
+  // In the list layout, the page scrolls. The bar stays at the top until the end of the list, below the app bar of an app shell.
   list: cx(
     bar,
-    'z-4 row-start-1 row-end-[-1] col-start-1 self-start sticky top-[var(--dt-top,0px)]',
+    'z-4 row-start-1 row-end-[-1] col-start-1 self-start sticky top-[var(--dt-top,var(--app-shell-cover,0px))]',
     'bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]',
   ),
 } as const

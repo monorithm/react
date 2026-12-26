@@ -86,7 +86,11 @@ export const rails = {
   collapsed: `${side} hidden mono-tablet:flex`,
 } as const
 
-export const main = 'min-w-0 flex-1 outline-none'
+/**
+ * --app-shell-cover is the height that the app bar covers at the top of the content, or the top safe area with no app bar. A part of
+ * the content that stays at the top of the window goes below it, for example the bulk bar of a table (useBarHeights).
+ */
+export const main = 'min-w-0 flex-1 outline-none [--app-shell-cover:var(--app-shell-header,env(safe-area-inset-top))]'
 /** app-shell/safe-area: with no tab bar, the content stays above the bottom safe area. */
 export const mainBottoms = {
   primary: 'mono-tablet:pb-[env(safe-area-inset-bottom)]',

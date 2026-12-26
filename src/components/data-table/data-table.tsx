@@ -140,7 +140,10 @@ export interface DataTableProps<Row> {
   layout?: DataTableLayout
   /** The largest height of the box of the rows. The default is 520 px. "none" shows all the rows of the page. */
   maxHeight?: string
-  /** The height of a fixed bar of the app at the top of the window. In the list layout, the bulk bar stays below it. */
+  /**
+   * The height of a fixed bar of the app at the top of the window. In the list layout, the bulk bar stays below it. In the content
+   * of an AppShell, the default is the height of its app bar. In a box that scrolls, the default is 0.
+   */
   topInset?: string
   /** The browser keeps the choice of the columns under this key for the next visit (data-table/columns). */
   storageKey?: string
