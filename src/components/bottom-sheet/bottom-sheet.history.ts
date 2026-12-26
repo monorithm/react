@@ -70,6 +70,8 @@ let hidden = false
 let ahead = false
 let next = false
 let moved = false
+/** The scroll position of the page just before the popstate of that step. */
+let place = 0
 /** The listeners of the app get the popstate of a step between the entry of a sheet and its page now. */
 let stepping = false
 /** They get a popstate from this module now, and not from the browser. */
@@ -315,7 +317,9 @@ function install(): void {
     if (navigationType !== 'traverse') {
       origin = undefined
       if (!destination.sameDocument) mark()
-    } else if (destination.index === indexNow() - 1 && entryOf(stateOf()) !== undefined) sheetState = stateOf()
+      return
+    }
+    if (destination.index === indexNow() - 1 && entryOf(stateOf()) !== undefined) sheetState = stateOf()
   })
   window.navigation?.addEventListener('currententrychange', ({ navigationType, from }) => {
     const key = entryOf(stateOf())
@@ -326,6 +330,8 @@ function install(): void {
     }
     if (!isReplace || key !== held?.key) held = key === undefined ? undefined : { key, url: window.location.href, state: stateOf() }
     if (isReplace) return
+    // In a busy Firefox, the page can move a long time after the start of the step, and before this event.
+    place = window.scrollY
     const steps = navigationType === 'traverse'
     ahead = steps && from.index < indexNow()
     next = steps && from.index === indexNow() - 1
@@ -341,6 +347,10 @@ function install(): void {
   })
   const look = (event: PopStateEvent) => {
     if (telling) return
+    // A router that started before the first component of this package loaded got this step already, and Next.js goes to the top of
+    // the page. A step of a sheet does not move the page. A smooth scroll only starts here, and this does not stop it: an app with
+    // scroll-behavior: smooth also needs the attribute data-scroll-behavior="smooth" of Next.js.
+    if (stepping && window.scrollY !== place) window.scrollTo({ top: place, behavior: 'instant' })
     isLast = false
     const own = backInProgress
     const here = stateOf()
