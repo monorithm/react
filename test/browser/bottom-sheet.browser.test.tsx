@@ -1153,6 +1153,213 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     expect(await look(page)).toMatchObject({ page: 'list', tab: 4 })
   })
 
+  /** Next.js at a refresh and at a server action, and React Router when the app sends a form: the new state has only the keys of the router. */
+  const refresh = (page: Page) =>
+    page.evaluate(() => {
+      const { app } = window as unknown as { app: App }
+      history.replaceState({ page: app.page, index: app.index, tab: 2 }, '')
+      document.querySelector('[data-density="touch"]')!.append('New data')
+    })
+
+  it.each([
+    ['the user closes the sheet', true],
+    ['the sheet closed a short time before', true],
+    ['the user closes the sheet', false],
+    ['the sheet closed a short time before', false],
+  ])('bottom-sheet/web-back: a router refreshes the page with no copy of the state, and %s: one Back goes to the page before (Navigation API: %s)', async (when, hasNavigation) => {
+    const { page, openSide } = await sideApp(undefined, hasNavigation)
+    await addGuard(page)
+    await page.evaluate(() => (window as unknown as { app: App }).app.go('next'))
+    await openSide()
+    if (when.includes('before')) await close(page)
+    await refresh(page)
+    if (!when.includes('before')) await close(page)
+    await page.waitForTimeout(900)
+    expect(await look(page)).toEqual({ page: 'next', asks: false, steps: 0, tab: 2 })
+    await goBack(page)
+    expect(await look(page)).toMatchObject({ page: 'list', steps: 1 })
+  })
+
+  it('bottom-sheet/web-back: a router writes a filter from a sheet with no copy of the state, and then the first address again: one Back goes to the page before', async () => {
+    const { page, openSide } = await sideApp()
+    await addGuard(page)
+    await page.evaluate(() => (window as unknown as { app: App }).app.go('next'))
+    await openSide()
+    await page.evaluate(() => {
+      history.replaceState({ page: 'next', index: 1 }, '', '?color=red')
+      history.replaceState({ page: 'next', index: 1 }, '', '/')
+    })
+    await close(page)
+    await page.waitForTimeout(900)
+    await goBack(page)
+    expect(await look(page)).toMatchObject({ page: 'list', steps: 1 })
+  })
+
+  it('bottom-sheet/web-back: a router with a guard refreshes the page with no copy of the state. Back then closes the sheet, and the router gets no popstate', async () => {
+    const { page, openSide } = await sideApp()
+    // A router writes its state when it starts.
+    await page.evaluate(() => history.replaceState({ page: 'list', index: 0 }, ''))
+    await addGuard(page, true)
+    await openSide()
+    await refresh(page)
+    await goBack(page)
+    expect(await page.getByRole('dialog').count()).toBe(0)
+    expect(await look(page)).toEqual({ page: 'list', asks: false, steps: 0, tab: 2 })
+  })
+
+  it.each([true, false])('bottom-sheet/web-back: a router writes a filter from a sheet with no copy of the state: the entry is a page of the app, and the filter stays after the close (Navigation API: %s)', async (hasNavigation) => {
+    const { page, openSide } = await sideApp(undefined, hasNavigation)
+    await addGuard(page)
+    await page.evaluate(() => (window as unknown as { app: App }).app.go('next'))
+    await openSide()
+    await page.evaluate(() => {
+      history.replaceState({ page: 'next', index: 1 }, '', '?color=red')
+      document.querySelector('[data-density="touch"]')!.append('Red items')
+    })
+    // An entry with the key of a sheet goes away after a reload, and the filter with it.
+    expect(await page.evaluate(() => history.state as unknown)).toEqual({ page: 'next', index: 1 })
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(new URL(page.url()).search).toBe('?color=red')
+    expect(await look(page)).toMatchObject({ page: 'next', steps: 0 })
+  })
+
+  it.each([true, false])('bottom-sheet/web-back: a filter from a sheet goes away some time after the close: the entry stays a page of the app, and a reload keeps its state (Navigation API: %s)', async (hasNavigation) => {
+    const { page, openSide, reload } = await sideApp(undefined, hasNavigation)
+    const write = (state: object, url: string) =>
+      page.evaluate(([next, to]) => {
+        history.replaceState(next, '', to)
+        document.querySelector('[data-density="touch"]')!.append('New data')
+      }, [state, url] as const)
+    await page.evaluate(() => history.pushState({ page: 'next', index: 1 }, ''))
+    await openSide()
+    await write({ page: 'next', index: 1 }, '?color=red')
+    await close(page)
+    await page.waitForTimeout(900)
+    await write({ page: 'next', index: 1 }, '/')
+    await write({ page: 'next', index: 1, tab: 2 }, '/')
+    expect(await page.evaluate(() => history.state as unknown)).toEqual({ page: 'next', index: 1, tab: 2 })
+    await reload()
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => history.state as unknown)).toEqual({ page: 'next', index: 1, tab: 2 })
+  })
+
+  it.each([
+    ['a mark', { step: 2 }, true],
+    ['a text', 'step 2', true],
+    ['no state', null, true],
+    ['a mark', { step: 2 }, false],
+    ['a text', 'step 2', false],
+    ['no state', null, false],
+  ])('bottom-sheet/web-back: an app writes %s from a sheet, with no copy of the state (%j): the entry is a page of the app (Navigation API: %s)', async (_, written, hasNavigation) => {
+    const { page, openSide } = await sideApp(undefined, hasNavigation)
+    await addGuard(page)
+    const state = () => page.evaluate(() => history.state as unknown)
+    await openSide()
+    await page.evaluate((value) => history.replaceState(value, ''), written)
+    expect(await state()).toEqual(written)
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(await state()).toEqual(written)
+    // Back goes from this page of the app to the page below it, and the app knows this step.
+    await goBack(page)
+    expect([await state(), (await look(page)) as object]).toMatchObject([null, { page: 'list', steps: 1 }])
+  })
+
+  it('bottom-sheet/web-back: a router on the Navigation API refreshes the page from a sheet: its step comes to its end', async () => {
+    const { page, openSide } = await sideApp()
+    await openSide()
+    const end = await page.evaluate(() => {
+      const { navigation } = window
+      navigation.addEventListener('navigate', (event) => {
+        if (event.info === 'refresh') event.intercept({ handler: () => new Promise((resolve) => setTimeout(resolve, 100)) })
+      })
+      return navigation.navigate(location.href, { history: 'replace', info: 'refresh' }).finished!.then(() => 'complete', String)
+    })
+    expect(end).toBe('complete')
+  })
+
+  it('bottom-sheet/web-back: an app that writes its own state again at each change of the entry keeps the entry', async () => {
+    const { page, openSide } = await sideApp()
+    const errors: string[] = []
+    page.on('pageerror', ({ message }) => errors.push(message))
+    await page.evaluate(() => {
+      const own = JSON.stringify({ page: 'list', index: 0 })
+      const write = () => JSON.stringify(history.state) === own || history.replaceState(JSON.parse(own), '')
+      write()
+      window.navigation.addEventListener('currententrychange', write)
+    })
+    await openSide()
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(errors).toEqual([])
+    expect(await page.evaluate(() => history.state as unknown)).toEqual({ page: 'list', index: 0 })
+  })
+
+  it.each(['queueMicrotask', 'setTimeout', 'requestAnimationFrame'] as const)('bottom-sheet/web-back: an app that writes its own state again a moment after each change of the entry (%s) makes no loop', async (wait) => {
+    const { page, openSide } = await sideApp()
+    await page.evaluate((later) => {
+      const own = JSON.stringify({ page: 'list', index: 0 })
+      const write = () => void (JSON.stringify(history.state) === own || history.replaceState(JSON.parse(own), ''))
+      write()
+      Object.assign(window, { changes: 0 })
+      window.navigation.addEventListener('currententrychange', () => {
+        ;(window as unknown as { changes: number }).changes += 1
+        window[later](write)
+      })
+    }, wait)
+    await openSide()
+    await page.waitForTimeout(500)
+    const changes = () => page.evaluate(() => (window as unknown as { changes: number }).changes)
+    const first = await changes()
+    // Chrome stops all steps of an app that writes 200 times in 10 s, and Safari after 100 times.
+    expect(first).toBeLessThan(20)
+    await page.waitForTimeout(500)
+    expect([await changes(), await page.evaluate(() => history.state as unknown)]).toEqual([first, { page: 'list', index: 0 }])
+  })
+
+  it.each([
+    ['Back', 'changes'],
+    ['the button', 'changes'],
+    ['Back', 'writes its state again and changes'],
+    ['the button', 'writes its state again and changes'],
+  ])('bottom-sheet/web-back: with no Navigation API, %s closes the sheet, and the page stays, also when an app that gets each popstate before the package %s the document', async (way, work) => {
+    const { page, openSide } = await sideApp(undefined, false, true)
+    await page.evaluate((writes) => {
+      history.replaceState({ page: 'list' }, '')
+      const old = () => {
+        if (writes) history.replaceState({ page: 'list' }, '')
+        document.querySelector('[data-density="touch"]')!.append('A step')
+      }
+      Object.assign(window, { app: true, old })
+    }, work !== 'changes')
+    await openSide()
+    if (way === 'Back') await goBack(page)
+    else await close(page)
+    await page.waitForTimeout(900)
+    expect(await page.getByRole('dialog').count()).toBe(0)
+    expect(await page.evaluate(() => ['app' in window, history.state as unknown])).toEqual([true, { page: 'list' }])
+  })
+
+  it('bottom-sheet/web-back: with no Navigation API, a page that the app adds from a sheet stays after a second sheet closed', async () => {
+    const { page } = await sideApp(['pile'], false)
+    await addGuard(page)
+    for (const name of ['First', 'Second']) {
+      await page.getByRole('button', { name, exact: true }).click()
+      await page.waitForTimeout(500)
+    }
+    await goBack(page)
+    // The entry of the second sheet goes away: the history does not become longer.
+    await page.evaluate(() => {
+      ;(window as unknown as { app: App }).app.go('next')
+      document.querySelector('[role="dialog"]')!.append('Next')
+    })
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(await look(page)).toMatchObject({ page: 'next' })
+    expect(await page.evaluate(() => (history.state as { page?: string } | null)?.page)).toBe('next')
+  })
+
   it('bottom-sheet/web-back: a Forward to the entry of a closed sheet gives no old state to the app', async () => {
     const { page, openSide } = await sideApp()
     await addGuard(page)
@@ -1342,6 +1549,21 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     await page.goBack()
     await page.waitForTimeout(100)
     expect((await at()).slice(1)).toEqual(['manual', 'next'])
+  })
+
+  it.each([true, false])('bottom-sheet/web-back: the app writes a tab into the state while a sheet is open, and the user loads the page again: the tab stays (Navigation API: %s)', async (hasNavigation) => {
+    const { page, openSide, reload } = await sideApp(undefined, hasNavigation)
+    await page.evaluate(() => history.pushState({ page: 'next', index: 1 }, ''))
+    await openSide()
+    await page.evaluate(() => {
+      history.replaceState({ page: 'next', index: 1, tab: 2 }, '')
+      document.querySelector('[data-density="touch"]')!.append('Tab 2')
+    })
+    await reload()
+    await page.waitForTimeout(700)
+    expect(await page.evaluate(() => history.state as unknown)).toEqual({ page: 'next', index: 1, tab: 2 })
+    await goBack(page)
+    expect(await page.evaluate(() => history.state as unknown)).toBe(null)
   })
 
   it('bottom-sheet/web-back: after a reload with an open sheet, one Back goes to the page before, and the mode is auto', async () => {
