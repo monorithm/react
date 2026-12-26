@@ -10,6 +10,7 @@ import { useFocusReturn } from '@monorithm/react/hooks/use-focus-after'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { cx } from '@monorithm/react/lib/cx'
+import { elementOf } from '@monorithm/react/lib/element-of'
 import type { Moment } from '@monorithm/react/lib/moments'
 import type { ButtonNativeProps } from '../button/button'
 import type { Size } from '../button/button.variants'
@@ -102,7 +103,7 @@ export type MenuProps = CommonProps & (ButtonTriggerProps | ElementTriggerProps)
 
 export function Menu({
   label,
-  trigger: element,
+  trigger: control,
   icon,
   variant,
   size = 'md',
@@ -121,6 +122,7 @@ export function Menu({
   ref,
   ...native
 }: MenuProps) {
+  const element = control && elementOf(control)
   const emit = useMoment('menu')
   const autoId = useId()
   // menu/trigger-element: the element of the app has its own id and its own disabled state.
