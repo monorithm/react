@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Alert } from './alert'
@@ -40,6 +41,7 @@ describe('Alert', () => {
       'alert/moment', 'alert/button-moment', 'alert/no-direct-feedback', 'alert/phone', 'alert/car', 'alert/watch', 'alert/xr',
       'alert/stack-max', 'alert/stack-order', 'alert/stack-arrival', 'alert/stack-role', 'alert/stack-close', 'alert/stack-focus',
       'alert/stack-again', 'alert/stack-gap', 'alert/stack-moment', 'alert/align', 'alert/long-word', 'alert/action-space', 'alert/focus-stays',
+      'alert/forced-colors',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -446,15 +448,17 @@ describe('Alert', () => {
   })
 
   it('alert/announce, alert/phone: a change of the layout keeps the region of the message and the focus', () => {
-    const view = (actionBelow: boolean) => (
+    const view = (actionBelow?: boolean) => (
       <Alert variant="banner" tone="danger" actionBelow={actionBelow} title="Payment failed" text="Text" action={{ label: 'Try again' }} onDismiss={() => {}} dismissLabel="Close" />
     )
-    const { rerender } = render(view(false))
+    const { rerender } = render(view())
     const region = screen.getByRole('alert')
     const action = screen.getByRole('button', { name: 'Try again' })
     action.focus()
-    rerender(view(true))
-    expect([screen.getByRole('alert'), document.activeElement]).toEqual([region, action])
+    for (const actionBelow of [true, false]) {
+      rerender(view(actionBelow))
+      expect([screen.getByRole('alert'), document.activeElement]).toEqual([region, action])
+    }
   })
 
   it('alert/time: a banner that the user closed shows the next message of a queue, and it tells it', async () => {
@@ -542,6 +546,12 @@ describe('Alert', () => {
     expect(close).toContain('[--btn-label:var(--mono-color-role-fg-2)]')
     expect(close).toContain('hover:[--btn-label:var(--mono-color-role-fg-strong)]')
     expect(close).toContain('[&>button]:[--btn-fill-hover:var(--mono-color-role-hover-on-fill)]')
+  })
+
+  it('alert/forced-colors: the area with the fill has the edge, not the root, because the root has no outline while it has the focus (measured in Chrome)', () => {
+    const { container } = render(<Alert title="Offline" text="Text" />)
+    expect(part(container, 'container').className).toContain(EDGE)
+    expect(root(container).className).not.toContain('outline')
   })
 
   it('alert/press: the close button scales with press-icon and the action with press (measured in Chrome)', () => {
@@ -686,14 +696,31 @@ describe('Alert', () => {
     feedback.expectNone()
   })
 
-  it('alert/phone: with actionBelow, the action goes below the text and the close button stays at the end side (measured in Chrome)', () => {
-    const { container } = render(
-      <Alert variant="banner" actionBelow title="Offline" text="Text" action={{ label: 'Retry' }} onDismiss={() => {}} dismissLabel="Close" />,
-    )
-    const message = part(container, 'message')
-    expect(message.nextElementSibling).toBe(part(container, 'action'))
-    expect(part(container, 'container').lastElementChild).toBe(part(container, 'close'))
+  it('alert/phone: each layout has the same sequence: the message, the action, and the close button (measured in Chrome)', () => {
+    for (const actionBelow of [undefined, true, false]) {
+      const { container, unmount } = render(
+        <Alert variant="banner" actionBelow={actionBelow} title="Offline" text="Text" action={{ label: 'Retry' }} onDismiss={() => {}} dismissLabel="Close" />,
+      )
+      expect(part(container, 'message').nextElementSibling).toBe(part(container, 'action'))
+      expect(part(container, 'container').lastElementChild).toBe(part(container, 'close'))
+      unmount()
+    }
     expect(clause('alert/phone')?.classes).toEqual(['phone'])
+  })
+
+  it('alert/phone: with no actionBelow, a media query gives the layout of a banner, also in a stack, and not of an inline alert (measured in Chrome)', () => {
+    const message = { title: 'Offline', text: 'Text', action: { label: 'Retry' } }
+    const { container } = render(
+      <>
+        <Alert variant="banner" {...message} />
+        <AlertStack banners={[{ id: 'offline', ...message }]} />
+        <Alert {...message} />
+        <Alert variant="banner" actionBelow {...message} />
+        <AlertStack actionBelow={false} banners={[{ id: 'offline', ...message }]} />
+      </>,
+    )
+    const columns = [...container.querySelectorAll('[data-part="content"]')].map((e) => [...e.classList].filter((name) => name.endsWith('flex-col')))
+    expect(columns).toEqual([['max-mono-tablet:flex-col'], ['max-mono-tablet:flex-col'], [], ['flex-col'], []])
   })
 
   it('alert/car, alert/watch, alert/xr: rules for the platform of the class, not for the web (review)', () => {

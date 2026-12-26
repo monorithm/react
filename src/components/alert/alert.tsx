@@ -23,7 +23,7 @@ import {
   alertIconBox,
   alertIconColors,
   alertIconLine,
-  alertMessages,
+  alertMessage,
   alertMotions,
   alertRoot,
   alertSecondLine,
@@ -56,7 +56,11 @@ interface CommonProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'ch
   text: ReactNode
   /** One action or no action (alert/action). */
   action?: AlertAction
-  /** Put the action below the text. Set it on a phone (alert/phone). */
+  /**
+   * One place of the action for all widths of the window. true: below the text. false: next to the text, while it has the space
+   * (alert/action-space). With no value, the action of a banner is below the text in a window less than 768 px wide, and next
+   * to it from 768 px (alert/phone). The action of an inline alert is next to the text.
+   */
   actionBelow?: boolean
   ref?: Ref<HTMLDivElement>
 }
@@ -200,7 +204,8 @@ function AlertBox({
   }, [close])
 
   const Icon = tone === 'neutral' ? null : toneIcons[tone]
-  const layout: AlertLayout = actionBelow ? 'below' : 'beside'
+  // alert/phone: with no value, the width of the window gives the layout of a banner.
+  const layout: AlertLayout = banner && actionBelow === undefined ? 'auto' : actionBelow ? 'below' : 'beside'
 
   return (
     <div
@@ -221,7 +226,7 @@ function AlertBox({
             {/* alert/role and alert/announce: the region has the title and the text, not the buttons. A danger alert is an
                 alert (assertive: it stops the current speech). The others are a status (polite: they wait). The two roles are
                 atomic, so the screen reader speaks the title and the text one time, together. */}
-            <div role={tone === 'danger' ? 'alert' : 'status'} aria-describedby={description} data-part="message" className={alertMessages[layout]}>
+            <div role={tone === 'danger' ? 'alert' : 'status'} aria-describedby={description} data-part="message" className={alertMessage}>
               <div data-part="body" className={alertBody}>
                 <div data-part="title" className={alertTitle}>
                   {title}
@@ -237,7 +242,7 @@ function AlertBox({
               </div>
             </div>
             {/* alert/action: one small button, with a fill in a banner. alert/press: it scales to 0.97 at pointer down (the
-                Button). alert/phone: the action goes below the text. */}
+                Button). alert/phone: the layout gives its place. */}
             {action ? (
               <div data-part="action" className={alertAction}>
                 <Button size="sm" variant={banner ? 'secondary' : 'outline'} disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.onClick}>

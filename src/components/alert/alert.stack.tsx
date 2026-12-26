@@ -37,7 +37,11 @@ export interface AlertStackProps extends Omit<HTMLAttributes<HTMLElement>, 'chil
   onDismiss?: (id: string) => void
   /** The accessible name of the close button of each banner. The default is "Close". */
   dismissLabel?: string
-  /** Put the action of each banner below its text. Set it on a phone (alert/phone). */
+  /**
+   * One place of the action of each banner for all widths of the window. true: below the text. false: next to the text, while it
+   * has the space (alert/action-space). With no value, the action is below the text in a window less than 768 px wide, and next
+   * to it from 768 px (alert/phone).
+   */
   actionBelow?: boolean
   /** The line that shows when the user closed each dismissible banner. With no value, no line shows (alert/stack-again). */
   dismissedLabel?: ReactNode

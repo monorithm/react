@@ -25,7 +25,7 @@ export default function AlertPage() {
       </Section>
       <Section title="Banner" column>
         {tones.map(([tone, name, text]) => (
-          <Alert key={tone} variant="banner" tone={tone} title={name} text={text} />
+          <Alert key={tone} variant="banner" tone={tone} title={name} text={text} action={tone === 'danger' ? { label: 'Try again' } : undefined} />
         ))}
         <Alert variant="banner" tone="neutral" icon={<IconOffline />} title="You are offline" text="Your changes stay on this device." blocking />
         {open ? (
@@ -48,7 +48,7 @@ export default function AlertPage() {
           ]}
         />
       </Section>
-      <Section title="Action below the text" column>
+      <Section title="Action below the text at each width" column>
         <Alert tone="warning" title="Your storage is almost full" text="Delete files, or get more storage." action={{ label: 'Get more storage' }} actionBelow />
       </Section>
     </>
