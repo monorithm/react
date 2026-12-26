@@ -11,6 +11,7 @@ import { Avatar } from '@monorithm/react/components/avatar/avatar'
 import { AvatarButton } from '@monorithm/react/components/avatar/avatar.button'
 import { AvatarGroup } from '@monorithm/react/components/avatar/avatar.group'
 import { box, cell, openPage, style } from './harness'
+import { withLargeText } from './text'
 
 let browser: Browser
 let page: Page
@@ -55,6 +56,26 @@ const directed = (
     <Avatar name={'\u05d3\u05d5\u05d3 \u05dc\u05d5\u05d9'} size="lg" className="hebrew" />
   </>
 )
+/** The widest initials, a count of two digits, and a count of three digits, in each size. */
+const wide = (
+  <>
+    {['Willa Wong', '\u5c71 \u7530', '\u0634 \u0636'].map((name) => (
+      <div key={name}>
+        {SIZES.map((s) => (
+          <Avatar key={s} name={name} size={s} />
+        ))}
+        <AvatarButton name={name} />
+      </div>
+    ))}
+    {[102, 891].map((total) => (
+      <div key={total}>
+        {SIZES.map((s) => (
+          <AvatarGroup key={s} items={followers} total={total} size={s} />
+        ))}
+      </div>
+    ))}
+  </>
+)
 
 beforeAll(async () => {
   const body = [
@@ -62,6 +83,7 @@ beforeAll(async () => {
     cell('focus', 'data-density="pointer"', html(<><Avatar name="Ama Mensah" /><AvatarButton name="Ama Mensah" className="first" /></>)),
     ...(['pointer', 'touch'] as const).map((d) => cell(`sizes-${d}`, `data-density="${d}"`, html(sizes))),
     ...(['dark', 'light'] as const).map((t) => cell(`theme-${t}`, `data-theme="${t}" data-density="pointer"`, html(themed))),
+    ...(['pointer', 'touch'] as const).map((d) => cell(`wide-${d}`, `data-density="${d}"`, html(wide))),
     cell('photo', 'data-density="pointer"', html(<Avatar name="Ama Mensah" src={PHOTO} />)),
     ...(['ltr', 'rtl'] as const).map((dir) => cell(`dir-${dir}`, `data-density="pointer" dir="${dir}"`, html(directed))),
     cell('disabled', 'data-density="pointer"', html(<AvatarButton name="Ama Mensah" disabled />)),
@@ -176,6 +198,29 @@ describe('Avatar in Chrome', () => {
     const i = await box(page, `${sel} [data-part="initials"]`)
     expect(i.x + i.width / 2).toBeCloseTo(c.x + c.width / 2, 0)
     expect(i.y + i.height / 2).toBeCloseTo(c.y + c.height / 2, 0)
+  })
+
+  it('avatar/user-size: with a text of 200 %, the initials and the count grow, the avatar does not, and no letter is cut', async () => {
+    /** The size, the size of the text, and the space between the corner of the letters and the edge of the circle. */
+    const measure = (id: string) =>
+      page.locator(`#${id} [data-part="initials"], #${id} [data-part="count"]`).evaluateAll((all) =>
+        all.map((el) => {
+          const circle = (el.closest('button, [role="img"]') ?? (el.dataset.part === 'count' ? el : el.parentElement!)).getBoundingClientRect()
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const size = Number.parseFloat(getComputedStyle(el).fontSize)
+          // A capital letter and a digit are 0.73 of the text size, or less.
+          return { text: el.textContent, box: circle.width, size: Math.round(size * 10) / 10, free: circle.width / 2 - Math.hypot(range.getBoundingClientRect().width / 2, (size * 0.73) / 2) }
+        }),
+      )
+    for (const d of ['pointer', 'touch']) {
+      const [usual, large] = [await measure(`wide-${d}`), await withLargeText(page, () => measure(`wide-${d}`))]
+      expect(large.map((l) => l.box)).toEqual(usual.map((u) => u.box))
+      expect(usual.filter(({ text }) => text === 'WW').map(({ size }) => size).slice(0, 4)).toEqual([10, 12, 14, 18])
+      expect(large.filter(({ text }) => text === 'WW').map(({ size }) => size).slice(0, 5)).toEqual([10.8, 14.4, 18, 25.2, d === 'touch' ? 19.8 : 14.4])
+      expect(large.filter(({ text }) => text === '+888').map(({ size }) => size)).toEqual([9, 12, 15, 21])
+      for (const { text, box: width, free } of [...usual, ...large]) expect(free, `${text} in ${width} px`).toBeGreaterThanOrEqual(0)
+    }
   })
 
   it('avatar/initials-style and avatar/fallback: the secondary text color on the selected fill, in each theme', async () => {

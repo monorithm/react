@@ -13,6 +13,7 @@ import {
   avatarGroupRing,
   avatarInitials,
   avatarInitialsSizes,
+  avatarLongCountSizes,
   avatarShapes,
   avatarSizes,
 } from './avatar.variants'
@@ -80,7 +81,7 @@ export function AvatarGroup({ items, total, noun, label, size = 'md', kind = 'pe
       ))}
       {/* avatar/count: the last item, with the shape, the size, and the initials style of an avatar, on the pressed fill. */}
       {more > 0 ? (
-        <span aria-hidden="true" data-part="count" className={cx(item(shown.length), avatarFills.count, avatarInitials, avatarInitialsSizes[size])}>
+        <span aria-hidden="true" data-part="count" className={cx(item(shown.length), avatarFills.count, avatarInitials, (more > 99 ? avatarLongCountSizes : avatarInitialsSizes)[size])}>
           {/* avatar/direction: the sign + stays before the number, also in a right-to-left layout. */}
           <bdi>{`+${more}`}</bdi>
         </span>

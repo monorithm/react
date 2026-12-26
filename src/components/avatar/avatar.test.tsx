@@ -32,7 +32,7 @@ describe('Avatar', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'avatar/role', 'avatar/name', 'avatar/decorative', 'avatar/shape', 'avatar/size', 'avatar/density', 'avatar/photo',
-      'avatar/fallback', 'avatar/initials', 'avatar/initials-style', 'avatar/ring', 'avatar/group', 'avatar/group-overlap', 'avatar/forced-colors',
+      'avatar/fallback', 'avatar/initials', 'avatar/initials-style', 'avatar/user-size', 'avatar/ring', 'avatar/group', 'avatar/group-overlap', 'avatar/forced-colors',
       'avatar/count', 'avatar/group-name', 'avatar/seller-line', 'avatar/not-a-control', 'avatar/in-a-control',
       'avatar/button', 'avatar/button-initials', 'avatar/button-role', 'avatar/keyboard', 'avatar/target', 'avatar/hover',
       'avatar/press', 'avatar/focus', 'avatar/state-sign', 'avatar/disabled', 'avatar/direction', 'avatar/initials-direction',
@@ -206,7 +206,7 @@ describe('Avatar', () => {
       expect(cls).toContain('text-mono-fg-2')
       expect(cls).toContain('font-mono-strong')
       expect(cls).toContain('tracking-(--mono-avatar-initials-tracking)')
-      expect(cls).toContain(`text-(length:--mono-avatar-${s}-initials-size)`)
+      expect(cls).toContain(`text-[length:min(var(--mono-avatar-${s}-initials-size),var(--mono-avatar-${s}-initials-max-size))]`)
     }
   })
 
@@ -341,7 +341,7 @@ describe('Avatar', () => {
     render(<AvatarButton name="Ama Mensah" />)
     const ini = initialsOf(screen.getByRole('button')) as HTMLElement
     expect(ini.textContent).toBe('AM')
-    expect(ini.className).toContain('text-[length:min(var(--mono-font-size-caption),16px)]')
+    expect(ini.className).toContain('text-[length:min(var(--mono-font-size-caption),var(--mono-avatar-button-initials-max-size))]')
     expect(ini.className).not.toContain('--mono-avatar-md-initials-size')
   })
 
