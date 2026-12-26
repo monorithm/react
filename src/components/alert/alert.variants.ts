@@ -1,6 +1,7 @@
 // The look of the Alert and the banner (contract: ir/contracts/alert.json). The tokens of the contract and the geometry
 // --mono-alert-* (components.css) give each value. The component picks one class of each table, thus two classes never
 // set the same property. The motion sets local custom properties, and one set of classes reads them with a fallback.
+import { EDGE } from '@monorithm/react/lib/forced-colors'
 
 export type AlertVariant = 'inline' | 'banner'
 /** The tones of an inline alert. */
@@ -52,9 +53,14 @@ export const alertMotions: Record<AlertMotion, string> = {
 
 /**
  * The area of the alert: the soft fill of the tone, the icon, the text with its action, and the close button. alert/align: the
- * two buttons start at the top, on the line of the title.
+ * close button, and an action next to the text, start at the top, on the line of the title.
  */
-export const alertContainer = 'flex min-w-0 items-start'
+export const alertContainer = [
+  'flex min-w-0 items-start',
+  // alert/forced-colors: the browser removes the fill, and a line shows the edge. It is inside the area, because the box
+  // around the area clips. It is not on the root: the root has no outline while it has the focus (alert/focus-stays).
+  `${EDGE} forced-colors:-outline-offset-1`,
+].join(' ')
 
 /** The shape and the padding of each variant (alert/shape, alert/padding). */
 export const alertShapes: Record<AlertVariant, string> = {
@@ -106,20 +112,24 @@ export const alertTexts: Record<AlertVariant, string> = {
 /** The second line of a banner: the small size and the secondary text color (alert/text-color). */
 export const alertSecondLine = 'text-mono-small text-mono-fg-2'
 
-/** The place of the action: next to the text, or below it (alert/phone). */
-export type AlertLayout = 'beside' | 'below'
+/**
+ * The place of the action: next to the text, or below it. auto: below it in a window less than 768 px wide, else next to it
+ * (alert/phone).
+ */
+export type AlertLayout = 'beside' | 'below' | 'auto'
 
-/** The text and the action, 12 px apart. The two layouts have the same elements, thus a change keeps the focus. */
+/** The text and the action, 12 px apart. The layouts have the same elements in one sequence, thus a change keeps the focus. */
+const CONTENT = 'flex min-w-0 flex-1 gap-x-[calc(var(--mono-alert-icon-gap)_-_var(--alert-end,0px))] gap-y-(--mono-alert-icon-gap)'
 export const alertContents: Record<AlertLayout, string> = {
   // alert/action-space: with too little space for the text, the action goes below it.
-  beside: 'flex min-w-0 flex-1 flex-wrap items-start gap-x-[calc(var(--mono-alert-icon-gap)_-_var(--alert-end,0px))] gap-y-(--mono-alert-icon-gap)',
-  below: 'flex min-w-0 flex-1 flex-col gap-(--mono-alert-icon-gap)',
+  beside: `${CONTENT} flex-wrap items-start`,
+  below: `${CONTENT} flex-col`,
+  // Media queries only: the first paint of a page from the server has the correct layout.
+  auto: `${CONTENT} max-mono-tablet:flex-col mono-tablet:flex-wrap mono-tablet:items-start`,
 }
-/** The box of the title and the text. */
-export const alertMessages: Record<AlertLayout, string> = {
-  beside: 'min-w-0 flex-[1_1_min(100%,calc(var(--mono-alert-text-min-width)_+_var(--alert-end,0px)))] pe-[var(--alert-end,0px)]',
-  below: 'min-w-0 pe-[var(--alert-end,0px)]',
-}
+/** The box of the title and the text. alert/action-space: next to the action, it has its minimum width or more. */
+export const alertMessage =
+  'min-w-[min(100%,calc(var(--mono-alert-text-min-width)_+_var(--alert-end,0px)))] flex-1 pe-[var(--alert-end,0px)]'
 /** The box of the action. alert/action-space: a long label goes to a second line. */
 export const alertAction = 'flex min-w-0 max-w-full'
 
