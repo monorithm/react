@@ -9,11 +9,14 @@ import type { Moment } from '../lib/moments'
  * - emit: the function of useMoment.
  * - shows: the field shows an error now. A disabled field shows its cause and no error, thus give false for it.
  */
-export function useErrorMoment(emit: (moment: Moment) => void, shows: boolean): void {
-  const before = useRef(shows)
-  const onError = useEffectEvent(() => emit('error'))
+export const useErrorMoment = (emit: (moment: Moment) => void, shows: boolean): void => useMessageMoment(emit, shows ? 'error' : null)
+
+/** The same for a field that also has warnings: it emits error or warning when a message of this type shows. */
+export function useMessageMoment(emit: (moment: Moment) => void, shown: 'error' | 'warning' | null): void {
+  const before = useRef(shown)
+  const onMessage = useEffectEvent((moment: Moment) => emit(moment))
   useEffect(() => {
-    if (shows && !before.current) onError()
-    before.current = shows
-  }, [shows])
+    if (shown && shown !== before.current) onMessage(shown)
+    before.current = shown
+  }, [shown])
 }

@@ -7,6 +7,7 @@ import { type ClipboardEvent, useEffect, useEffectEvent, useId, useMemo, useRef,
 import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { IconChevron } from '@monorithm/react/icons'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { type ComboboxKeyEvent, composes, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from '../combobox/combobox.control'
@@ -233,7 +234,8 @@ export function PhoneField(props: PhoneFieldProps) {
   const incomplete = (ltr: (number: string) => string) =>
     messages.incomplete({ code: ltr(`+${callingCode(read.country)}`), ...digitCounts(read.country), example: ltr(exampleNumber(read.country)) })
   const ownError = other ? messages.otherCountry : withNumber(incomplete)
-  const error = disabled ? undefined : textError.shown ? ownError : textError.given
+  // phone-field/error-timing: the border of the box waits for the end of the press, as the text of the error.
+  const error = useSteady(disabled ? undefined : textError.shown ? ownError : textError.given)
   /** The user moved away from the field. */
   const settle = () => {
     // phone-field/format: a complete number shows in the groups of its country, with its country on the button.

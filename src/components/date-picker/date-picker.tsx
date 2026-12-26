@@ -6,6 +6,7 @@ import { Popover as Base } from '@base-ui/react/popover'
 import { type ComponentProps, useId, useRef, useState } from 'react'
 import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { IconCalendar, IconChevron } from '@monorithm/react/icons'
 import { composes, dataOf, hasFocus, useEarlyText, useFieldFocus, useOpenList } from '../combobox/combobox.control'
 import { useTextError } from '../combobox/combobox.error'
@@ -93,7 +94,8 @@ export function DatePicker(props: DatePickerProps) {
   const textError = useTextError({ root: focus.root, input, wrong, error: typed && wrong ? undefined : props.error, form })
   const shows = textError.shown || (native && isWhole(typed?.iso))
   const own = wrong && shows ? state.problem(typed ? typed.iso : selected) : undefined
-  const error = disabled ? undefined : textError.given || own
+  // date-picker/error: the border of the box waits for the end of the press, as the text of the error.
+  const error = useSteady(disabled ? undefined : textError.given || own)
   /** The user ends the typing: a date shows with the month as a word, and a wrong text stays with its error. */
   const settle = () => {
     // A text that is not a date stays while the field is disabled, for example while the app saves the date.

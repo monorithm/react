@@ -6,6 +6,7 @@ import { createRef, StrictMode, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
@@ -339,6 +340,10 @@ describe('OptionGroup', () => {
     render(<Size />)
     expect(classes('Small')).toContain('transition-[border-color,background-color]')
     expect(classes('Small').filter((c) => c.includes('motion'))).toEqual([])
+  })
+
+  it('option-group/error: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <Size {...props} />)
   })
 
   it('option-group/error: the error replaces the help text and stays after a selection', async () => {

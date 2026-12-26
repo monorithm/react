@@ -5,6 +5,7 @@ import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
@@ -194,6 +195,10 @@ describe('Switch', () => {
     expect(screen.getByRole('switch').getAttribute('aria-invalid')).toBe('true')
     rerender(<Switch label="Alerts" error="The change did not apply. Try again" disabled disabledReason="Not possible in this view" />)
     expect(screen.getByRole('switch', { description: 'Not possible in this view' }).hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it('switch/error: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <Switch label="Alerts" {...props} />)
   })
 
   it('switch/error: axe finds no violation with an error', async () => {

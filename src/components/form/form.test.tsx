@@ -2,7 +2,7 @@
 // (test/browser/form.browser.test.tsx) measures the layout, the look, and the motion.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { type ComponentProps, createRef } from 'react'
+import { type ComponentProps, createRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
@@ -429,6 +429,74 @@ describe('Form', () => {
     await user.pointer({ keys: '[/MouseLeft]', target: screen.getByRole('checkbox') })
     await waitFor(() => expect(shown()).toEqual([texts.name]))
     expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('form/press: an error that goes away at the blur waits for the end of the press, also in a field of the app', async () => {
+    const user = userEvent.setup()
+    // The app corrects the code at the blur, and the plan needs a correct code.
+    function App() {
+      const [code, setCode] = useState('')
+      return (
+        <Form onSubmit={() => undefined} validate={(data) => (/^[A-Z]+$/.test(String(data.get('code'))) ? {} : { code: 'Use capitals.', plan: 'Give the code first.' })}>
+          {(errors) => (
+            <>
+              <TextField label="Code" name="code" value={code} onValueChange={setCode} onBlur={() => setCode((now) => now.toUpperCase())} error={errors.code} />
+              <input name="plan" aria-label="Plan" />
+              {errors.plan ? <p data-part="error">{errors.plan}</p> : null}
+              <button type="button">Next</button>
+            </>
+          )}
+        </Form>
+      )
+    }
+    render(<App />)
+    act(() => form().requestSubmit())
+    await task()
+    await user.type(field('Code'), 'ab')
+    const before = ['Use capitals.', 'Give the code first.']
+    // The summary is above the fields, thus it also keeps its lines.
+    expect([shown(), rows().length]).toEqual([before, 2])
+    const next = screen.getByRole('button', { name: 'Next' })
+    await user.pointer({ keys: '[MouseLeft>]', target: next })
+    await task()
+    expect([(field('Code') as HTMLInputElement).value, shown(), rows().length]).toEqual(['AB', before, 2])
+    await user.pointer({ keys: '[/MouseLeft]', target: next })
+    await waitFor(() => expect([shown(), rows().length]).toEqual([[], 0]))
+  })
+
+  it('form/correct: an error that the user corrects with a press that leaves a different field goes away at the end of the press', async () => {
+    render(
+      <Form onSubmit={() => undefined} validate={(data) => (Number(data.get('amount')) < 5 ? { amount: 'Select 5 or more.' } : {})}>
+        {(errors) => (
+          <>
+            <TextField label="Code" name="code" />
+            <input type="range" name="amount" aria-label="Amount" defaultValue={0} max={10} />
+            {errors.amount ? <p data-part="error">{errors.amount}</p> : null}
+          </>
+        )}
+      </Form>,
+    )
+    act(() => form().requestSubmit())
+    await task()
+    act(() => field('Code').focus())
+    const slider = screen.getByRole('slider')
+    const state = () => [shown(), summary() !== null]
+    fireEvent.mouseDown(slider)
+    act(() => slider.focus())
+    fireEvent.change(slider, { target: { value: '7' } })
+    await task()
+    expect(state()).toEqual([['Select 5 or more.'], true])
+    fireEvent.mouseUp(slider)
+    await waitFor(() => expect(state()).toEqual([[], false]))
+    // A slider that has the focus already: at once.
+    fireEvent.change(slider, { target: { value: '0' } })
+    act(() => form().requestSubmit())
+    await task()
+    act(() => slider.focus())
+    fireEvent.mouseDown(slider)
+    fireEvent.change(slider, { target: { value: '7' } })
+    await waitFor(() => expect(state()).toEqual([[], false]))
+    fireEvent.mouseUp(slider)
   })
 
   it('form/loading: the primary action shows the loading state, and a second send does nothing', async () => {

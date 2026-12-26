@@ -20,6 +20,7 @@ beforeAll(async () => {
       voice: 'data-density="pointer" style="width:700px"',
       rating: 'data-density="pointer" style="width:700px"',
       ratingInShadow: 'data-density="pointer" style="width:700px"',
+      sends: 'data-density="pointer" style="width:700px"',
     },
     `
 import { useEffect, useRef, useState } from 'react'
@@ -141,7 +142,17 @@ const rating = (
   </Form>
 )
 const RatingInShadow = () => <div ref={(host) => { if (host && !host.shadowRoot) createRoot(host.attachShadow({ mode: 'open' })).render(rating) }} />
-const cells = { pointer: form, touch: form, rtl: form, long, shadow: <Shadow />, lists, voice: <Voice />, rating, ratingInShadow: <RatingInShadow /> }
+/** The app examines the code at its blur, and the action of the form is in the fields. */
+function Sends() {
+  const [error, setError] = useState('Give the code of the order.')
+  return (
+    <Form onSubmit={(data) => void sends(data.get('code'))} submitLabel="Save">
+      <TextField label="Code" name="code" error={error} onBlur={(event) => setError(event.currentTarget.value ? undefined : 'Give the code of the order.')} />
+      <button type="submit" id="now">Send now</button>
+    </Form>
+  )
+}
+const cells = { sends: <Sends />, pointer: form, touch: form, rtl: form, long, shadow: <Shadow />, lists, voice: <Voice />, rating, ratingInShadow: <RatingInShadow /> }
 `,
   )
 }, 60_000)
@@ -309,6 +320,19 @@ describe.concurrent('Form in Chrome', () => {
     await press(SAVE)
     await page.waitForSelector(`#pointer ${SUMMARY}`)
     expect(await active(page)).toBe('summary')
+  })
+
+  it('form/press: a press that sends uses the errors after the blur, and the pressed control stays during the press', async ({ expect }) => {
+    const page = await client.open({ only: ['sends'] })
+    await page.fill('#sends input[name="code"]', 'A-1')
+    const now = await box(page, '#now')
+    await page.mouse.move(now.x + now.width / 2, now.y + 4)
+    await page.mouse.down()
+    await frames(page)
+    expect((await box(page, '#now')).y).toBe(now.y)
+    await page.mouse.up()
+    await expect.poll(() => page.evaluate(() => document.body.dataset.sent)).toBe('A-1 ')
+    expect(await page.locator('#sends [data-part="error"], #sends [data-part="summary"]').count()).toBe(0)
   })
 
   it('form/press: one tap on a field or on an action operates, also when the focus is in a field with an error', async () => {
