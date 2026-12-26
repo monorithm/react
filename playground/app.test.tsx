@@ -1,5 +1,5 @@
 // The tests of the shell of the playground: a component page shows in the shell, and a screen shows alone in the window.
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './app'
 
@@ -36,6 +36,20 @@ describe('the shell of the playground', () => {
     expect(await screen.findByText('The buttons')).toBeTruthy()
     expect(shell()).toEqual(['navigation', 'banner', 'contentinfo'])
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['#button', '#field', '#screen-sample'])
+  })
+
+  it('on a phone, a button opens the list of the pages, and a link of the list closes it', async () => {
+    render(<App />)
+    await screen.findByText('The buttons')
+    const button = screen.getByRole('button', { name: 'All components' })
+    const list = document.getElementById(button.getAttribute('aria-controls') as string) as HTMLElement
+    const isOpen = () => [button.getAttribute('aria-expanded') === 'true', !list.classList.contains('max-md:hidden')]
+    expect(isOpen()).toEqual([false, false])
+    fireEvent.click(button)
+    expect(isOpen()).toEqual([true, true])
+    fireEvent.click(screen.getByRole('link', { name: 'field' }))
+    expect(isOpen()).toEqual([false, false])
+    expect(await screen.findByText('The fields')).toBeTruthy()
   })
 
   it('a screen shows alone: no navigation, no bar, no title, and only its own main', async () => {

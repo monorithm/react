@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { IconBox, IconExport } from '@monorithm/react/icons'
 import { Button } from '@monorithm/react/components/button'
 import { type DataTableAmount, DataTable, type DataTableColumn, type DataTableProps } from '@monorithm/react/components/data-table'
+import { Text } from '@monorithm/react/components/text'
 import { Section } from '../section'
 
 export const title = 'Data table'
@@ -71,6 +72,7 @@ const base = {
   defaultView: { sort: { column: 'day', direction: 'descending' } },
   searchPlaceholder: 'Client or number',
   messages: { search: 'Search invoices' },
+  topInset: 'var(--playground-top,0px)',
 } satisfies DataTableProps<Invoice>
 
 const actions = {
@@ -87,6 +89,19 @@ const actions = {
     ],
     destructive: { label: `Delete ${r.id}`, onSelect: () => {} },
   }),
+}
+
+/** The app keeps the keys of the selected rows. With no actions, `selectable` turns the selection on. */
+function Selection() {
+  const [selected, setSelected] = useState<readonly string[]>(['INV-1127'])
+  return (
+    <div className="flex flex-col gap-(--mono-space-3)">
+      <DataTable {...base} label="Invoices to send" rows={invoices.slice(0, 5)} searchable={false} filterable={false} selectable selected={selected} onSelectedChange={setSelected} />
+      <Text variant="small" color="secondary">
+        The app has these invoices: {selected.length === 0 ? 'none' : selected.join(', ')}
+      </Text>
+    </div>
+  )
 }
 
 function Failing() {
@@ -119,6 +134,9 @@ export default function DataTablePage() {
           }
         />
       </div>
+      <Section title="The app keeps the selection" column>
+        <Selection />
+      </Section>
       <Section title="The tablet layout" column>
         <DataTable {...base} {...actions} label="Invoices, tablet layout" layout="tablet" columns={tablet} rows={credits} defaultView={{ ...base.defaultView, search: 'o' }} />
       </Section>
