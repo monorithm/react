@@ -44,6 +44,8 @@ export const accordionSummary = 'text-mono-small text-[color:var(--acc-summary,v
 /** The chevron points down. It turns to point up when the section opens (accordion/header, accordion/motion). */
 export const accordionChevron = [
   'size-(--mono-accordion-chevron-size) shrink-0 text-mono-fg-2 [[data-panel-open]>&]:rotate-180',
+  // accordion/forced-colors: an icon with a color of its own does not get the color of the system.
+  'forced-colors:text-inherit',
   'transition-[rotate] duration-(--mono-duration-base) ease-(--mono-easing-in-out)',
   'motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 ].join(' ')
