@@ -1,15 +1,16 @@
 // One part of an address (contract: ir/contracts/address-field.json): a text field, a phone field, or a list, with its
 // suggestions. The address gives the error of the part (address-field.state.ts). Thus each type of part shows its error at
 // the same time (address-field/error-timing).
-import { type FocusEvent, type Ref, useEffect, useState } from 'react'
+import { type FocusEvent, type Ref, useEffect, useMemo, useState } from 'react'
 import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
+import { languageDirection } from '@monorithm/react/lib/language'
 import { Combobox } from '../combobox'
 import type { ComboboxControlProps } from '../combobox/combobox.control'
 import { PhoneField, type PhoneFieldProps } from '../phone-field'
 import { Select } from '../select'
 import { TextField } from '../text-field'
 import type { AddressFieldMessages } from './address-field'
-import { type AddressFieldPart, autofillOf, listOf, partError, usualParts } from './address-field.format'
+import { type AddressFieldPart, autofillOf, languageOf, listOf, partError, usualParts } from './address-field.format'
 import { type AddressState, PHONE } from './address-field.state'
 import { addressSuggestion, addressSuggestions } from './address-field.variants'
 
@@ -21,6 +22,8 @@ export interface AddressChoiceProps extends Pick<ComboboxControlProps, 'onFocus'
   options: readonly { value: string; label: string; keywords?: string }[]
   value: string
   onChange: (value: string) => void
+  /** The language of the format, for the names of the options (address-field/language). */
+  lang?: string
   help?: string
   error?: string
   optional?: boolean
@@ -36,11 +39,13 @@ export interface AddressChoiceProps extends Pick<ComboboxControlProps, 'onFocus'
 }
 
 /** A list of the address: the countries, or the regions of a country. */
-export function AddressChoice({ value, onChange, onFocus, onBlur, ...field }: AddressChoiceProps) {
+export function AddressChoice({ value, onChange, lang, onFocus, onBlur, ...field }: AddressChoiceProps) {
   // A saved value that the list does not have stays, and the list shows it. For such a value, a native select shows and sends
   // its first option.
   const has = value === '' || field.options.some((option) => option.value === value)
-  const options = has ? field.options : [...field.options, { value, label: value }]
+  const all = has ? field.options : [...field.options, { value, label: value }]
+  const own = useMemo(() => (lang === undefined ? null : all.map((option) => ({ ...option, lang: languageOf(lang, option.label) }))), [field.options, has ? '' : value, lang])
+  const options = own ?? all
   // address-field/focus-stays: the options can change while the list is open. The control stays until the focus goes out.
   const [inside, setInside] = useState(false)
   const [long, setLong] = useState(options.length > SHORT_LIST)
@@ -72,6 +77,8 @@ function AddressPhone({ onIncompleteChange, ...props }: PhoneFieldProps & Requir
 
 interface PartProps {
   part: AddressFieldPart
+  /** The language of the format. */
+  lang?: string
   address: AddressState
   messages: AddressFieldMessages
   locale?: Intl.LocalesArgument
@@ -84,7 +91,7 @@ interface PartProps {
   form?: string
 }
 
-export function AddressPartField({ part, address, messages, locale, error, group, disabled, name, form }: PartProps) {
+export function AddressPartField({ part, lang, address, messages, locale, error, group, disabled, name, form }: PartProps) {
   const { country, values } = address.value
   const id = part.part
   const value = values[id] ?? ''
@@ -129,8 +136,9 @@ export function AddressPartField({ part, address, messages, locale, error, group
       />
     )
   }
-  if (part.options) return <AddressChoice {...shared} options={listOf(part.options, values)} value={value} onChange={change} />
-  const text = { ...shared, inputMode: part.inputMode ?? usual?.inputMode, value, onValueChange: change }
+  if (part.options) return <AddressChoice {...shared} options={listOf(part.options, values)} value={value} onChange={change} lang={lang} />
+  // address-field/language: the field gives the language to its value only. The label, the help, and the error are of the page.
+  const text = { ...shared, inputMode: part.inputMode ?? usual?.inputMode, lang: languageOf(lang, value), value, onValueChange: change }
   return (
     <>
       {(part.multiLine ?? usual?.multiLine) ? <TextField {...text} variant="multi-line" /> : <TextField {...text} />}
@@ -155,6 +163,8 @@ export function AddressPartField({ part, address, messages, locale, error, group
             <button
               key={suggestion}
               type="button"
+              lang={languageOf(lang, suggestion)}
+              dir={languageDirection(languageOf(lang, suggestion))}
               aria-disabled={disabled || undefined}
               onClick={() => {
                 if (disabled) return

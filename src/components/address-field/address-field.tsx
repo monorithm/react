@@ -3,6 +3,7 @@
 // address-field.location.tsx renders the area and the pin, and address-field.format.ts has the types and the lines.
 // The state of the full address is in address-field.state.ts.
 import { type FocusEvent, type Ref, useId, useMemo, useRef } from 'react'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Alert } from '../alert'
@@ -107,7 +108,9 @@ export function AddressField(props: AddressFieldProps) {
   const root = useRef<HTMLDivElement>(null)
   const summaryId = useId()
   const address = useAddress(props, messages, root)
-  const { format, sent, round } = address
+  const { format, round } = address
+  // address-field/error-timing: the summary moves the parts, thus its change also waits for the end of a press.
+  const sent = useSteady(address.sent)
   const { country } = address.value
   const parts = format?.parts ?? []
   /** address-field/disabled: a disabled address shows no error. */
@@ -169,6 +172,7 @@ export function AddressField(props: AddressFieldProps) {
         >
           <AddressPartField
             part={part}
+            lang={format?.lang}
             address={address}
             messages={messages}
             locale={locale}
@@ -184,6 +188,7 @@ export function AddressField(props: AddressFieldProps) {
         <AddressLocationField
           key={`${round}-${country}`}
           spec={spec}
+          lang={format?.lang}
           address={address}
           messages={messages}
           error={errorOf(LOCATION)}

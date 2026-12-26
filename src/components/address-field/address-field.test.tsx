@@ -7,12 +7,13 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Form as LanguageForm } from '../form'
 import { PhoneField } from '../phone-field'
-import { AddressField, type AddressFieldProps, type AddressFieldFormat, type AddressFieldPart, addressLines, type AddressFieldValue, type AddressFieldTexts } from '.'
+import { AddressField, type AddressFieldProps, type AddressFieldFormat, type AddressFieldPart, addressFieldLines, addressLines, type AddressFieldValue, type AddressFieldTexts } from '.'
 
 const contract = loadContract('address-field')
 const option = (value: string) => ({ value, label: value })
@@ -150,7 +151,7 @@ describe('AddressField', () => {
     const tested = [
       'country', 'formats', 'labels', 'keep', 'free-text', 'dependent', 'fill', 'error-timing', 'summary', 'phone', 'autofill', 'location',
       'permission', 'refused', 'lines', 'privacy', 'layout', 'role', 'density', 'direction', 'no-direct-feedback', 'forced-colors', 'disabled', 'field-focus',
-      'focus-stays', 'reset', 'required', 'tv', 'car', 'watch',
+      'focus-stays', 'reset', 'required', 'tv', 'car', 'watch', 'language',
     ].map((id) => `address-field/${id}`)
     expect(contract.clauses.map((clause) => clause.id).filter((id) => !tested.includes(id))).toEqual([])
   })
@@ -405,6 +406,91 @@ describe('AddressField', () => {
     expect(screen.getByRole('alert').textContent).toContain('City or town')
   })
 
+  describe('address-field/language', () => {
+    const TOKYO = '\u6771\u4eac\u90fd'
+    const GINZA = '\u4e2d\u592e\u533a\u9280\u5ea7'
+    const STREET = '\u0634\u0627\u0631\u0639 \u0627\u0644\u0646\u064a\u0644'
+    const NILE = '\u0627\u0644\u0646\u064a\u0644'
+    const japan: AddressFieldFormat = {
+      country: 'JP',
+      lang: 'ja',
+      parts: [
+        { part: 'postalCode', label: 'Postal code' },
+        { part: 'region', label: 'Prefecture', help: 'The largest area', options: [option(TOKYO), option('Osaka')] },
+        { part: 'city', label: 'City', suggestions: [GINZA, 'Ginza'] },
+        { part: 'phone', label: 'Phone number', optional: true },
+      ],
+      lines: ['{postalCode}', '{region}{city}', '{phone}'],
+    }
+    const egypt: AddressFieldFormat = {
+      country: 'EG',
+      lang: 'ar',
+      parts: [
+        { part: 'address', label: 'Address' },
+        { part: 'city', label: 'City', suggestions: [NILE] },
+      ],
+      lines: ['{address}', '{city}'],
+    }
+    const language = (element: Element | null | undefined) => [element?.getAttribute('lang') ?? null, element?.getAttribute('dir') ?? null]
+
+    it('each value has the language of its text, and the other texts have the language of the page', async () => {
+      const user = userEvent.setup()
+      render(<Address formats={[japan]} locale="en-DE" defaultValue={{ country: 'JP', values: { postalCode: '104-0061', region: TOKYO, city: GINZA } }} errors={{ city: 'We do not deliver to this city.' }} />)
+      expect(language(field('City'))).toEqual(['ja', 'ltr'])
+      expect(language(field('Postal code'))).toEqual([null, null])
+      const region = screen.getByRole('combobox', { name: 'Prefecture' })
+      expect(region.querySelector('[lang]')?.textContent).toBe(TOKYO)
+      const [own, latin] = screen.getAllByRole('button', { name: /Ginza|\u9280/ })
+      expect([own?.lang, latin?.lang]).toEqual(['ja', ''])
+      for (const text of ['The largest area', 'We do not deliver to this city.', 'City', 'Prefecture']) expect(screen.getByText(text).closest('[lang]')).toBeNull()
+      // The same address in Latin letters has the language of the page. The control stays, and it keeps the focus.
+      const city = field('City')
+      await user.clear(city)
+      expect(language(city)).toEqual([null, null])
+      await user.type(city, 'Ginza')
+      expect(language(city)).toEqual([null, null])
+      expect(document.activeElement).toBe(city)
+      await user.click(region)
+      expect((await screen.findAllByRole('option')).map((item) => item.querySelector('[data-part="name"]')?.getAttribute('lang') ?? null)).toEqual(['ja', null])
+    })
+
+    it('an Arabic value, suggestion, and area also have the direction', () => {
+      render(
+        <Address
+          formats={[egypt]}
+          locale="en-EG"
+          defaultValue={{ country: 'EG', values: { address: `12 ${STREET}` } }}
+          location={{ label: 'Location', pin: false, areas: [option(NILE), option('Harbor')] }}
+        />,
+      )
+      expect(language(field('Address'))).toEqual(['ar', 'rtl'])
+      expect(language(field('City'))).toEqual([null, null])
+      expect(language(screen.getByRole('button', { name: NILE }))).toEqual(['ar', 'rtl'])
+      expect(language(screen.getByText(NILE, { selector: 'bdi' }))).toEqual(['ar', 'rtl'])
+      expect(screen.getByText('Harbor').closest('[lang]')).toBeNull()
+    })
+
+    it('a format with no language changes no field', () => {
+      const { lang: _, ...plain } = japan
+      render(<Address formats={[plain]} locale="en-DE" defaultValue={{ country: 'JP', values: { region: TOKYO, city: GINZA } }} />)
+      expect(document.querySelector('[lang]')).toBeNull()
+    })
+
+    it('each line has its language and its direction, and the name of the country has the language of the page', () => {
+      expect(addressFieldLines(japan, { postalCode: '104-0061', region: TOKYO, city: GINZA }, 'en-DE')).toEqual([
+        { text: '104-0061', lang: undefined, dir: 'auto' },
+        { text: `${TOKYO}${GINZA}`, lang: 'ja', dir: 'ltr' },
+        { text: 'Japan', lang: undefined, dir: 'auto' },
+      ])
+      expect(addressFieldLines(egypt, { address: `12 ${STREET}`, city: 'Cairo' }, 'en-EG')).toEqual([
+        { text: `12 ${STREET}`, lang: 'ar', dir: 'rtl' },
+        { text: 'Cairo', lang: undefined, dir: 'auto' },
+      ])
+      // The texts are the same as before.
+      expect(addressLines(japan, { postalCode: '104-0061', region: TOKYO }, 'en-DE')).toEqual(['104-0061', TOKYO, 'Japan'])
+    })
+  })
+
   it('address-field/fill: a correct postal code fills the other parts, and a late answer changes nothing', async () => {
     const user = userEvent.setup()
     const { formats: list, fill, answers, answer } = withFill()
@@ -642,6 +728,34 @@ describe('AddressField', () => {
     expect(errors()).toEqual([])
     await user.pointer({ target: field('Address'), keys: '[/MouseLeft]' })
     await waitFor(() => expect(errors()).toEqual(['Type the city or the town.']))
+  })
+
+  it('address-field/error-timing: an error that the app changes at the blur waits for the end of the press, for a part and for the location', async () => {
+    const list: AddressFieldFormat[] = [{ country: 'DE', parts: [{ part: 'city', label: 'City', optional: true }], lines: [] }]
+    const location = { label: 'Location', areas: [option('North')] }
+    for (const part of ['city', 'location']) {
+      await expectSteadyError(({ error, onBlur }) => <Address formats={list} location={location} errors={error ? { [part]: error } : {}} onBlur={onBlur} />)
+    }
+  })
+
+  it('address-field/error-timing: the summary stays during the press, when the app corrects the text at the blur', async () => {
+    const user = userEvent.setup()
+    const upper = (text = '') => (text === text.toUpperCase() ? null : 'Use capitals.')
+    const list: AddressFieldFormat[] = [{ country: 'DE', parts: [{ part: 'city', label: 'City', validate: upper }], lines: [] }]
+    function App() {
+      const [city, setCity] = useState('')
+      return <Form formats={list} value={{ country: 'DE', values: { city } }} onValueChange={({ values }) => setCity(values.city ?? '')} onBlur={() => setCity((now) => now.toUpperCase())} />
+    }
+    render(<App />)
+    await send(user)
+    await user.type(field('City'), 'bonn')
+    const button = screen.getByRole('button', { name: 'Reset' })
+    await user.pointer({ target: button, keys: '[MouseLeft>]' })
+    await wait()
+    expect([field('City').value, errors(), document.querySelector('[data-part="summary"]') !== null]).toEqual(['BONN', ['Type a value.'], true])
+    await user.pointer({ target: document.body, keys: '[/MouseLeft]' })
+    await wait()
+    expect([errors(), document.querySelector('[data-part="summary"]')]).toEqual([[], null])
   })
 
   it('address-field/error-timing: a part that a different part corrects has no error', async () => {
