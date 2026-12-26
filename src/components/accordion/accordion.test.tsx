@@ -36,8 +36,8 @@ describe('Accordion', () => {
       [
         'role', 'heading-level', 'use', 'no-necessary-content', 'one-or-more', 'target', 'keyboard', 'closed', 'find', 'look', 'header',
         'density', 'wrap', 'hover', 'focus', 'direction', 'motion', 'motion-reduced', 'moment', 'no-direct-feedback', 'tv', 'car', 'watch', 'xr',
-        // The browser test measures in-view.
-        'focus-stays', 'in-view',
+        // The browser test measures in-view and forced-colors.
+        'focus-stays', 'in-view', 'forced-colors',
       ].map((id) => `accordion/${id}`),
     )
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])

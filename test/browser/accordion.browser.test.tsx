@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { box, style } from './harness'
+import { forceColors } from './navigation'
 
 let client: Client
 
@@ -400,6 +401,12 @@ describe.concurrent('Accordion in Chrome', () => {
     expect(half.opens).toBeCloseTo(0.5, 1)
     expect(half.closes).toBeCloseTo(0.5, 1)
     expect(half.inert).toBe(true)
+  })
+
+  it('accordion/forced-colors: the chevron has the color of the text of its header, open and closed', async () => {
+    const page = await client.open()
+    await forceColors(page)
+    for (const item of [1, 2]) expect(await style(page, part('pointer', item, 'chevron'), 'color')).toBe(await style(page, header('pointer', item), 'color'))
   })
 
   it('accordion/motion-reduced: no animation, with the attribute and with the option of the system', async () => {
