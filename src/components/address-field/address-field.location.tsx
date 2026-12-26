@@ -3,14 +3,16 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { IconPin } from '@monorithm/react/icons'
 import { ChoiceMessage } from '@monorithm/react/lib/choice-message'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { languageDirection } from '@monorithm/react/lib/language'
 import { Button } from '../button'
 import { Radio, RadioGroup } from '../radio-group'
 import { SegmentedControl } from '../segmented-control'
 import { fieldGroup, fieldHelp, fieldLabel, fieldLabelText, fieldOptional } from '../text-field/text-field.variants'
-import { type AddressFieldOption, type AddressFieldTexts, listOf } from './address-field.format'
+import { type AddressFieldOption, type AddressFieldTexts, languageOf, listOf } from './address-field.format'
 import { type AddressState, LOCATION } from './address-field.state'
 import { addressLocation, addressPin, addressStatus, addressVars } from './address-field.variants'
 
@@ -98,6 +100,8 @@ const locateDevice = (): Promise<AddressFieldPosition> =>
 
 interface LocationProps {
   spec: AddressFieldLocationSpec
+  /** The language of the format. */
+  lang?: string
   address: AddressState
   messages: AddressFieldLocationMessages
   /** The error of the app for the location. */
@@ -109,7 +113,14 @@ interface LocationProps {
   form?: string
 }
 
-export function AddressLocationField({ spec, address, messages, error: given, optionalLabel, disabled = false, name, form }: LocationProps) {
+/** A name with its own language and direction (address-field/language). */
+const AreaName = ({ lang, children }: { lang?: string; children: string }) => (
+  <bdi lang={lang} dir={languageDirection(lang)}>
+    {children}
+  </bdi>
+)
+
+export function AddressLocationField({ spec, lang, address, messages, error: given, optionalLabel, disabled = false, name, form }: LocationProps) {
   const emit = useMoment('address-field')
   const labelId = useId()
   const errorId = useId()
@@ -176,8 +187,10 @@ export function AddressLocationField({ spec, address, messages, error: given, op
     : state === 'failed' ? messages.notAvailable
     : pin ? messages.pinSet(pin.accuracy)
     : messages.noPin
+  // address-field/error-timing: a change of the error waits for the end of a press.
+  const steady = useSteady(address.shown.includes(LOCATION) ? messages.missingLocation : given)
   // During the wait for the device, the user has selected a location.
-  const text = state === 'locating' ? undefined : address.shown.includes(LOCATION) ? messages.missingLocation : given
+  const text = state === 'locating' ? undefined : steady
   const wrong = Boolean(text)
   const error = wrong ? errorId : undefined
   // The list of the areas tells it by itself. A group and a button cannot.
@@ -233,7 +246,7 @@ export function AddressLocationField({ spec, address, messages, error: given, op
             onValueChange={(next) => address.changeLocation(next === null ? undefined : { type: 'area', area: next })}
           >
             {areas.map((option) => (
-              <Radio key={option.value} value={option.value} label={option.label} />
+              <Radio key={option.value} value={option.value} label={languageOf(lang, option.label) ? <AreaName lang={lang}>{option.label}</AreaName> : option.label} />
             ))}
           </RadioGroup>
         ) : (

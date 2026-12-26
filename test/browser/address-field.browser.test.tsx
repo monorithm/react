@@ -20,10 +20,12 @@ beforeAll(async () => {
       light: at(700, 1900, 560, 'data-density="pointer" data-theme="light" class="bg-mono-bg"'),
       dark: at(20, 2900, 560, 'data-density="pointer" data-theme="dark" class="bg-mono-bg"'),
       shadow: at(700, 2900, 560),
+      japan: at(20, 3900, 560, 'data-density="pointer" lang="en"'),
+      egypt: at(700, 3900, 560, 'data-density="pointer" lang="en"'),
     },
     `
 import { useEffect, useRef, useState } from 'react'
-import { AddressField } from '@monorithm/react/components/address-field'
+import { AddressField, addressFieldLines } from '@monorithm/react/components/address-field'
 const formats = [{
   country: 'US',
   parts: [
@@ -40,6 +42,16 @@ function App() {
   const { city } = address.values
   return <AddressField label="Address" name="home" formats={formats} locale="en-US" value={address} onValueChange={setAddress} errors={{ city: city && city !== 'North' ? 'Not this city.' : undefined }} />
 }
+/** A format with its own language: a city, a region in a list of a length, and a part with no text. */
+function own(country, lang, text, length) {
+  const options = Array.from({ length }, (_, i) => i === 0 ? { value: 'a', label: text } : { value: 'v' + i, label: 'Region ' + i })
+  const format = { country, lang, parts: [{ part: 'city', label: 'City', help: 'A town' }, { part: 'region', label: 'Region', options }, { part: 'line1', label: 'Street' }], lines: ['{city}', '{line1}'] }
+  return <>
+    <AddressField label="Address" formats={[format]} locale="en-US" defaultValue={{ country, values: { city: text, region: 'a' } }} />
+    <address>{addressFieldLines(format, { city: text, line1: 'Long Street' }, 'en-US').map((line) => <p key={line.text} lang={line.lang}><bdi dir={line.dir}>{line.text}</bdi></p>)}</address>
+    <p className="own" lang={lang}>{text}</p><p className="page">Text</p>
+  </>
+}
 function Shadow() {
   const host = useRef(null)
   useEffect(() => {
@@ -48,7 +60,8 @@ function Shadow() {
   }, [])
   return <div ref={host} />
 }
-const cells = { wide: one(), narrow: one(), touch: one(), rtl: one(), light: one(), dark: one(), shadow: <Shadow /> }
+const cells = { wide: one(), narrow: one(), touch: one(), rtl: one(), light: one(), dark: one(), shadow: <Shadow />,
+  japan: own('JP', 'ja', '\\u6771\\u4eac\\u90fd', 2), egypt: own('EG', 'ar', '\\u0627\\u0644\\u0642\\u0627\\u0647\\u0631\\u0629', 20) }
 `,
   )
 }, 60_000)
@@ -224,6 +237,27 @@ describe.concurrent('AddressField in Chrome', () => {
     const button = '#light [data-part="suggestions"] button'
     expect(await style(page, button, 'outline-style')).toBe('solid')
     expect(await style(page, button, 'outline-width')).toBe('2px')
+  })
+
+  it('address-field/language: a value and a line have the font and the direction of their language, and the other texts have the font of the page', async () => {
+    const page = await client.open()
+    for (const [id, direction] of [['japan', 'ltr'], ['egypt', 'rtl']] as const) {
+      const [own, text] = [await style(page, `#${id} .own`, 'font-family'), await style(page, `#${id} .page`, 'font-family')]
+      const input = `${part(id, 'city')} input`
+      expect([await style(page, input, 'font-family'), await style(page, input, 'direction')]).toEqual([own, direction])
+      expect(await style(page, `${part(id, 'line1')} input`, 'direction')).toBe('ltr')
+      for (const other of [`${part(id, 'city')} label`, `${part(id, 'city')} [data-part="help"]`, `${part(id, 'line1')} input`, `#${id} address p:nth-child(2)`]) {
+        expect([other, await style(page, other, 'font-family')]).toEqual([other, text])
+      }
+      const line = `#${id} address p:first-child`
+      expect([await style(page, line, 'font-family'), await style(page, `${line} bdi`, 'direction')]).toEqual([own, direction])
+      // The block of the line keeps the direction of the page: each line starts at the same side.
+      expect((await box(page, `${line} bdi`)).x).toBe((await box(page, `#${id} address p:nth-child(2) bdi`)).x)
+    }
+    // A short list is a select, and a long list is a combobox. The name starts at the start side of the field.
+    expect(await style(page, `${part('japan', 'region')} [data-part="value"]`, 'font-family')).toBe(await style(page, '#japan .own', 'font-family'))
+    const region = `${part('egypt', 'region')} input`
+    expect([await style(page, region, 'font-family'), await style(page, region, 'direction'), await style(page, region, 'text-align')]).toEqual([await style(page, '#egypt .own', 'font-family'), 'rtl', 'left'])
   })
 
   it('address-field/permission: the page and the map pin ask for no permission', async () => {

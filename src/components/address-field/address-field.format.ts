@@ -1,5 +1,6 @@
 // The format of an address (contract: ir/contracts/address-field.json): the types that the app fills for each country, the
 // check of the values, and the lines of an address. The package has no country and no address data of its own.
+import { isInScriptOf, languageDirection } from '@monorithm/react/lib/language'
 import { formatPhone } from '../phone-field'
 import { localeCountry } from '../phone-field/phone-field.number'
 import type { AutoComplete, InputMode } from '../text-field/text-field.types'
@@ -66,12 +67,27 @@ export interface AddressFieldFormat {
   country: string
   /** The name of the country. The default comes from the locale. */
   name?: string
+  /**
+   * The language that people write the address in, if it is not the language of the page: "ja" (address-field/language). Each
+   * value with a letter of its script then has this language and its direction, in its field and in addressFieldLines. The other
+   * values keep the language of the page, for example a postal code, and the same address in Latin letters.
+   */
+  lang?: string
   /** One line of help below the country. */
   note?: string
   /** The parts in the sequence of the country. */
   parts: readonly AddressFieldPart[]
   /** The lines of the address, with the parts in braces: ["{name}", "{line1}", "{postalCode} {city}"] (address-field/lines). */
   lines: readonly string[]
+}
+
+/** One line of an address, with its language and its direction (address-field/language). */
+export interface AddressFieldLine {
+  text: string
+  /** With no value, the line has the language of the page, for example the name of the country. */
+  lang?: string
+  /** "auto" keeps the sequence of a number in a right-to-left page. */
+  dir: 'ltr' | 'rtl' | 'auto'
 }
 
 /** The autofill value and the keyboard of the usual parts (address-field/autofill). */
@@ -115,6 +131,9 @@ export function partError(part: AddressFieldPart, text: string, values: AddressF
   return part.validate?.(value, values) ?? undefined
 }
 
+/** The language of a text of the address, or undefined for the language of the page (address-field/language). */
+export const languageOf = (lang: string | undefined, text: string): string | undefined => (lang !== undefined && isInScriptOf(lang, text) ? lang : undefined)
+
 /** The name of a country in a language. */
 export const countryName = (format: AddressFieldFormat, locale?: Intl.LocalesArgument): string =>
   format.name ?? new Intl.DisplayNames(locale, { type: 'region' }).of(format.country) ?? format.country
@@ -125,10 +144,10 @@ const PART = /([(\uff08[][^()\uff08\uff09[\]{}]*\{[^()\uff08\uff09[\]]*[)\uff09\
 const DIVIDER = /^[\s,;/|\u00b7\u060c\u061b\u2010-\u2015\u2022\u3001\u30fb\uff0c\uff0f\uff1b\uff5c-]+$/
 /**
  * The lines of an address in the format of its country (address-field/lines). An empty part leaves no sign. The name of the
- * country is the last line for a reader in a different country. Show each line in its own element with dir="auto": then a
- * number keeps its sequence in a right-to-left page.
+ * country is the last line for a reader in a different country. Give the language and the direction of each line to its element:
+ * `<p lang={line.lang}><bdi dir={line.dir}>{line.text}</bdi></p>`. A screen reader then uses the correct voice.
  */
-export function addressLines(format: AddressFieldFormat, values: AddressFieldTexts, locale?: Intl.LocalesArgument): readonly string[] {
+export function addressFieldLines(format: AddressFieldFormat, values: AddressFieldTexts, locale?: Intl.LocalesArgument): readonly AddressFieldLine[] {
   const fill = (line: string): string => {
     let text = ''
     let signs = ''
@@ -148,7 +167,11 @@ export function addressLines(format: AddressFieldFormat, values: AddressFieldTex
     }
     return text === '' ? '' : text + signs
   }
-  const lines = format.lines.map(fill)
-  if (format.country !== localeCountry(locale)) lines.push(countryName(format, locale))
-  return lines.filter((line) => line !== '')
+  const lines = format.lines.map(fill).map((text) => ({ text, lang: languageOf(format.lang, text) }))
+  if (format.country !== localeCountry(locale)) lines.push({ text: countryName(format, locale), lang: undefined })
+  return lines.filter(({ text }) => text !== '').map((line) => ({ ...line, dir: languageDirection(line.lang) ?? 'auto' }))
 }
+
+/** The lines of an address as texts with no language, for example for a message (addressFieldLines). */
+export const addressLines = (format: AddressFieldFormat, values: AddressFieldTexts, locale?: Intl.LocalesArgument): readonly string[] =>
+  addressFieldLines(format, values, locale).map(({ text }) => text)

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AddressField, type AddressFieldFormat, addressLines, type AddressFieldValue } from '@monorithm/react/components/address-field'
+import { AddressField, type AddressFieldFormat, addressFieldLines, type AddressFieldValue } from '@monorithm/react/components/address-field'
 import { Button } from '@monorithm/react/components/button'
 import { Section } from '../section'
 
@@ -40,6 +40,8 @@ const formats: AddressFieldFormat[] = [
   },
   {
     country: 'JP',
+    // The values and the lines in Japanese have the voice and the font of Japanese.
+    lang: 'ja',
     note: 'The postal code fills the prefecture and the city. Try 1500001.',
     parts: [
       {
@@ -57,6 +59,17 @@ const formats: AddressFieldFormat[] = [
       { part: 'phone', label: 'Phone number', width: 'half' },
     ],
     lines: ['\u3012{postalCode}', '{region}{city}{line1}', '{name}', '{phone}'],
+  },
+  {
+    country: 'EG',
+    lang: 'ar',
+    parts: [
+      { part: 'name', label: 'Full name' },
+      { part: 'line1', label: 'Street and house number' },
+      { part: 'city', label: 'City', width: 'half', suggestions: ['\u0627\u0644\u0642\u0627\u0647\u0631\u0629', '\u0627\u0644\u0625\u0633\u0643\u0646\u062f\u0631\u064a\u0629'] },
+      { part: 'phone', label: 'Phone number', width: 'half' },
+    ],
+    lines: ['{name}', '{line1}', '{city}', '{phone}'],
   },
   {
     country: 'US',
@@ -114,9 +127,9 @@ function Delivery() {
       <p className="text-mono-small text-mono-fg-2">{sent ? 'The address is complete.' : 'The address in its format:'}</p>
       <address className="text-mono-small not-italic text-mono-fg">
         {format
-          ? addressLines(format, value.values, 'en-GH').map((line, index) => (
-              <div key={index} dir="auto">
-                {line}
+          ? addressFieldLines(format, value.values, 'en-GH').map((line, index) => (
+              <div key={index} lang={line.lang}>
+                <bdi dir={line.dir}>{line.text}</bdi>
               </div>
             ))
           : null}
