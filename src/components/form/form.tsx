@@ -68,7 +68,8 @@ export interface FormProps<Errors extends { readonly [Name in keyof Errors]?: st
   onSubmit: (data: FormData) => FormAnswer<Errors> | Promise<FormAnswer<Errors>>
   /**
    * The check of the data: it gives the errors by name. The form calls it when the focus goes out of a field, for the error
-   * of that field, and when the user sends the form, for all the errors. The checks of the fields operate too.
+   * of that field, and when the user sends the form, for all the errors. The checks of the fields operate too. While the errors
+   * of a send show, the data also has the name and the value of the button of that send.
    */
   validate?: (data: FormData) => GivenErrors | null | undefined
   /** Called at a reset, before the fields change. preventDefault stops the reset (form/reset). */
@@ -159,6 +160,8 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
   const [refused] = useState(createRefused)
   // form/press: the action during a press of a pointer.
   const pressed = useRef<HTMLElement | null>(null)
+  // form/send: the name and the value of the button of a send, while the errors of this send show. The check of the app can need them.
+  const sender = useRef<[string, string] | null>(null)
   // form/error-time: the field with an open list or an open calendar.
   const opened = useRef<Element | null>(null)
   // form/reset: the number of the resets.
@@ -191,6 +194,13 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     }
   }
 
+  /** The data of the form, with the button of the send that has errors. */
+  function dataOf(form: HTMLFormElement): FormData {
+    const values = new FormData(form)
+    if (sender.current) values.append(...sender.current)
+    return values
+  }
+
   /** The send ends with no success: the user can send the form again. */
   function stop() {
     busy.current = false
@@ -215,8 +225,8 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     return true
   }
 
-  /** Gives the data to the app, and waits for the answer (form/send). */
-  function send(values: FormData) {
+  /** Gives the data to the app, and waits for the answer (form/send). `by` is the button of the send. */
+  function send(values: FormData, by: [string, string] | null) {
     const end = (answer: object | null | undefined | void) => {
       const given = withText(answer)
       const names = Object.keys(given)
@@ -225,7 +235,10 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
         refused.start(names)
         setErrors(given)
         // The fields show the errors of the server in this render.
-        afterRender(() => refuse(given))
+        afterRender(() => {
+          sender.current = by
+          refuse(given)
+        })
         return
       }
       busy.current = false
@@ -264,10 +277,11 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
       if (!root.current) return
       // The fields have their last value, and they show the errors of their own checks.
       const values = new FormData(root.current)
-      if (button?.name) values.append(button.name, button.value)
+      const by: [string, string] | null = button?.name ? [button.name, button.value] : null
+      if (by) values.append(...by)
       const give = () => {
         // The app works after the render, as in the handler of an event: there it can use flushSync.
-        if (!stopped) return queueMicrotask(() => send(values))
+        if (!stopped) return queueMicrotask(() => send(values, by))
         stop()
         quiet.current = false
       }
@@ -277,7 +291,10 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
       refused.forget()
       setErrors(found)
       afterRender(() => {
-        if (!refuse(found)) give()
+        sender.current = by
+        if (refuse(found)) return
+        sender.current = null
+        give()
       })
     })
   }
@@ -295,7 +312,7 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     opened.current = isOpen(field) ? field : null
     // A press on the label of a field moves the focus back to the field.
     if (!validate || !form || busy.current || opened.current || field.contains(activeElement)) return
-    const found = check(new FormData(form))
+    const found = check(dataOf(form))
     if (!found) return
     const names = new Set([...Object.keys(errors), ...Object.keys(found)])
     const own = [...names].filter((name) => fieldByName(form, name) === field && (found[name] || !refused.has(name)))
@@ -359,7 +376,7 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     if (!form || busy.current) return
     // form/outside: a field can come into the form after the send, for example with a dialog.
     for (const area of areasOf(form)) observer.current?.observe(area, CHANGES)
-    const values = new FormData(form)
+    const values = dataOf(form)
     const found = check(values)
     if (!found) return
     const stays = (name: string) => (refused.has(name) ? refused.stays(form, values, name) : Boolean(found[name]))
@@ -426,6 +443,7 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
       changes.disconnect()
       // A look that comes later does not start this observer again.
       observer.current = null
+      sender.current = null
       end.abort()
     }
   }, [watching, refused, unlessPressed])
