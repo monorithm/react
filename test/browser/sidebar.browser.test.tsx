@@ -12,6 +12,8 @@ import { dividedWords, withLargeText } from './text'
 
 const sample = `
 import { Sidebar } from '@monorithm/react/components/sidebar'
+import { Heading, Text } from '@monorithm/react/components/text'
+import { TextField } from '@monorithm/react/components/text-field'
 import { IconBox } from '@monorithm/react/icons'
 
 const icon = <IconBox />
@@ -38,7 +40,16 @@ const at = (label = 'Sell', current = 'overview') => (
 const words = (
   <Sidebar label="Main" current="news" groups={[{ destinations: [{ value: 'news', label: 'Notifications', icon, href: '#a', count: 12 }, { value: 'settings', label: 'Preferences and rules', icon, href: '#b' }] }]} />
 )
-const cells = { words, 'words-touch': words, pointer: at(), touch: at(), rtl: at(), light: at(), dark: at(), news: at('Sell', 'long'), off: at('Sell', 'off'), orders: at('Sell', 'orders'), low: at(), long: at('Donaudampfschifffahrtsgesellschaftskapitaen Donaudampfschifffahrtsgesellschaft') }
+const large = (
+  <Sidebar
+    label="Main"
+    current="long"
+    groups={[{ label: 'Sell', destinations: [{ value: 'long', label: 'A destination with a very long name', icon, href: '#a', count: 1200 }] }]}
+    footer={<><Text lang="ar">\u0627\u0644\u0637\u0644\u0628\u0627\u062a</Text><div data-density="touch"><Text variant="small">Help</Text><Heading level={2} variant="title-2">News</Heading></div><span className="plain">Version 2</span></>}
+  />
+)
+const note = <Sidebar label="Main" current="a" groups={[{ destinations: [{ value: 'a', label: 'Orders', icon, href: '#a' }] }]} footer={<><TextField label="Search" type="search" hint="Ctrl K" /><p className="note">Version 2 of the shop, for the team</p><p className="small-note" style={{ fontSize: 12 }}>Version 2</p></>} />
+const cells = { note, 'own-multiple': <div style={{ lineHeight: 1.5 }}>{note}</div>, 'own-length': <div style={{ lineHeight: '20px' }}>{note}</div>, words, 'words-touch': words, pointer: at(), touch: at(), rtl: at(), light: at(), dark: at(), news: at('Sell', 'long'), off: at('Sell', 'off'), orders: at('Sell', 'orders'), low: at(), large: large, long: at('Donaudampfschifffahrtsgesellschaftskapitaen Donaudampfschifffahrtsgesellschaft') }
 `
 const attrs = (more: string, height = 400) => `${more} style="display:flex;height:${height}px;width:600px"`
 let client: Client
@@ -58,6 +69,11 @@ beforeAll(async () => {
       low: attrs('data-density="touch"', 150),
       long: attrs('data-density="pointer"'),
       words: attrs('data-density="pointer"', 200),
+      large: attrs('data-density="pointer"', 300),
+      note: attrs('data-density="pointer" class="text-mono-body"', 300),
+      // The app has a line height of its own between the page and the sidebar: a multiple of each text, or a length.
+      'own-multiple': attrs('data-density="pointer" class="text-mono-body"', 300),
+      'own-length': attrs('data-density="pointer" class="text-mono-body"', 300),
       'words-touch': attrs('data-density="touch"', 200),
     },
     sample,
@@ -127,13 +143,61 @@ describe('Sidebar in Chrome', () => {
     for (const id of ['touch', 'long']) expect(await page.locator(bar(id)).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     const group = await box(page, '#long [data-part="group-label"]')
     expect([group.height > 30, await page.locator('#long [data-part="group-label"]').evaluate((el) => el.scrollWidth <= el.clientWidth)]).toEqual([true, true])
-    // sidebar/bar: a larger text makes the sidebar wider, thus a long word stays on one line.
+    // sidebar/bar: a larger text can make the sidebar wider, thus a long word stays on one line.
     const words = ['words', 'words-touch']
     expect(await Promise.all(words.map(async (id) => (await box(page, bar(id))).width))).toEqual([240, 240])
     await withLargeText(page, async () => {
-      expect(await Promise.all(words.map(async (id) => (await box(page, bar(id))).width))).toEqual([12 * 28, 12 * 32])
+      // Each browser rounds a part of a pixel in its own way.
+      expect(await Promise.all(words.map(async (id) => Math.round((await box(page, bar(id))).width * 10) / 10))).toEqual([240, 249.6])
       for (const id of [...words, 'pointer', 'touch']) expect([id, await dividedWords(page, `${bar(id)} [data-part="label"]`), await misfits(page, bar(id))]).toEqual([id, [], []])
     })
+  })
+
+  it('sidebar/text-size: with a text of 200 %, each text of the sidebar stops at 130 %, the content does not, and no label is cut', async () => {
+    // Safari gives a size with a small difference, for example 18.200001px.
+    const text = async (selector: string) =>
+      (await styles(page, [`#large ${selector}`, 'font-size'], [`#large ${selector}`, 'line-height'])).map((size) => Math.round(Number.parseFloat(size) * 100) / 100)
+    const all = async () => [
+      await text('[data-part="label"]'),
+      await text('[data-part="group-label"]'),
+      (await text('[data-mono="badge"]'))[0],
+      // A part with a language or a density of its own.
+      await text('[lang]'),
+      await text('[data-density] p'),
+      await text('[data-density] h2'),
+      (await text('.plain'))[0],
+    ]
+    expect(await all()).toEqual([[14, 20], [12, 15], 11, [14, 24], [14, 20], [22, 28], 16])
+    await withLargeText(page, async () => {
+      expect(await all()).toEqual([[18.2, 26], [15.6, 19.5], 14.3, [18.2, 31.2], [18.2, 26], [28.6, 36.4], 20.8])
+      expect(await page.locator('#large').evaluate((el) => {
+        const text = el.appendChild(document.createElement('p'))
+        text.className = 'text-mono-body'
+        const size = getComputedStyle(text).fontSize
+        text.remove()
+        return size
+      })).toBe('28px')
+      expect(await misfits(page, bar('large'))).toEqual([])
+      expect(await page.locator('#large').getByRole('link', { name: 'A destination with a very long name, 1200 new' }).count()).toBe(1)
+    })
+    // A text that is smaller than the usual size stays smaller.
+    await page.evaluate(() => (document.documentElement.style.fontSize = '50%'))
+    expect(await text('[data-part="label"]')).toEqual([7, 10])
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+  })
+
+  it('sidebar/text-size: a text of the app stops at 130 %, and the key name of a field stops too', async () => {
+    // The page has the class of the body text, as the README tells.
+    const all = async () => (await styles(page, ['#note .note', 'font-size'], ['#note [data-part="hint"]', 'font-size'])).map((size) => Math.round(Number.parseFloat(size) * 100) / 100)
+    expect(await all()).toEqual([14, 11])
+    await withLargeText(page, async () => expect(await all()).toEqual([18.2, 14.3]))
+  })
+
+  it('sidebar/text-size: the sidebar does not change a line height that the app sets', async () => {
+    const look = () => styles(page, ['#own-multiple .small-note', 'line-height'], ['#own-length .small-note', 'line-height'])
+    const all = [await look()]
+    await withLargeText(page, async () => void all.push(await look()))
+    expect(all).toEqual([['18px', '20px'], ['18px', '20px']])
   })
 
   it('sidebar/current: the selected fill, the text color, and the strong weight in each theme', async () => {
