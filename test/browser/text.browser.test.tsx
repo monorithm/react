@@ -239,6 +239,22 @@ const set = renderToStaticMarkup(
         </tr>
       </tbody>
     </table>
+    {/* The other controls that can have the focus in a text with a limit, and a link below each text. */}
+    {(['input', 'select', 'textarea', 'editor', 'video'] as const).map((kind) => (
+      <div key={kind} className={`holds-${kind}`}>
+        <Text lines={2}>
+          {words.repeat(12)}
+          {kind === 'input' ? <input aria-label="Amount" /> : null}
+          {kind === 'select' ? <select aria-label="City" /> : null}
+          {kind === 'textarea' ? <textarea aria-label="Note" /> : null}
+          {kind === 'editor' ? <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Story" /> : null}
+          {kind === 'video' ? <video controls width={200} height={60} aria-label="Film" /> : null}
+        </Text>
+        <TextLink href={`#below-${kind}`} standalone>
+          Below
+        </TextLink>
+      </div>
+    ))}
   </>,
 )
 
@@ -447,6 +463,45 @@ describe('Text in Chrome', () => {
       expect((await box(page, `#pointer .${cls} [data-mono="text"]`)).height).toBeGreaterThan(before)
       expect((await box(page, '#pointer .row-end')).x).toBe(end.x)
     }
+  })
+
+  it('text/lines: with the focus in a different control of the text, the lines also stay until the release', async () => {
+    for (const kind of ['input', 'select', 'textarea', 'editor', 'video']) {
+      const text = page.locator(`#pointer .holds-${kind} [data-mono="text"]`).first()
+      const height = () => text.evaluate((el) => el.getBoundingClientRect().height)
+      const closed = await height()
+      // The focus of a script shows the ring after a key.
+      await page.keyboard.press('Shift')
+      await text.locator('input, select, textarea, [contenteditable], video').focus()
+      const open = await height()
+      const link = (await page.locator(`#pointer .holds-${kind} a`).boundingBox())!
+      await page.mouse.move(link.x + 4, link.y + link.height / 2)
+      await page.mouse.down()
+      const during = await height()
+      await page.mouse.up()
+      expect([kind, open > closed, during, await page.evaluate(() => location.hash), await height()]).toEqual([kind, true, open, `#below-${kind}`, closed])
+    }
+  })
+
+  it('text/lines: during a press, the app can hide a text with no link, and can change its limit', async () => {
+    const text = page.locator('#pointer .two')
+    const { height } = await box(page, '#pointer .two')
+    await page.mouse.move(2, 2)
+    await page.mouse.down()
+    const seen = await text.evaluate(async (el: HTMLElement) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      el.style.setProperty('--text-lines', '4')
+      await frame()
+      const more = el.getBoundingClientRect().height
+      el.style.setProperty('--text-lines', '2')
+      el.style.display = 'none'
+      await frame()
+      const { display } = getComputedStyle(el)
+      el.style.removeProperty('display')
+      return { more, display, down: document.documentElement.matches(':active') }
+    })
+    await page.mouse.up()
+    expect(seen).toEqual({ more: height * 2, display: 'none', down: true })
   })
 
   it('text/lines: a part of a line with a limit stays in its line, and the classes of the app are stronger', async () => {
