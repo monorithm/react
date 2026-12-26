@@ -1,6 +1,6 @@
 // The match of the command menu (command-menu/match): each word of the query must be in the label, in the detail, or in
 // the other names of a command. Case and accents do not change the result, as in the combobox.
-import { fold, words } from '../combobox/combobox.match'
+import { fold, words } from '@monorithm/react/lib/match'
 import type { CommandMenuCommand, CommandMenuGroup } from './command-menu.types'
 
 /** The items that pass the test come first. The other sequence stays. */

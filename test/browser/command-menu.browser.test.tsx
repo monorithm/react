@@ -4,8 +4,10 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
+import { misfits } from './fits'
 import { box, style } from './harness'
 import { forceColors } from './navigation'
+import { withLargeText } from './text'
 
 let client: Client
 
@@ -190,6 +192,9 @@ describe.concurrent('CommandMenu in Chrome', () => {
         return [Number.parseFloat(after.width), Number.parseFloat(after.height)]
       })
     for (const size of await target(pointer)) expect(size).toBeGreaterThanOrEqual(24)
+    // The key caps follow the text size of the user, and they grow with their text.
+    expect(await style(pointer, part('key'), 'font-size')).toBe('10.5px')
+    await withLargeText(pointer, async () => expect([await style(pointer, part('key'), 'font-size'), await misfits(pointer, MENU)]).toEqual(['21px', []]))
     expect(await target(tablet)).toEqual([44, 44])
     await tablet.tap(part('close'))
     await tablet.waitForSelector(MENU, { state: 'detached' })
