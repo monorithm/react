@@ -725,6 +725,18 @@ describe.concurrent('DataTable in Chrome', () => {
     await page.waitForSelector('#list [data-row="INV-158"][data-selected]')
   })
 
+  it('data-table/row: in the list, a press at the center of the checkbox gets the checkbox, and not the target of the item', async () => {
+    const page = await client.open({ width: 390, hasTouch: true, only: ['list'] })
+    await page.locator('#list').getByRole('button', { name: 'Select', exact: true }).click()
+    const checkbox = page.locator('#list').getByRole('checkbox', { name: 'Select INV-158' })
+    // The press waits for the checkbox itself. It fails when a different element is there.
+    for (const on of ['true', 'false', 'true']) {
+      await checkbox.click({ timeout: 5_000 })
+      expect(await checkbox.getAttribute('aria-checked')).toBe(on)
+    }
+    expect(await page.evaluate(() => location.hash)).toBe('')
+  })
+
   it('data-table/tablet: at 768 px to 1023 px, the date is below the identifier, a row stays 44 px, and touch opens the record in the full height', async ({ expect }) => {
     const page = await client.open({ width: 900, only: ['tablet', 'tabletTouch', 'tabletLoads'] })
     for (const [id, min] of [['tablet', 24], ['tabletTouch', 44]] as const) {
