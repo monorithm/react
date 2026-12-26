@@ -245,6 +245,38 @@ describe('a value that is empty or that comes late', () => {
     expect([rows(), renders < 40]).toEqual([[], true])
   })
 
+  it('form/error-time: after the correction of an error, a key calls no check, and a new error waits for the blur', async () => {
+    const validate = vi.fn((data: FormData) => ({ name: data.get('name') ? null : 'Give the name.', phone: String(data.get('phone')).length === 1 ? 'Write 9 digits.' : null }))
+    render(
+      <Form validate={validate} onSubmit={() => undefined}>
+        {(errors) => (
+          <>
+            <Own name="name" error={errors.name ?? undefined} />
+            <Own name="phone" error={errors.phone ?? undefined} />
+          </>
+        )}
+      </Form>,
+    )
+    for (const _ of [1, 2]) {
+      for (const name of ['name', 'phone']) await userEvent.clear(input(name))
+      await save()
+      await settle()
+      expect(rows()).toEqual(['Own name Give the name.'])
+      await userEvent.type(input('name'), 'S')
+      await settle()
+      expect(rows()).toEqual([])
+      await userEvent.click(input('phone'))
+      await settle()
+      const { length } = validate.mock.calls
+      await userEvent.keyboard('2')
+      await settle()
+      expect([validate.mock.calls.length - length, input('phone').getAttribute('aria-invalid')]).toEqual([0, 'false'])
+      await userEvent.tab()
+      await settle()
+      expect(input('phone').getAttribute('aria-invalid')).toBe('true')
+    }
+  })
+
   it('form/server-errors: the error of a file input with no file stays when the focus only goes through the field', async () => {
     render(
       <Form onSubmit={() => ({ photo: 'Add a photo.' })}>
