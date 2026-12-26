@@ -2,6 +2,7 @@
 // The browser test of the type scale in a real Chrome: the letter spacing of each text style, and the letter spacing, the
 // line height, and the font of each script. The language and the density can each be on the outer or on the inner element.
 // Each test name starts with the id of a clause of ir/contracts/text.json.
+import fs from 'node:fs'
 import type { Browser, Page } from 'playwright-core'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -152,6 +153,18 @@ beforeAll(async () => {
         </>,
       ),
     ),
+    // Each element that the browser slants, in a language of each script. The emphasis is also in a bold text and in a heading.
+    at(
+      'id="slant"',
+      tags
+        .map((tag) => `<div lang="${tag}"><em>a</em><i>a</i><cite>a</cite><dfn>a</dfn><var>a</var><address>a</address><b><em>a</em></b><h2 style="font-weight:600"><i>a</i></h2></div>`)
+        .join(''),
+    ),
+    at('id="parts" lang="en"', '<em>small <span lang="ar">a</span> <span lang="de">a</span></em><p lang="ar">a <em lang="en">a</em> <i class="italic">a</i></p>'),
+    at('id="heavy" lang="ja"', ['font-semibold', 'font-bold', 'font-extrabold', 'font-black', 'font-mono-bold', 'font-mono-strong', ''].map((name) => `<p class="${name}">a <em>a</em></p>`).join('')),
+    at('id="copy" lang="en"', '<p>one <em>two</em> <i>two</i> <cite>two</cite></p>' + ['ja', 'zh-Hans', 'uz-Arab'].map((lang) => `<div lang="${lang}"><p lang="en">one <em>two</em></p></div>`).join('') + '<p lang="ar-Latn">one <em>two</em></p>' + renderToStaticMarkup(<Prose markdown="one *two*" />)),
+    at('class="deep-part" lang="en"', '<em>a <span lang="ar">a <span lang="en">a</span></span></em>'),
+    ...['ja', 'uz-Arab'].map((lang) => at(`class="nested" lang="${lang}"`, '<em>a <span lang="en">a <span lang="ko">a</span></span></em>')),
     // The native controls, in a text with a letter spacing. The first two have a text style of their own.
     ...densities.map((d) =>
       at(
@@ -325,6 +338,100 @@ describe('The type scale in Chrome', () => {
     expect(await style(page, '#inline .arabic', 'line-height')).toBe('24px')
     expect(await em('#inline .latin')).toBeCloseTo(-0.02, 4)
     expect(await style(page, '#inline .latin', 'line-height')).toBe('20px')
+  })
+
+  it('text/emphasis: no text is slanted in a script with no italic form, and its emphasis has the strong weight', async () => {
+    const look = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((el) => [getComputedStyle(el).fontStyle, getComputedStyle(el).fontWeight].join(' ')))
+    // Devanagari, Bengali, and Thai have the line heights of Arabic, and they have an italic form.
+    const upright = (tag: string) => ['arabic', 'hebrew', 'cjk'].includes(TAGS[tag] as Group) && !/^(hi|bn|th)\b/.test(tag)
+    for (const [i, tag] of tags.entries()) {
+      const [form, weight] = upright(tag) ? ['normal', 500] : ['italic', 400]
+      expect(await look(`#slant > :nth-child(${i + 1}) :is(em, i, cite, dfn, var, address)`), `lang="${tag}"`).toEqual([weight, weight, 400, 400, 400, 400, 700, 600].map((w) => `${form} ${w}`))
+    }
+  })
+
+  it('text/emphasis: the language of each part decides, and a class of the app is stronger', async () => {
+    const look = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((el) => [getComputedStyle(el).fontStyle, getComputedStyle(el).fontWeight].join(' ')))
+    expect(await look('#parts > em, #parts > em > span')).toEqual(['italic 400', 'normal 500', 'italic 400'])
+    expect(await look('#parts > p em, #parts > p i')).toEqual(['italic 400', 'italic 500'])
+    expect(await look('.nested *')).toEqual([1, 2].flatMap(() => ['normal 500', 'italic 500', 'normal 500']))
+    // An English part of an Arabic part of an English emphasis.
+    expect(await look('.deep-part *')).toEqual(['italic 400', 'normal 500', 'italic 500'])
+  })
+
+  it('text/emphasis: in a text that a class makes bold, the emphasis is not lighter than the text', async () => {
+    const weights = await page.locator('#heavy em').evaluateAll((all) => all.map((el) => [el.parentElement as Element, el].map((e) => Number(getComputedStyle(e).fontWeight))))
+    expect(weights).toEqual([[600, 600], [700, 700], [800, 800], [900, 900], [600, 600], [500, 500], [400, 500]])
+  })
+
+  it('text/emphasis: an app that has a look of its own for an emphasis keeps it, also with a rule before the tokens', async () => {
+    const own = await browser.newPage()
+    const reset = '@layer theme, base, components, utilities; @layer base { :where(em, i, cite, address) { font-style: normal; font-weight: 600 } }'
+    await own.setContent(`<!doctype html><style>${reset}</style><style>${buildCss()}</style>${['en', 'ja'].map((lang) => `<p lang="${lang}"><em>a</em> <i>a</i> <cite>a</cite></p>`).join('')}`)
+    expect(await own.locator('p > *').evaluateAll((all) => all.map((el) => [getComputedStyle(el).fontStyle, getComputedStyle(el).fontWeight].join(' ')))).toEqual(Array(6).fill('normal 600'))
+    await own.close()
+  })
+
+  it('text/emphasis: the app can make the emphasis upright in an English part of a Chinese page, also with a rule in a layer before the base', async () => {
+    const own = await browser.newPage()
+    const app = '@layer icons, theme, base, components, utilities; @layer icons { .icon { font-style: normal } }'
+    const parts = `<p lang="en">a <em>a</em> <i class="icon">a</i></p>${renderToStaticMarkup(<Prose><p lang="en">a <em className="not-italic">a</em> <em style={{ fontStyle: 'normal' }}>a</em></p></Prose>)}`
+    const css = buildCss()
+    for (const lang of ['zh-Hans', 'zh-Hant-TW', 'ja']) {
+      await own.setContent(`<!doctype html><html lang="${lang}"><style>${app}</style><style>${css} .not-italic { font-style: normal }</style>${parts}`)
+      expect([lang, ...(await own.locator('em, i').evaluateAll((all) => all.map((el) => getComputedStyle(el).fontStyle)))]).toEqual([lang, 'italic', 'normal', 'normal', 'normal'])
+    }
+    await own.close()
+  })
+
+  it('text/emphasis: a class of the app for one property wins over its class for a component, also when the tokens come first', async () => {
+    const own = await browser.newPage()
+    // The first line is the first line of Tailwind.
+    const app = '@layer theme, base, components, utilities; @layer utilities { .p-4 { padding: 16px } } @layer components { .btn { padding: 1px } }'
+    const tokens = fs.readFileSync('src/tokens/tokens.css', 'utf8')
+    for (const sheets of [[app, tokens], [tokens, app]]) {
+      await own.setContent(`<!doctype html><html lang="en">${sheets.map((css) => `<style>${css}</style>`).join('')}<button class="btn p-4">Save</button>`)
+      expect(await style(own, '.btn', 'padding-top')).toBe('16px')
+    }
+    await own.close()
+  })
+
+  it('text/copy: a copied italic word is also italic in a different application, and an English part of a Japanese, Chinese, or Uzbek page too', async () => {
+    const command = process.platform === 'darwin' ? 'Meta' : 'Control'
+    await page.bringToFront()
+    await page.evaluate(() => {
+      const range = document.createRange()
+      range.selectNodeContents(document.getElementById('copy') as Element)
+      getSelection()?.removeAllRanges()
+      getSelection()?.addRange(range)
+    })
+    await page.keyboard.press(`${command}+c`)
+    // The other application: an empty text with no CSS.
+    const other = await browser.newPage()
+    await other.setContent('<div contenteditable style="min-height:40px"></div>')
+    await other.locator('div').click()
+    await other.keyboard.press(`${command}+v`)
+    await other.waitForFunction(() => document.body.textContent?.match(/two/g)?.length === 8)
+    const looks = await other.evaluate(() => {
+      const [out, walker] = [[] as string[], document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)]
+      while (walker.nextNode()) if (walker.currentNode.textContent?.includes('two')) out.push(getComputedStyle(walker.currentNode.parentElement as Element).fontStyle)
+      return out
+    })
+    await other.close()
+    expect(looks).toEqual(Array(8).fill('italic'))
+  })
+
+  it('text/copy: no rule for an emphasis is on an element in a language with an italic form', async () => {
+    // A browser writes each rule of an element into a copied text.
+    const found = await page.evaluate(() => {
+      const inRules = (list: CSSRuleList): string[] =>
+        [...list].flatMap((rule) => (rule instanceof CSSStyleRule && rule.selectorText.includes(':lang(') ? rule.selectorText : 'cssRules' in rule ? inRules((rule as CSSGroupingRule).cssRules) : []))
+      const selectors = [...document.styleSheets].flatMap((sheet) => inRules(sheet.cssRules))
+      const parts = [...document.querySelectorAll('#slant > *, #copy > :not(div, [lang]), #copy > :is([lang=ja], [lang=zh-Hans]) > p')]
+      return parts.filter((part) => [part, ...part.querySelectorAll('*')].some((el) => selectors.some((s) => el.matches(s)))).map((el) => el.getAttribute('lang'))
+    })
+    expect(found).toEqual(expect.arrayContaining(['ar', 'he', 'zh-Hant', 'ja', 'ko', 'uz-Arab', 'uz-AF']))
+    expect(['', null, 'en', 'EN-gb', 'de', 'vi', 'sr-Latn', 'sr', 'ru', 'el', 'ta', 'ka', 'hi', 'bn', 'th'].filter((lang) => found.includes(lang))).toEqual([])
   })
 
   it('text/scripts: no text of a component in an Arabic page has a letter spacing, and a field of many lines has its line height', async () => {
