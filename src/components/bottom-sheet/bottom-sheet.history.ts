@@ -25,6 +25,8 @@ const entryOf = (state: unknown): unknown => (state && typeof state === 'object'
 
 /** The tokens of the open sheets. */
 const open = new Set<string>()
+/** These tokens, and the ones of the sheets that closed a moment ago: a router can still write into their entry. */
+const live = new Set<unknown>()
 /**
  * The number of the last token. A sheet gets a new token each time it opens: its old entry can still be in the history. The first
  * number is different at each start of the module: after a reload or a hot reload, no sheet has the token of an old entry.
@@ -74,6 +76,10 @@ let stepping = false
 let telling = false
 /** This module adds the entry, and not the app. */
 let adding = false
+/** The entry of a sheet, while the page is at this entry: its key, and the address and the state when the page came to it. */
+let held: { key: unknown; url: string; state: Record<string, unknown> } | undefined
+/** The current entry of a sheet is the last one in the history: no popstate came after this module added it. */
+let isLast = false
 let installed = false
 /** A sheet closed, and its entry is still the current one. */
 let spent = false
@@ -103,12 +109,12 @@ const textOf = (state: Record<string, unknown>): string =>
     if (value && typeof value === 'object' && !/Object|Array\]/.test(Object.prototype.toString.call(value))) throw new TypeError('no text')
     return value
   })
-/** Is the state of the app the same in the two entries? If it has no text, the answer is no. */
-function isSame(one: Record<string, unknown> | undefined, other: Record<string, unknown>): boolean {
+/** Is the state of the app the same in the two entries? `unknown` is the answer for a state that has no text. */
+function isSame(one: Record<string, unknown> | undefined, other: Record<string, unknown>, unknown = false): boolean {
   try {
     return one !== undefined && textOf(one) === textOf(other)
   } catch {
-    return false
+    return unknown
   }
 }
 
@@ -126,6 +132,7 @@ function push(token: string): void {
   adding = true
   write('pushState', { ...state, [KEY]: token })
   adding = false
+  isLast = true
   history.scrollRestoration = mode
   newest.add(token)
   hidden = false
@@ -147,8 +154,35 @@ function giveModeBack(marked?: unknown): void {
 /** Removes the key of a sheet from the state: the entry is a page of the app. */
 function giveEntryBack(): void {
   const { [KEY]: _sheet, ...state } = stateOf()
+  held = seen = undefined
   write('replaceState', state)
   spent = false
+}
+
+/** This module writes the key of the sheet again. */
+let keeping = false
+/** The last time that it did this: the state of the app, the moment, and how many times in turn the app wrote this state. */
+let kept: { state: Record<string, unknown>; at: number; times: number } | undefined
+/**
+ * A router wrote a new state with no copy of the other keys, for example at a refresh, at a server action, or when the app sends a
+ * form. At the address where the sheet opened, the entry is still the one of the sheet, thus it gets its key back. A router always
+ * writes its own keys, thus the new state has a key of the state before it. An app can also write only a mark, for example
+ * { step: 2 }, or no state: then the entry is a page of the app. It is also a page some time after the close of the sheet.
+ */
+function keepEntry(key: unknown, before: Record<string, unknown>): void {
+  const state = stateOf()
+  // An app that puts its own state back at each change of the entry also keeps the entry.
+  if (keeping || !(live.has(key) || backInProgress) || !Object.keys(state).some((name) => name in before)) return
+  // An app can also put its state back a moment later, for example in an effect. Then each write starts the next one, until the browser
+  // stops all steps of the app. Thus the entry is a page of the app after some writes of the same state.
+  const at = performance.now()
+  const times = kept && at - kept.at < LEAVE && isSame(kept.state, state, true) ? kept.times + 1 : 1
+  kept = { state, at, times }
+  if (times > 4) return void live.delete(key)
+  spent ||= !open.has(key as string)
+  keeping = true
+  write('replaceState', { ...state, [KEY]: key })
+  keeping = false
 }
 
 /**
@@ -160,8 +194,13 @@ let seen: { state: Record<string, unknown>; url: string; entries: number } | und
 let changes: MutationObserver | undefined
 let looks: ReturnType<typeof setTimeout>[] = []
 function see(): void {
-  if (window.navigation) return
+  // A listener of the app got a popstate before this module: the page can be at a different entry. The next look comes after this event.
+  if (window.navigation || window.event instanceof PopStateEvent) return
   const entries = window.history.length
+  // A new page of the app does not make the history longer when a Forward entry goes away, or at the limit of 50 entries. Then this
+  // module cannot know if the app wrote into the entry or added a page.
+  const isSamePlace = isLast && entries === seen?.entries && entries < 50 && seen.url === window.location.href
+  if (isSamePlace && entryOf(stateOf()) === undefined) keepEntry(entryOf(seen?.state), seen?.state ?? {})
   // The app added a page with a copy of the state of a sheet, for example for a photo. A new document in a frame also adds an entry,
   // but then the state of this page stays the same object, until the app writes into it.
   if (seen && stateOf() !== seen.state && entryOf(stateOf()) === entryOf(seen.state) && entries > seen.entries) giveEntryBack()
@@ -257,7 +296,14 @@ function install(): void {
     } else if (destination.index === indexNow() - 1 && entryOf(stateOf()) !== undefined) sheetState = stateOf()
   })
   window.navigation?.addEventListener('currententrychange', ({ navigationType, from }) => {
-    if (navigationType === 'replace') return
+    const key = entryOf(stateOf())
+    const isReplace = navigationType === 'replace'
+    if (isReplace && held && key === undefined) {
+      if (held.url === window.location.href) keepEntry(held.key, held.state)
+      return
+    }
+    if (!isReplace || key !== held?.key) held = key === undefined ? undefined : { key, url: window.location.href, state: stateOf() }
+    if (isReplace) return
     const steps = navigationType === 'traverse'
     ahead = steps && from.index < indexNow()
     next = steps && from.index === indexNow() - 1
@@ -268,10 +314,11 @@ function install(): void {
     if (steps) return
     spent = false
     // The app added a page with a copy of the state of a sheet, for example for a photo.
-    if (!adding && entryOf(stateOf()) !== undefined) giveEntryBack()
+    if (!adding && key !== undefined) giveEntryBack()
   })
   const look = (event: PopStateEvent) => {
     if (telling) return
+    isLast = false
     const own = backInProgress
     const here = stateOf()
     const marked = here[MODE]
@@ -337,7 +384,10 @@ function install(): void {
   // the document before. The mode of that entry comes back, and the page goes past the entry of a sheet that is not open.
   later(() => {
     giveModeBack()
-    if (isOld() && !backInProgress) goBack()
+    if (!isOld() || backInProgress) return
+    // The app can have written its newest state while the sheet was open.
+    newest.add(entryOf(stateOf()))
+    goBack()
   })
 }
 
@@ -386,6 +436,7 @@ export function useBackEntry(active: boolean, onBack: () => void): void {
       limitWait()
     }
     open.add(token)
+    live.add(token)
     const remove = addOverlay({ close: () => back.current(), hasEntry: true })
     begin()
     return () => {
@@ -411,9 +462,11 @@ export function useBackEntry(active: boolean, onBack: () => void): void {
         return true
       }
       queueMicrotask(() => {
-        if (isPage()) return
+        if (isPage()) return void live.delete(token)
         later(() => {
-          if (isPage()) return
+          const isApp = isPage()
+          live.delete(token)
+          if (isApp) return
           spent &&= isOld()
           if (isOwn() && !isLeaving()) goBack()
         }, LEAVE)
