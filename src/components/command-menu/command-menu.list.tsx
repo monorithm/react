@@ -7,6 +7,7 @@ import { IconClose, IconSearch } from '@monorithm/react/icons'
 import { matchParts } from '../combobox/combobox.match'
 import { useSettled } from '../combobox/combobox.search'
 import { SEARCH_LOADING } from '../combobox/combobox.types'
+import { useIconTip } from '../tooltip/tooltip.tip'
 import { useActiveCommand } from './command-menu.active'
 import type { CommandMenuCommand, CommandMenuGroup, CommandMenuMessages } from './command-menu.types'
 import {
@@ -31,6 +32,9 @@ import {
   commandSearchIcon,
   commandSpinner,
 } from './command-menu.variants'
+
+/** In a narrow window, the close button shows only an icon (command-menu/hints). A tip then shows its name (tooltip/icon-only). */
+const showsOnlyIcon = (button: HTMLElement) => !button.querySelector<HTMLElement>('[data-part="key"]')?.offsetWidth
 
 interface CommandListProps {
   /** The groups on the screen: the commands that match. */
@@ -60,6 +64,7 @@ function useSlow(loading: boolean): boolean {
 }
 
 export function CommandList({ groups, query, onQuery, filter, loading, messages, inputRef, onRun }: CommandListProps) {
+  const close = useIconTip(messages.close, {}, showsOnlyIcon)
   const text = query.trim()
   const slow = useSlow(loading)
   const items = useMemo(() => {
@@ -108,7 +113,7 @@ export function CommandList({ groups, query, onQuery, filter, loading, messages,
           enterKeyHint="go"
           className={commandInput}
         />
-        <Dialog.Close data-part="close" className={commandClose}>
+        <Dialog.Close {...close.native} data-part="close" className={commandClose}>
           {/* The name is "Close Esc": a user of speech input can say the text that shows. */}
           <span className="sr-only">{messages.close}</span>{' '}
           <kbd data-part="key" className={commandCloseKey}>
@@ -116,6 +121,7 @@ export function CommandList({ groups, query, onQuery, filter, loading, messages,
           </kbd>
           <IconClose data-part="close-icon" className={commandCloseIcon} />
         </Dialog.Close>
+        {close.tip}
       </div>
       <div role="status" data-part="status" className="sr-only">
         {settled}
