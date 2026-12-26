@@ -159,7 +159,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@floating-ui/dom@npm:^1.8.0":
+"@floating-ui/dom@npm:1.8.0, @floating-ui/dom@npm:^1.8.0":
   version: 1.8.0
   resolution: "@floating-ui/dom@npm:1.8.0"
   dependencies:
@@ -528,6 +528,7 @@ __metadata:
   resolution: "@monorithm/react@workspace:."
   dependencies:
     "@base-ui/react": "npm:1.9.0"
+    "@floating-ui/dom": "npm:1.8.0"
     "@lexical/code": "npm:0.54.0"
     "@lexical/history": "npm:0.54.0"
     "@lexical/list": "npm:0.54.0"
