@@ -58,12 +58,22 @@ export const avatarPhoto = 'absolute inset-0 size-full object-cover data-[error]
 /** avatar/initials-style: the secondary text color, the strong weight, and no letter tracking. */
 export const avatarInitials = 'font-mono-strong text-mono-fg-2 tracking-(--mono-avatar-initials-tracking)'
 
-/** avatar/initials-style: the size of the initials for each avatar size: 10, 12, 14, and 18 px. */
+/**
+ * avatar/initials-style: the size of the initials for each avatar size: 10, 12, 14, and 18 px. avatar/user-size: they follow
+ * the text size of the user, and they stop when two wide letters fill the circle.
+ */
 export const avatarInitialsSizes: Record<AvatarSize, string> = {
-  xs: 'text-(length:--mono-avatar-xs-initials-size)',
-  sm: 'text-(length:--mono-avatar-sm-initials-size)',
-  md: 'text-(length:--mono-avatar-md-initials-size)',
-  lg: 'text-(length:--mono-avatar-lg-initials-size)',
+  xs: 'text-[length:min(var(--mono-avatar-xs-initials-size),var(--mono-avatar-xs-initials-max-size))]',
+  sm: 'text-[length:min(var(--mono-avatar-sm-initials-size),var(--mono-avatar-sm-initials-max-size))]',
+  md: 'text-[length:min(var(--mono-avatar-md-initials-size),var(--mono-avatar-md-initials-max-size))]',
+  lg: 'text-[length:min(var(--mono-avatar-lg-initials-size),var(--mono-avatar-lg-initials-max-size))]',
+}
+/** avatar/user-size: a count of three digits or more is wider than two letters, thus it stops before them. */
+export const avatarLongCountSizes: Record<AvatarSize, string> = {
+  xs: 'text-[length:min(var(--mono-avatar-xs-initials-size),var(--mono-avatar-xs-count-max-size))]',
+  sm: 'text-[length:min(var(--mono-avatar-sm-initials-size),var(--mono-avatar-sm-count-max-size))]',
+  md: 'text-[length:min(var(--mono-avatar-md-initials-size),var(--mono-avatar-md-count-max-size))]',
+  lg: 'text-[length:min(var(--mono-avatar-lg-initials-size),var(--mono-avatar-lg-count-max-size))]',
 }
 
 /**
@@ -104,7 +114,7 @@ export const avatarButton = [
 /** The avatar in the button: the photo and the initials fill the inside of the ring. */
 export const avatarButtonFace = 'relative flex size-full items-center justify-center overflow-hidden rounded-mono-full'
 /**
- * avatar/button-initials: the initials of the button have the caption size of the density. The circle does not grow with the
- * text of the user, thus the initials stop at 16 px: two larger letters do not fit in it.
+ * avatar/button-initials: the initials of the button have the caption size of the density. avatar/user-size: the circle does
+ * not grow with the text of the user, thus the initials stop.
  */
-export const avatarButtonInitials = 'text-[length:min(var(--mono-font-size-caption),16px)] leading-(--mono-line-height-caption)'
+export const avatarButtonInitials = 'text-[length:min(var(--mono-font-size-caption),var(--mono-avatar-button-initials-max-size))] leading-(--mono-line-height-caption)'
