@@ -114,7 +114,7 @@ describe('the answers of the app', () => {
     expect(sent()).toBe('')
     await user.keyboard('{Backspace}')
     await user.tab()
-    expect([input().value, sent(), message()]).toEqual(['-5.00', '-500', null])
+    expect([input().value, sent(), message()]).toEqual(['\u22125.00', '-500', null])
     // A different negative amount stays an error.
     await write('-6')
     expect([sent(), message()]).toEqual(['', 'Type an amount, for example 25.50.'])

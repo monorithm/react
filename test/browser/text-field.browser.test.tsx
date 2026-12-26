@@ -9,8 +9,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TextField } from '@monorithm/react/components/text-field/text-field'
 import { MoneyField } from '@monorithm/react/components/text-field/text-field.money'
 import { type Client, openClient } from './bundle'
+import { AT_BLUR, atBlurCells, expectOnePress } from './error-at-blur'
+import { misfits } from './fits'
 import { box, buildCss, cell, openPage, style } from './harness'
 import { forceColors } from './navigation'
+import { withLargeText } from './text'
 
 let browser: Browser
 let page: Page
@@ -339,6 +342,10 @@ describe('Text field in Chrome', () => {
     expect([await style(page, s, 'padding-left'), await style(page, s, 'font-size'), await style(page, s, 'color')]).toEqual(['5px', '11px', 'rgb(176, 176, 176)'])
     expect(await style(page, s, 'font-family')).toContain(process.env.MONO_TEST_FONT ?? 'JetBrains Mono')
     expect(g.x + g.width - 1 - (h.x + h.width)).toBe(6)
+    // The key cap grows with its text.
+    await withLargeText(page, async () => {
+      expect([await style(page, s, 'font-size'), (await box(page, s)).height >= 22, await misfits(page, '#addons-pointer .search')]).toEqual(['22px', true, []])
+    })
   })
 
   it('text-field/hint: a phone or a tablet (a coarse pointer and no hover) does not show the hint or the hover', async () => {
@@ -476,7 +483,7 @@ describe('TextField with a script in Chrome', () => {
 
   beforeAll(async () => {
     client = await openClient(
-      { press: `${ROW}20px"`, saves: `${ROW}400px"` },
+      { press: `${ROW}20px"`, saves: `${ROW}400px"`, refund: `${ROW}780px"`, still: `${ROW}20px;margin-top:900px"`, off: `${ROW}400px;margin-top:900px"`, ownOff: `${ROW}780px;margin-top:900px"`, ...atBlurCells('text', `${ROW}20px;margin-top:1200px"`) },
       `
 import { useState } from 'react'
 import { MoneyField, TextField } from '@monorithm/react/components/text-field'
@@ -496,7 +503,23 @@ function Saves() {
     </form>
   )
 }
+/** The app disables its action while the value is wrong. */
+function Off(props) {
+  const [isWrong, setIsWrong] = useState(false)
+  return (
+    <>
+      <TextField label="Code" error={isWrong ? 'Write a different value.' : undefined} {...props} onBlur={() => setIsWrong(true)} />
+      <button type="button" disabled={isWrong}>Save</button>
+    </>
+  )
+}
+${AT_BLUR}
 const cells = {
+  ...atBlur('text', { of: TextField }),
+  off: <Off />,
+  ownOff: <Off error={undefined} validate={() => 'Write a different value.'} />,
+  still: <><p>Refund</p><MoneyField label="Refund" currency="USD" locale="en-US" disabled defaultValue={-2050} /><textarea /></>,
+  refund: <form><MoneyField label="Refund" name="refund" currency="USD" locale="en-US" negative defaultValue={-1050} onValueChange={(amount) => (window.amount = amount)} /><textarea /></form>,
   press: <><TextField label="User name" validate={(v) => (v.includes(' ') ? 'Use no spaces.' : null)} /><button type="button" onClick={() => (window.clicks += 1)} style={{ height: 20 }}>Next</button></>,
   saves: <Saves />,
 }
@@ -527,6 +550,71 @@ const cells = {
       await target.waitForSelector('#press [data-part="error"]')
       expect([await clicks(), (await box(target, '#press button')).y > button.y + 10]).toEqual([1, true])
     }
+  })
+
+  it('text-field/press: an error of the app that comes or goes away at the blur does not move a control during the press', async () => {
+    await expectOnePress(client, 'text', 'input')
+  })
+
+  // The browser sends no mouseup and no click for a disabled button.
+  it.each(['off', 'ownOff'])('text-field/press: the error shows after a press on a button that the app disables at the blur (%s)', async (id) => {
+    const target = await client.open({ width: 1200, only: [id] })
+    await target.focus(`#${id} input`)
+    const save = await box(target, `#${id} button`)
+    await target.mouse.click(save.x + save.width / 2, save.y + 4)
+    await target.waitForSelector(`#${id} [data-part="error"]`)
+    expect(await target.locator(`#${id} button`).isDisabled()).toBe(true)
+  })
+
+  // Firefox sends no copy event for a disabled field, thus its copy has the true minus sign.
+  it('text-field/money-minus: a copy of a disabled field has the hyphen, in a browser that lets the field change the copy', async () => {
+    const target = await client.open({ width: 1200, only: ['still'] })
+    await target.locator('#still').scrollIntoViewIfNeeded()
+    const field = await box(target, '#still [data-part="control"]')
+    // Three clicks select the text.
+    await target.mouse.click(field.x + 20, field.y + field.height / 2, { clickCount: 3 })
+    await target.keyboard.press('ControlOrMeta+c')
+    await target.evaluate(() => getSelection()?.removeAllRanges())
+    await target.focus('#still textarea')
+    await target.keyboard.press('ControlOrMeta+v')
+    expect((await target.inputValue('#still textarea')).trim()).toBe(client.browser.browserType().name() === 'firefox' ? '\u221220.50' : '-20.50')
+  })
+
+  it('text-field/money-minus: a copy and a cut give the hyphen as the sign; a cut deletes the text, and Undo brings the amount back', async () => {
+    const target = await client.open({ width: 1200 })
+    const field = target.locator('#refund input:not([type="hidden"])')
+    /** The text, the amount that the app has, and the amount that the form sends. */
+    const state = () =>
+      field.evaluate((el) => [(el as HTMLInputElement).value, (window as unknown as { amount?: number | null }).amount, new FormData((el as HTMLInputElement).form as HTMLFormElement).get('refund')])
+    const press = (...keys: string[]) => keys.reduce((before, key) => before.then(() => target.keyboard.press(`ControlOrMeta+${key}`)), Promise.resolve())
+    /** The text of the clipboard. */
+    const pasted = async () => {
+      await target.fill('#refund textarea', '')
+      await target.focus('#refund textarea')
+      await press('v')
+      return target.inputValue('#refund textarea')
+    }
+    await field.focus()
+    await press('a', 'c')
+    expect(await state()).toEqual(['\u221210.50', undefined, '-1050'])
+    expect(await pasted()).toBe('-10.50')
+    await field.focus()
+    await press('a', 'x')
+    expect(await state()).toEqual(['', null, ''])
+    await press('z')
+    expect(await state()).toEqual(['\u221210.50', -1050, '-1050'])
+    await press('a', 'x')
+    expect(await pasted()).toBe('-10.50')
+    // A part with no sign is the usual copy. The amount of the clipboard goes back into the field.
+    await field.focus()
+    await press('v')
+    expect(await state()).toEqual(['-10.50', -1050, '-1050'])
+    await target.focus('#refund textarea')
+    expect((await state())[0]).toBe('\u221210.50')
+    await field.focus()
+    await field.evaluate((el) => (el as HTMLInputElement).setSelectionRange(1, 3))
+    await press('c')
+    expect(await pasted()).toBe('10')
   })
 
   it('text-field/disabled-focus: the field keeps the focus while the app saves, and the user continues at the same place', async () => {
