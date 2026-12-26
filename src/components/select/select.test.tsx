@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
@@ -81,7 +82,7 @@ describe('Select', () => {
       'select/moment', 'select/no-direct-feedback', 'select/disabled', 'select/forced-colors', 'select/disabled-option', 'select/error',
       'select/error-motion', 'select/error-time', 'select/form', 'select/surfaces', 'select/tv', 'select/car',
       'select/watch', 'select/xr', 'select/reset', 'select/autofill', 'select/required', 'select/field-focus', 'select/layer',
-      'select/picker-change',
+      'select/picker-change', 'select/language',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
   })
@@ -422,6 +423,44 @@ describe('Select', () => {
     expect(trigger().tagName).toBe('BUTTON')
   })
 
+  it('select/language: the name of an option has its language and its direction in the list and in the trigger', async () => {
+    const cities: SelectOption[] = [
+      { value: 'cairo', label: '\u0627\u0644\u0642\u0627\u0647\u0631\u0629', lang: 'ar' },
+      { value: 'tokyo', label: '\u6771\u4eac', lang: 'ja', description: 'Kanto' },
+      { value: 'paris', label: 'Paris' },
+    ]
+    const { rerender } = render(<Category options={cities} />)
+    // The trigger and the placeholder have the language of the page.
+    expect(document.querySelector('[lang]')).toBeNull()
+    rerender(<Category key="2" options={cities} defaultValue="cairo" />)
+    const value = part(trigger(), 'value') as HTMLElement
+    expect([value.lang, value.querySelector('bdi')?.dir, value.textContent]).toEqual(['ar', 'rtl', '\u0627\u0644\u0642\u0627\u0647\u0631\u0629'])
+    expect(trigger().closest('[lang]')).toBeNull()
+    const user = userEvent.setup()
+    await openList(user)
+    const list = screen.getByRole('listbox')
+    expect(within(list).getAllByRole('option').map((option) => part(option, 'name')?.getAttribute('lang') ?? null)).toEqual(['ar', 'ja', null])
+    expect(within(list).getByRole('option', { name: '\u6771\u4eac' }).querySelector('[data-part="description"]')?.closest('[lang]')).toBeNull()
+    await user.click(within(list).getByRole('option', { name: 'Paris' }))
+    await waitFor(() => expect(part(trigger(), 'value')?.textContent).toBe('Paris'))
+    expect((part(trigger(), 'value') as HTMLElement).lang).toBe('')
+  })
+
+  it('select/language: the list of the system has the language of each option', async () => {
+    const cities: SelectOption[] = [
+      { value: 'cairo', label: '\u0627\u0644\u0642\u0627\u0647\u0631\u0629', lang: 'ar' },
+      { value: 'paris', label: 'Paris' },
+    ]
+    render(<Category options={cities} native />)
+    const control = trigger() as HTMLSelectElement
+    expect(control.lang).toBe('')
+    expect([...control.options].map(({ lang, dir }) => [lang, dir])).toEqual([['', ''], ['ar', 'rtl'], ['', '']])
+    await userEvent.selectOptions(control, 'cairo')
+    expect([control.lang, control.dir]).toEqual(['ar', ''])
+    // An option with no language does not get the language of the selected one.
+    expect(control.options[1]?.getAttribute('lang')).toBe('')
+  })
+
   it('select/direction: the list gets the right-to-left direction and the axes of the trigger (measured in Chrome)', async () => {
     render(
       <div dir="rtl" data-theme="light" data-density="touch">
@@ -614,6 +653,10 @@ describe('Select', () => {
     expect(error.querySelector('svg')?.closest('[aria-hidden="true"]')).toBeTruthy()
     expect(error.className).toContain('text-mono-danger-text')
     expect(t.className).toContain('[--sel-error:var(--mono-color-role-danger)]')
+  })
+
+  it.each([false, true])('select/error: an error that the app changes at the blur waits for the end of the press (native: %s)', async (native) => {
+    await expectSteadyError((props) => <Category native={native} {...props} />)
   })
 
   it('select/error-motion: the error fades in for 150 ms with no shake; the focus ring takes the danger tint', () => {
