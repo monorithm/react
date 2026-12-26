@@ -2,9 +2,16 @@
 import { type RefObject, useEffect, useReducer, useRef } from 'react'
 import { flushSync } from 'react-dom'
 
+/** The document, or the shadow root that has the field: the event submit and the event reset do not go out of a shadow root. */
+export function treeOf(element: Element | null): Document | ShadowRoot {
+  const root = element?.getRootNode()
+  // An app can also render the field into a fragment, and add the content of the fragment to the document after that.
+  return root && 'host' in root ? (root as ShadowRoot) : (element?.ownerDocument ?? document)
+}
+
 /** The form of the control, as the browser finds it: the form with the id of the property form, else the form around it. */
 function ownerOf(element: Element | null, form: string | undefined): Element | null {
-  if (form !== undefined) return element?.ownerDocument.getElementById(form) ?? null
+  if (form !== undefined) return treeOf(element).getElementById(form)
   return element?.closest('form') ?? null
 }
 
@@ -33,8 +40,8 @@ export function useFormReset(ref: RefObject<Element | null>, onReset: (setByApp:
   })
   useEffect(() => {
     let mounted = true
-    // The listener is on the document. Thus a form that comes later, or a field that moves, needs no new listener. The
-    // capture phase sees the event also when the app stops its propagation.
+    // The listener is on the document, or on the shadow root that has the field. Thus a form that comes later, or a field that
+    // moves in the same tree, needs no new listener. The capture phase sees the event also when the app stops its propagation.
     const listen = (event: Event) => {
       if (event.target !== ownerOf(ref.current, latest.current.form)) return
       // The handler of the app runs after this function. All the fields read their values again before the first field
@@ -57,7 +64,7 @@ export function useFormReset(ref: RefObject<Element | null>, onReset: (setByApp:
         })
       })
     }
-    const root = ref.current?.ownerDocument ?? document
+    const root = treeOf(ref.current)
     root.addEventListener('reset', listen, true)
     return () => {
       mounted = false
