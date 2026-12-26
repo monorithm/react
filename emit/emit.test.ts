@@ -96,6 +96,60 @@ describe('the emitter', () => {
     expect(rule).not.toContain("'en'")
   })
 
+  it('a script with no italic form has upright letters and the strong weight for an emphasis; a part in a different script does not', () => {
+    const { scripts } = JSON.parse(fs.readFileSync(path.join(IR_DIR, 'scripts.json'), 'utf8')) as Scripts
+    const css = file('src/tokens/tokens.css')
+    const rule = (start: string) => css.slice(css.indexOf(start), css.indexOf('}', css.indexOf(start)))
+    expect(scripts.filter((s) => !s.italic).map((s) => s.id)).toEqual(['arabic', 'hebrew', 'chinese-simplified', 'chinese-traditional', 'japanese', 'korean'])
+    for (const { name, italic } of scripts.filter((s) => css.includes(`/* ${s.name} */`))) {
+      const own = rule(`/* ${name} */`)
+      expect([name, own.includes('--mono-lang-font-style: normal;'), own.includes('--mono-lang-emphasis: var(--mono-font-weight-strong);')]).toEqual([name, !italic, !italic])
+    }
+    expect(css.match(/--mono-lang-font-style: normal;/g)).toHaveLength(6)
+    expect(rule('/* Each other script has no letter spacing. */')).toContain('--mono-lang-font-style: initial;\n  --mono-lang-emphasis: initial;')
+    // The first rule is for Latin, and for a part in Latin in a different script.
+    expect(rule('/* The scripts.')).toContain('--mono-lang-font-style: initial;\n  --mono-lang-emphasis: initial;')
+  })
+
+  it('the rules for an emphasis are in a layer of the base, and they name each language of a script with no italic form', () => {
+    const { scripts } = JSON.parse(fs.readFileSync(path.join(IR_DIR, 'scripts.json'), 'utf8')) as Scripts
+    const css = file('src/tokens/tokens.css')
+    // The tag of a region is not necessary when its language is in the list.
+    const upright = new Set(scripts.filter((s) => !s.italic).flatMap((s) => s.languages))
+    // The first statement that names a layer gives its place. The app can load this file first: a layer of Tailwind here changes its sequence.
+    expect(css.match(/@layer [^{;]+/g)?.filter((name) => !/^@layer base(\.script)? $/.test(name))).toEqual([])
+    const rules = css.slice(css.indexOf('@layer base.script {')).split('}').filter((rule) => rule.includes(':lang('))
+    expect(rules.map((rule) => rule.match(/^ +(font-\w+): (.*);/m)?.slice(1))).toEqual([
+      ['font-style', 'var(--mono-lang-font-style, revert-layer)'],
+      ['font-style', 'var(--mono-lang-font-style, italic)'],
+      ['font-weight', 'var(--mono-lang-emphasis, revert-layer)'],
+      ['font-style', 'var(--mono-lang-font-style, italic) !important'],
+    ])
+    for (const rule of rules) {
+      for (const { code, languages, tags = [], italic } of scripts) {
+        for (const tag of [...languages, ...tags.filter((t) => !upright.has(t.split('-')[0] as string))]) expect([tag, rule.includes(`:lang(${tag})`)]).toEqual([tag, !italic])
+        // In zh-Hans and zh-Hant, :lang(zh) finds each text. Thus no rule is on an English part of the page.
+        for (const end of [',', ":not([lang|='zh' i]) *"]) expect([code, rule.includes(`[lang*='-${code}' i]${end}`)]).toEqual([code, !italic])
+      }
+    }
+    // A class of Tailwind or of the language with a weight of more than 500.
+    expect(rules[2]).toContain('h6, .font-semibold, .font-bold, .font-extrabold, .font-black, .font-mono-bold) *)')
+  })
+
+  it('a size of text in the geometry follows the text size of the user, and it stops in a bar; its value in the contract is in px', () => {
+    const css = file('src/tokens/components.css')
+    const sizes = fs.readdirSync(path.join(IR_DIR, 'contracts')).flatMap((name) => {
+      const { id, geometry } = JSON.parse(fs.readFileSync(path.join(IR_DIR, 'contracts', name), 'utf8')) as { id: string; geometry: Record<string, { value: number; text?: true }> }
+      return Object.entries(geometry).filter(([, g]) => g.text).map(([part, g]) => `--mono-${id}-${part.replaceAll('.', '-')}: calc(${g.value} * var(--mono-text-unit));`)
+    })
+    expect(sizes).toHaveLength(12)
+    for (const size of sizes) expect(css).toContain(size)
+    expect(css).toContain('--mono-menu-shortcut-text: calc(10.5 * var(--mono-text-unit));')
+    const tokens = file('src/tokens/tokens.css')
+    expect(tokens).toMatch(/^:root \{[^}]*--mono-text-unit: 0\.0625rem;/m)
+    expect(tokens).toContain("[data-mono='app-bar'], [data-mono='sidebar'] {\n  --mono-text-unit: min(0.0625rem, 1.3px);")
+  })
+
   it('the rule of a part in a different language also names each native control that the reset of Tailwind changes', () => {
     const css = file('src/tokens/tokens.css')
     const rule = css.slice(css.indexOf('@layer base {'))
@@ -108,8 +162,24 @@ describe('the emitter', () => {
   it('the rules of the scripts have no CSS function that an older browser does not know', () => {
     const css = file('src/tokens/tokens.css')
     const functions = new Set(css.slice(css.indexOf('/* The scripts.')).match(/[a-z-]+(?=\()/g))
-    // min() stops the label of a bar at 130 %. Each browser that has :where() has it.
-    expect([...functions].sort()).toEqual(['calc', 'max', 'min', 'not', 'var', 'where'])
+    // min() stops the label of a bar at 130 %. Each browser that has :where() has it. An older browser knows :lang() with one
+    // language only, and with no script.
+    expect([...functions].sort()).toEqual(['calc', 'is', 'lang', 'max', 'min', 'not', 'var', 'where'])
+    expect(css.match(/:lang\((?![a-z]{2,3}(?:-[A-Z]{2})?\))/g)).toBeNull()
+  })
+
+  it('each contract with the maximum of a bar has a rule that stops all its text, also in a part with a language or a density of its own', () => {
+    const css = file('src/tokens/tokens.css')
+    const start = css.indexOf("[data-mono='app-bar'], [data-mono='app-bar'] [lang], [data-mono='app-bar'] [data-density]")
+    const rule = css.slice(start, css.indexOf('}', start))
+    expect(start).toBeGreaterThan(css.indexOf(':root, [lang], [data-density] {'))
+    expect(rule).toContain("[data-mono='sidebar'] [data-density] {")
+    expect(rule).toContain('--mono-font-size-body: calc(((1 - var(--mono-density-touch)) * 14 + var(--mono-density-touch) * 16) * min(0.0625rem, 1.3px));')
+    // A title follows 60 % of the change, and it stops at the same maximum.
+    expect(rule).toContain('* min(0.4px + 0.0375rem, 1.3px), var(--mono-font-size-body));')
+    expect(css).toContain(":where([data-mono='app-bar'], [data-mono='sidebar']) {\n    font-size: min(1em, max(var(--mono-font-size-body), 1em + 20.8px - 1rem));")
+    const styles = [...css.matchAll(/^\s*--mono-(font-size|line-height)-([\w-]+):/gm)].map((m) => `${m[1]}-${m[2]}`).filter((name) => !name.endsWith('tab-label'))
+    for (const name of new Set(styles)) expect(rule).toContain(`--mono-${name}: `)
   })
 
   it('the font of a script comes after the first font', () => {

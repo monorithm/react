@@ -37,9 +37,10 @@ const [main, icons] = [await load('.'), await load('./icons')]
 // A component with a hook or a handler is a reference.
 for (const name of ['Button', 'Dialog', 'TextField', 'DataTable', 'FeedbackProvider']) assert.ok(isReference(main[name]), `${name} must be a client component`)
 // A helper stays a function, thus a server can use it.
-const { formatMinor, dataTableView, tokens } = main as { formatMinor: (minor: number, currency: string, locale?: string) => string; dataTableView: (params: URLSearchParams) => unknown; tokens: Record<string, unknown> }
-for (const helper of [formatMinor, dataTableView, icons.IconClose]) assert.ok(typeof helper === 'function' && !isReference(helper), 'A helper must stay on the server')
+const { formatMinor, formatRecentTime, dataTableView, tokens } = main as { formatMinor: (minor: number, currency: string, locale?: string) => string; formatRecentTime: (value: string) => string; dataTableView: (params: URLSearchParams) => unknown; tokens: Record<string, unknown> }
+for (const helper of [formatMinor, formatRecentTime, dataTableView, icons.IconClose]) assert.ok(typeof helper === 'function' && !isReference(helper), 'A helper must stay on the server')
 assert.equal(typeof formatMinor(4800, 'EUR', 'en'), 'string')
+assert.equal(typeof formatRecentTime('2026-11-15T10:24Z'), 'string')
 assert.ok(dataTableView(new URLSearchParams('page=2')))
 assert.ok(Object.keys(tokens).length > 100)
 console.log(`server components: ${client} client modules and ${server} server modules of ${entries.length} entries load, and the helpers run on the server.`)

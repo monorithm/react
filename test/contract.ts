@@ -12,7 +12,7 @@ export interface Clause {
 export interface Contract {
   id: string
   tokens: Record<string, string>
-  geometry: Record<string, { value: number; of?: string; unit?: 'px' }>
+  geometry: Record<string, { value: number; of?: string; unit?: 'px'; text?: true }>
   clauses: Clause[]
 }
 
