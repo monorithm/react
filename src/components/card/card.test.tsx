@@ -12,6 +12,7 @@ import { type MomentEvent } from '@monorithm/react/lib/moments'
 import { tokens } from '@monorithm/react/tokens/values'
 import { Badge } from '../badge/badge'
 import { Button } from '../button/button'
+import { ChartSparkline } from '../chart/chart.sparkline'
 import { IconButton } from '../icon-button/icon-button'
 import { Skeleton } from '../progress/progress.skeleton'
 import { Card, type CardProps } from './card'
@@ -72,7 +73,7 @@ describe('Card', () => {
       'card/nested-control', 'card/nested-target', 'card/surface', 'card/no-shadow', 'card/density', 'card/padding',
       'card/inner-radius', 'card/sections', 'card/gap', 'card/header', 'card/title', 'card/hover', 'card/press', 'card/focus', 'card/focus-stays',
       'card/state-sign', 'card/disabled', 'card/loading', 'card/direction', 'card/motion', 'card/moment', 'card/nested-moment',
-      'card/no-direct-feedback', 'card/stat', 'card/stat-value', 'card/stat-change', 'card/chart', 'card/content',
+      'card/no-direct-feedback', 'card/stat', 'card/stat-value', 'card/stat-trend', 'card/stat-change', 'card/minus', 'card/chart', 'card/content',
       'card/content-counter', 'card/availability', 'card/large-text', 'card/tv-focus', 'card/tv-press', 'card/tv-title',
       'card/car', 'card/watch', 'card/xr',
     ])
@@ -675,6 +676,60 @@ describe('Card', () => {
     expect(alone).toBeTruthy()
   })
 
+  it('card/minus: a negative value and a negative change have the true minus sign, and other content stays', () => {
+    const { container, rerender } = render(<CardStat level={3} label="Refunds" value={'-\u20ac240.00'} change="-12%" period="compared to the last 30 days" />)
+    const text = (name: string) => container.querySelector(`[data-part="${name}"]`)?.textContent
+    expect([text('value'), text('delta')]).toEqual(['\u2212\u20ac240.00', '\u221212%'])
+    rerender(<CardStat level={3} label="Change" value={-5} change={8} period="this week" />)
+    expect([text('value'), text('delta')]).toEqual(['\u22125', '8'])
+    rerender(<CardStat level={3} label="Dates" value="2026-10-28" change={<b>-5</b>} period="this week" />)
+    expect([text('value'), text('delta')]).toEqual(['2026-10-28', '-5'])
+  })
+
+  it('card/minus: an amount from Intl has the true minus sign at the place of its locale, and a code stays', () => {
+    const show = (value: string) => {
+      const { container, unmount } = render(<CardStat level={3} label="Refunds" value={value} change={value} period="this week" />)
+      const texts = ['value', 'delta'].map((part) => container.querySelector(`[data-part="${part}"]`)?.textContent)
+      unmount()
+      return texts
+    }
+    const pairs = [['en-US', 'USD'], ['de-DE', 'EUR'], ['he-IL', 'ILS'], ['ar-EG', 'EGP'], ['sv-SE', 'SEK'], ['nl-NL', 'EUR'], ['nl-BE', 'EUR'], ['de-CH', 'CHF'], ['it-CH', 'CHF'], ['es-PE', 'PEN'], ['es-PA', 'PAB'], ['en-GH', 'XOF'], ['fy-NL', 'EUR']] as const
+    for (const [locale, currency] of pairs) {
+      const amount = new Intl.NumberFormat(locale, { style: 'currency', currency }).format(-1240.5)
+      const expected = amount.replace('-', '\u2212')
+      expect(show(amount), locale).toEqual([expected, expected])
+    }
+    for (const text of ['INV-100', 'TOP-10', '10-20']) expect(show(text)).toEqual([text, text])
+  })
+
+  it('card/minus: when the first number has the sign, each number after it has the same sign', () => {
+    const { container, rerender } = render(<CardStat level={3} label="Refunds" value="1" />)
+    const delta = (change: string) => {
+      rerender(<CardStat level={3} label="Refunds" value="1" change={change} period="this week" />)
+      return container.querySelector('[data-part="delta"]')?.textContent
+    }
+    for (const change of ['-$1,240 (-12%)', '-5 (-3%)', '-5\u00b0C / -10\u00b0C', '-R$\u00a05,00 (-R$\u00a03,00)', '-CHF\u00a05 (-CHF\u00a03)']) expect(delta(change)).toBe(change.replaceAll('-', '\u2212'))
+    // A range and a date after the number stay.
+    expect(delta('-5 (10-20, 2026-10-28)')).toBe('\u22125 (10-20, 2026-10-28)')
+  })
+
+  it.each([
+    ['-12.5% (-$12,400.00)', ['\u221212.5%', '(\u2212$12,400.00)']],
+    // The next number, or a unit, can go to the next line. A break of the text stays between the numbers.
+    ['-$1,200\u2013$2,400', ['\u2212$1,200\u2013']],
+    ['-$1,240/month', ['\u2212$1,240/']],
+    ['-12.5%\n-$1,240.00', ['\u221212.5%', '\u2212$1,240.00']],
+    // Hebrew: the marks for the direction are before the sign of their number.
+    ['\u200f\u200e-\u20aa5\u2013\u200f\u200e-\u20aa3', ['\u200f\u200e\u2212\u20aa5\u2013', '\u200f\u200e\u2212\u20aa3']],
+    // A word in Hebrew before a negative number: the text stays one text, with the order of its words.
+    ['-5 \u05d9\u05de\u05d9\u05dd \u2013 -3 \u05d9\u05de\u05d9\u05dd', []],
+  ])('card/minus: a negative number is one piece, and the text around it is not in the piece (%j)', (value, pieces) => {
+    const { container } = render(<CardStat level={3} label="Refunds" value={value} />)
+    const text = container.querySelector('[data-part="value"] bdi') as Element
+    expect(text.textContent).toBe(value.replaceAll('-', '\u2212'))
+    expect(Array.from(text.children, (piece) => piece.textContent)).toEqual(pieces)
+  })
+
   it('card/chart: the header has the chart title, the info icon, and the legend; the chart has a text alternative', () => {
     const { container } = render(
       <Card variant="chart">
@@ -839,6 +894,26 @@ describe('Card', () => {
     )
     const link = screen.getByRole('link', { name: 'Order 12', description: 'Sign in first' })
     expect([link.hasAttribute('href'), link.getAttribute('aria-disabled'), link.tabIndex]).toEqual([false, 'true', 0])
+  })
+
+  it('card/stat-trend: the trend is after the value, it does not change the name of the card, and it loads as a shape', async () => {
+    const at = (props: { trend?: boolean; loading?: boolean }) => (
+      <Card variant="stat" href="/visits" loading={props.loading}>
+        <CardStat level={3} label="Visits" value="18,420" change="+12%" period="in the last 30 days" trend={props.trend && <ChartSparkline label="Visits increased" values={[610, 640, 820]} />} />
+      </Card>
+    )
+    const { container, rerender } = render(at({ trend: true }))
+    const parts = () => [...container.querySelectorAll('[data-part=stat] [data-part]')].map((e) => (e as HTMLElement).dataset.part)
+    expect(parts().slice(0, 6)).toEqual(['title', 'target', 'value', 'trend', 'mark', 'last'])
+    expect(screen.getByRole('link', { name: 'Visits' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Visits increased' })).toBeTruthy()
+    expect(await violations(container)).toEqual([])
+    // During a load, the trend keeps its place and does not show.
+    rerender(at({ trend: true, loading: true }))
+    expect(container.querySelector('[data-part=trend]')?.className).toContain('invisible')
+    // With no trend, the value has no extra element around it.
+    rerender(at({ trend: false }))
+    expect([container.querySelector('[data-part=trend]'), container.querySelector('[data-part=value]')?.parentElement?.dataset.part]).toEqual([null, 'stat'])
   })
 
   it('card/focus-stays: the focus stays on the card when its link or its button changes', () => {
