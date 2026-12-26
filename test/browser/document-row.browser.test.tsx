@@ -39,6 +39,7 @@ beforeAll(async () => {
       cell('up', 'data-density="pointer"', 560, uploading),
       cell('up-rtl', 'data-density="pointer" dir="rtl"', 560, uploading),
       cell('light', 'data-theme="light"', 560, ready),
+      cell('types', 'data-density="pointer"', 560, <>{['a.pdf', 'b.docx', 'c.webp'].map((name) => <DocumentRow key={name} name={name} />)}</>),
       ...SHORT.map((name, i) => cell(`short-${i}`, 'data-density="pointer"', 560, <DocumentRow name={name} />)),
       cell('small-long', 'data-density="touch"', 288, failed('payout-statement-october-2026.pdf')),
       cell('small-short', 'data-density="touch"', 288, failed('photo1234.pdf')),
@@ -117,6 +118,15 @@ describe('DocumentRow in Chrome', () => {
     expect((await box(page, '#wide [data-part="actions"]')).y).toBeLessThan((await box(page, '#wide [data-part="details"]')).y)
     await textSize(page, 100)
     expect((await box(page, '#wide [data-mono]')).height).toBe(68)
+  })
+
+  it('document-row/page: the type is 9 px, and with a text of 200 % it is 13 px and four letters are in the page', async () => {
+    const type = '#types [data-part="page"]'
+    expect(await page.locator(type).allInnerTexts()).toEqual(['PDF', 'DOCX', 'WEBP'])
+    expect(await style(page, type, 'font-size')).toBe('9px')
+    await textSize(page, 200)
+    expect([await style(page, type, 'font-size'), await misfits(page, '#types'), (await box(page, type)).width]).toEqual(['13px', [], 36])
+    await textSize(page, 100)
   })
 
   it('document-row/density: the targets of View and Download have 12 px between them', async () => {
