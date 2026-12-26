@@ -8,6 +8,8 @@ import { useControlRef } from '@monorithm/react/hooks/use-control-ref'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron, IconClose, IconSearch } from '@monorithm/react/icons'
+import { cx } from '@monorithm/react/lib/cx'
+import { languageDirection } from '@monorithm/react/lib/language'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Tooltip } from '../tooltip/tooltip'
 import { type ComboboxKeyEvent, composes, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from './combobox.control'
@@ -16,7 +18,7 @@ import { ComboboxOptions } from './combobox.options'
 import { axesOf, type ComboboxContainer, ComboboxPopup, ComboboxSearchBar, NO_AXES, useComboboxContainer } from './combobox.popup'
 import { useComboboxContent } from './combobox.search'
 import { type ComboboxGroup, type ComboboxMessages, comboboxMessages, type ComboboxOption, type ComboboxSearch } from './combobox.types'
-import { comboboxBox, comboboxButton, comboboxChevron, comboboxInput, comboboxSearchIcon, comboboxTrigger } from './combobox.variants'
+import { comboboxBox, comboboxButton, comboboxChevron, comboboxInput, comboboxOwnName, comboboxOwnStart, comboboxSearchIcon, comboboxTrigger } from './combobox.variants'
 
 /** The source of the options, for each field with a search list. */
 export interface ComboboxSourceProps {
@@ -163,6 +165,10 @@ export function Combobox(props: ComboboxProps) {
     clear()
   }
 
+  // combobox/language: the name of the selected option has its own language. A query has the language of the page.
+  const lang = screen || text === selected?.label ? selected?.lang : undefined
+  const dir = languageDirection(lang)
+
   const list = (
     <ComboboxOptions content={content} query={query} messages={messages} labelledBy={labelId} screen={screen} inputRef={screen ? searchRef : control} />
   )
@@ -207,7 +213,7 @@ export function Combobox(props: ComboboxProps) {
           else details.cancel()
         }}
       >
-        <Base.InputGroup ref={box} data-part="box" data-disabled={disabled ? '' : undefined} aria-labelledby={labelId} className={comboboxBox}>
+        <Base.InputGroup ref={box} data-part="box" data-disabled={disabled ? '' : undefined} aria-labelledby={labelId} className={cx(comboboxBox, dir && comboboxOwnStart)}>
           <span aria-hidden="true" data-part="search-icon" className={comboboxSearchIcon}>
             <IconSearch />
           </span>
@@ -222,7 +228,13 @@ export function Combobox(props: ComboboxProps) {
               onKeyDown={onTriggerKeyDown}
               className={comboboxTrigger}
             >
-              {selected?.label ?? placeholder ?? '\u00a0'}
+              {selected && lang !== undefined ? (
+                <bdi lang={lang} dir={dir} className={comboboxOwnName}>
+                  {selected.label}
+                </bdi>
+              ) : (
+                (selected?.label ?? placeholder ?? '\u00a0')
+              )}
             </Base.Trigger>
           ) : (
             <Base.Input
@@ -233,6 +245,8 @@ export function Combobox(props: ComboboxProps) {
               aria-describedby={props['aria-describedby']}
               aria-required={required}
               placeholder={placeholder}
+              lang={lang}
+              dir={dir}
               onKeyDown={onKeyDown}
               // combobox/value: the name comes back also when the app keeps the value after a press on the clear button.
               onBlur={() => {

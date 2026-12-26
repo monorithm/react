@@ -4,6 +4,7 @@ import { Field } from '@base-ui/react/field'
 import type { ReactNode } from 'react'
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { cx } from '@monorithm/react/lib/cx'
 import type { ComboboxControlProps, FieldFocus } from './combobox.control'
 import { FieldError, FieldHelp } from '../text-field/text-field.message'
@@ -56,8 +57,10 @@ interface FrameProps extends ComboboxFieldProps {
 
 export function ComboboxFrame(props: FrameProps) {
   const { mono, vars = comboboxVars, labelId, focus, label, optional, optionalLabel = '(optional)', disabled, disabledReason, className, children } = props
+  // combobox/error: an error that the app changes at the blur waits for the end of the press.
+  const steady = useSteady(props.error)
   // A disabled field shows the cause, not the error (combobox/disabled).
-  const error = disabled ? undefined : props.error
+  const error = disabled ? undefined : steady
   const help = disabled && disabledReason ? disabledReason : props.help
   // combobox/moment: one moment error, in the frame in which the error shows.
   useErrorMoment(useMoment(mono), Boolean(error))

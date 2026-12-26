@@ -1,7 +1,8 @@
 // The languages, the regions, and the formats of the locale picker (contract: ir/contracts/locale-picker.json). All the
 // names and the formats come from Intl. A language has no region here: the region is a different choice.
 import type { ComboboxOption } from '../combobox/combobox.types'
-import { fold, placeOf, words } from '../combobox/combobox.match'
+import { fold, words } from '@monorithm/react/lib/match'
+import { placeOf } from '../combobox/combobox.match'
 import { dateFormats } from '../date-picker/date-picker.locale'
 import type { SelectOption } from '../select'
 

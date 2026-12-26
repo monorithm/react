@@ -8,11 +8,13 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import { matchParts } from '@monorithm/react/lib/match'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { Combobox, type ComboboxProps } from './combobox'
-import { matchOptions, matchParts } from './combobox.match'
+import { matchOptions } from './combobox.match'
 import type { ComboboxOption } from './combobox.types'
 
 const contract = loadContract('combobox')
@@ -99,7 +101,7 @@ describe('Combobox', () => {
     const tested = [
       'role', 'field', 'early-text', 'match', 'match-sign', 'path', 'empty-query', 'loading', 'no-result', 'list-error', 'locked', 'keyboard',
       'enter', 'escape', 'value', 'active-option', 'list', 'layer', 'screen', 'density', 'count', 'direction', 'motion', 'moment',
-      'no-direct-feedback', 'forced-colors', 'disabled', 'disabled-focus', 'error', 'field-focus', 'form', 'reset', 'autofill', 'required',
+      'no-direct-feedback', 'forced-colors', 'disabled', 'disabled-focus', 'error', 'field-focus', 'form', 'reset', 'autofill', 'required', 'language',
     ].map((id) => `combobox/${id}`)
     const other = contract.clauses.filter((clause) => clause.level === 'SHOULD').map((clause) => clause.id)
     expect(contract.clauses.map((clause) => clause.id).filter((id) => !tested.includes(id) && !other.includes(id))).toEqual([])
@@ -1098,6 +1100,44 @@ describe('Combobox', () => {
     frames.mockRestore()
   })
 
+  describe('combobox/language', () => {
+    const CAIRO = '\u0627\u0644\u0642\u0627\u0647\u0631\u0629'
+    const cities: ComboboxOption[] = [
+      { value: 'cairo', label: CAIRO, lang: 'ar', keywords: 'cairo' },
+      { value: 'paris', label: 'Paris' },
+    ]
+    const language = (element: Element | null | undefined) => [element?.getAttribute('lang') ?? null, element?.getAttribute('dir') ?? null]
+
+    it('the name has its language and its direction in the list and in the field, and a query has the language of the page', async () => {
+      const user = userEvent.setup()
+      render(<Topic options={cities} placeholder="Choose a city" />)
+      expect(language(input())).toEqual([null, null])
+      await user.type(input(), 'cairo')
+      const option = await screen.findByRole('option')
+      expect(language(option.querySelector('[data-part="name"]'))[0]).toBe('ar')
+      expect(option.querySelector('bdi')?.dir).toBe('rtl')
+      expect(language(input())).toEqual([null, null])
+      await user.click(option)
+      await waitFor(() => expect(input().value).toBe(CAIRO))
+      expect(language(input())).toEqual(['ar', 'rtl'])
+      // A query again: the user changes the text, and the value stays until the user selects a different option.
+      await user.type(input(), 'pa')
+      expect(language(input())).toEqual([null, null])
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect([input().value, ...language(input())]).toEqual([CAIRO, 'ar', 'rtl']))
+      expect(document.querySelector('label')?.closest('[lang]')).toBeNull()
+    })
+
+    it('in the trigger of a phone, only the name has the language', () => {
+      phone()
+      render(<Topic options={cities} defaultValue="cairo" container={undefined} help="Help" />)
+      const trigger = screen.getByRole('combobox', { name: /Category/ })
+      expect(language(trigger)).toEqual([null, null])
+      expect(language(trigger.querySelector('bdi'))).toEqual(['ar', 'rtl'])
+      expect(trigger.textContent).toBe(CAIRO)
+    })
+  })
+
   it('combobox/direction: the list has the language and the direction of the field, also when the direction comes from the CSS', async () => {
     const user = userEvent.setup()
     render(
@@ -1380,5 +1420,9 @@ describe('Combobox', () => {
     expect(part('help')).toBeNull()
     expect(input().getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById(input().getAttribute('aria-describedby') ?? '')?.textContent).toBe('Select a category')
+  })
+
+  it.each(['popover', 'screen'] as const)('combobox/error: an error that the app changes at the blur waits for the end of the press (%s)', async (container) => {
+    await expectSteadyError((props) => <Topic container={container} {...props} />)
   })
 })
