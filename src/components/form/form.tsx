@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { MomentContext, MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
@@ -342,19 +343,22 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
     const observer = new MutationObserver(look)
     const attributeFilter = ['aria-invalid', 'aria-checked', 'disabled', 'value']
     for (const area of areasOf(form)) observer.observe(area, { subtree: true, childList: true, characterData: true, attributeFilter })
-    const act = () => refused.act(look)
-    const change = () => {
-      refused.act()
-      review()
-    }
     const page = form.ownerDocument
-    const actions = ['pointerdown', 'keydown', 'click'] as const
-    for (const type of actions) page.addEventListener(type, act, true)
-    page.addEventListener('input', change, true)
+    const end = new AbortController()
+    const on = (type: string, listener: () => void) => page.addEventListener(type, listener, { capture: true, signal: end.signal })
+    on('pointerdown', () => refused.act(look))
+    on('keydown', () => refused.act(look))
+    // At these two events, the browser already shows the new value or the new state. A render before the handler of the field
+    // gives the old value back to a controlled field: the first key, selection, or press is then lost. Thus nothing renders at
+    // the click, and form/correct waits for the end of the event. A list sends input, and its handler gets change after it.
+    on('click', () => refused.act())
+    on('input', () => {
+      refused.act()
+      setTimeout(() => flushSync(look))
+    })
     return () => {
       observer.disconnect()
-      for (const type of actions) page.removeEventListener(type, act, true)
-      page.removeEventListener('input', change, true)
+      end.abort()
     }
   }, [watching, refused])
 
