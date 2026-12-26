@@ -85,6 +85,16 @@ describe('Stepper', () => {
     expect(part('label')?.textContent).toBe('Guests')
   })
 
+  it('stepper/name: a label that is a text is in the name, thus the tip of the button shows the full name', async () => {
+    render(<Quantity label="Rooms" />)
+    expect(screen.getAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-labelledby')])).toEqual([
+      ['Decrease Rooms', null],
+      ['Increase Rooms', null],
+    ])
+    await userEvent.tab()
+    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent', 'Decrease Rooms')
+  })
+
   it('stepper/name: the texts of the app are the full names of the buttons', () => {
     render(<Quantity label="Menge" decreaseLabel="Menge verringern" increaseLabel={'Menge erh\u00f6hen'} />)
     expect(screen.getAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-labelledby')])).toEqual([

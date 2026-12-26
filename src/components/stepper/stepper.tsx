@@ -192,8 +192,11 @@ export function Stepper({
   const labelId = `${uid}-label`
   const messageId = `${uid}-message`
 
-  /** stepper/name: "Decrease" and the label. The button names itself and the label, thus the label can be a node. */
-  const nameOf = (action: string, own: string | undefined) => {
+  /**
+   * stepper/name: "Decrease" and the label. The tip shows the same text (icon-button/tooltip). If the label is a node, the
+   * button names itself and the label.
+   */
+  const nameOf = (action: string, own = typeof label === 'string' ? `${action} ${label}` : undefined) => {
     const buttonId = `${uid}-${action.toLowerCase()}`
     return { id: buttonId, label: own ?? action, 'aria-labelledby': own === undefined ? `${buttonId} ${labelId}` : undefined }
   }
