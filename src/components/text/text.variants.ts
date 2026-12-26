@@ -57,11 +57,12 @@ export const textAligns: Record<TextAlign, string> = { start: 'text-start', cent
 /**
  * text/lines: a press on a control below the text takes the focus away from the link. The lines go back after the release:
  * else the control moves away from the pointer during the press, and the press does nothing. While a pointer is down, the
- * delay of a transition keeps the lines.
+ * delay of a transition keeps the lines. The delay is only for a text with a control in it: the app can change or hide each
+ * other text during a press.
  */
 const holdLines = [
   '[:where(&)]:transition-none',
-  '[html:active_&]:[transition:display_0s_9999s_allow-discrete,-webkit-line-clamp_0s_9999s_allow-discrete]',
+  '[html:active_&:has(:any-link,button,input,select,textarea,summary,iframe,audio,video,[contenteditable],[tabindex])]:[transition:display_0s_9999s_allow-discrete,-webkit-line-clamp_0s_9999s_allow-discrete]',
 ].join(' ')
 
 /**
