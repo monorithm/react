@@ -3,7 +3,7 @@
 // layout classes only: each look comes from a component of the package.
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { AppBar, AppBarSwitcher } from '@monorithm/react/components/app-bar'
-import { AppShell } from '@monorithm/react/components/app-shell'
+import { AppShell, changePage } from '@monorithm/react/components/app-shell'
 import { Avatar } from '@monorithm/react/components/avatar'
 import { Badge, type BadgeTone } from '@monorithm/react/components/badge'
 import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
@@ -17,12 +17,13 @@ import { SegmentedControl } from '@monorithm/react/components/segmented-control'
 import { Heading, Text, TextLink } from '@monorithm/react/components/text'
 import { Timeline } from '@monorithm/react/components/timeline'
 import { IconBox, IconExplore, IconHome, IconPlus, IconUser, IconWallet } from '@monorithm/react/icons'
+import { formatRecentTime } from '@monorithm/react/lib/recent-time'
 
 export const title = 'Phone: dashboard'
 export const group = 'Screens'
 
 const euro = (value: number, digits = 0) => new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)
-const signed = (value: number, style: 'percent' | 'decimal') => new Intl.NumberFormat('en', { style, signDisplay: 'exceptZero' }).format(value)
+const signed = (value: number, style: 'percent' | 'decimal') => new Intl.NumberFormat('en', { style, signDisplay: 'exceptZero' }).format(value).replace('-', '\u2212')
 
 type Period = '7d' | '30d' | 'qtd'
 const periods = [
@@ -83,13 +84,15 @@ const orders: readonly Order[] = [
 ]
 const itemsText = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`
 
+/** The sample has a fixed time. */
+const at = (dateTime: string) => ({ dateTime, time: formatRecentTime(dateTime, { locale: 'en', timeZone: 'UTC', now: Date.parse('2026-10-26T10:30Z') }) })
 const firstNotifications: readonly NotificationListGroup[] = [
   {
     label: 'Today',
     items: [
-      { id: 'n3', title: 'Order #1048 is paid', text: 'Send it before 28 October.', time: '10:24', dateTime: '2026-10-26T10:24Z', unread: true, icon: <IconBox /> },
-      { id: 'n2', title: 'Order #1041 has a delivery problem', text: 'The courier did not find the address.', time: '09:50', dateTime: '2026-10-26T09:50Z', unread: true, tone: 'danger', icon: <IconBox /> },
-      { id: 'n1', title: 'The next payout is on 30 October', time: '08:12', dateTime: '2026-10-26T08:12Z', unread: true, icon: <IconWallet /> },
+      { id: 'n3', title: 'Order #1048 is paid', text: 'Send it before 28 October.', ...at('2026-10-26T10:24Z'), unread: true, icon: <IconBox /> },
+      { id: 'n2', title: 'Order #1041 has a delivery problem', text: 'The courier did not find the address.', ...at('2026-10-26T09:50Z'), unread: true, tone: 'danger', icon: <IconBox /> },
+      { id: 'n1', title: 'The next payout is on 30 October', ...at('2026-10-26T08:12Z'), unread: true, icon: <IconWallet /> },
     ],
   },
 ]
@@ -123,8 +126,9 @@ export default function PhoneDashboardScreen() {
   // The sample has no pages behind its links.
   const go = (next: string, event?: MouseEvent) => {
     event?.preventDefault()
-    setPage(next)
+    changePage(() => setPage(next))
   }
+  const show = (order?: Order) => changePage(() => setOpen(order))
   const rows = (list: readonly Order[]) =>
     list.map((order) => (
       <ListRow
@@ -133,7 +137,7 @@ export default function PhoneDashboardScreen() {
         href={`#order-${order.number}`}
         onClick={(event) => {
           event.preventDefault()
-          setOpen(order)
+          show(order)
         }}
         start={<Avatar decorative name={order.customer} />}
         title={order.customer}
@@ -150,7 +154,7 @@ export default function PhoneDashboardScreen() {
       <AppShell
         {...shell}
         detail
-        header={<AppBar ref={bar} variant="detail" title={`Order #${open.number}`} backLabel={page === 'orders' ? 'Back to Orders' : 'Back to Overview'} onBack={() => setOpen(undefined)} />}
+        header={<AppBar ref={bar} variant="detail" title={`Order #${open.number}`} backLabel={page === 'orders' ? 'Back to Orders' : 'Back to Overview'} onBack={() => show(undefined)} />}
       >
         <OrderPage order={open} sent={sent.includes(open.number)} onSend={() => setSent([...sent, open.number])} />
       </AppShell>

@@ -5,7 +5,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { misfits } from './fits'
 import { box } from './harness'
-import { axeViolations, horizontalOverflow, openScreen, overlaps, type ScreenClient, type ScreenOptions } from './screen'
+import { axeViolations, horizontalOverflow, openScreen, overlaps, pageChange, type ScreenClient, type ScreenOptions } from './screen'
 import { withLargeText } from './text'
 
 let screen: ScreenClient
@@ -18,7 +18,10 @@ afterAll(async () => {
 
 const open = (options: ScreenOptions = {}) => screen.open({ width: 1440, height: 900, density: 'pointer', ...options })
 const phone = { width: 320, height: 640, density: 'touch' } as const
-const heading = (page: Page) => page.locator('h1').textContent()
+const heading = async (page: Page) => {
+  await pageChange(page)
+  return page.locator('h1').textContent()
+}
 const hasFocus = (part: Locator) => part.evaluate((el) => el === document.activeElement)
 /** Presses Tab until the control has the focus. */
 async function tabTo(page: Page, control: Locator) {

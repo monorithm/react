@@ -5,7 +5,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { misfits } from './fits'
 import { box } from './harness'
-import { axeViolations, horizontalOverflow, openScreen, overlaps, settled, type ScreenClient } from './screen'
+import { axeViolations, horizontalOverflow, openScreen, overlaps, pageChange, settled, type ScreenClient } from './screen'
 import { dividedWords, withLargeText } from './text'
 
 let screen: ScreenClient
@@ -18,7 +18,10 @@ afterAll(async () => {
 
 const switcher = (page: Page) => page.getByRole('button', { name: /^Switch shop/ })
 const row = (page: Page, name: string) => page.getByRole('link', { name: new RegExp(`^${name}`) })
-const heading = (page: Page) => page.locator('h1').textContent()
+const heading = async (page: Page) => {
+  await pageChange(page)
+  return page.locator('h1').textContent()
+}
 const hasFocus = (part: Locator) => part.evaluate((el) => el === document.activeElement)
 /** The texts of the four cards: the label, the value, then the change. */
 const figures = (page: Page) => page.locator('[data-part="stat"]').evaluateAll((all) => all.map((el) => [...el.children].map((part) => part.textContent).join(' | ')))
@@ -108,6 +111,7 @@ describe('Screen phone dashboard in Chrome', () => {
     })
     expect(places[0]).toBeLessThan(places[1]!)
     await row(page, 'Sam Rivera').click()
+    await pageChange(page)
     const back = await box(page, 'header button')
     expect(back.x + back.width).toBe(390 - 4)
     expect([await horizontalOverflow(page), await overlaps(page)]).toEqual([0, []])
@@ -144,8 +148,8 @@ describe('Screen phone dashboard in Chrome', () => {
     await page.getByRole('dialog').getByRole('button', { name: /^Second shop/ }).click()
     await page.getByRole('dialog').waitFor({ state: 'detached' })
     expect(await figures(page)).toEqual([
-      'Sales | \u20ac1,180 | -6% in 7 days',
-      'Orders | 9 | -1 in 7 days',
+      'Sales | \u20ac1,180 | \u22126% in 7 days',
+      'Orders | 9 | \u22121 in 7 days',
       'Average order | \u20ac131 | +2% in 7 days',
       'Next payout | \u20ac910 | On 30 Oct',
     ])
