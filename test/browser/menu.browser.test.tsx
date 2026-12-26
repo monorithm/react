@@ -10,7 +10,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { build, type Rolldown } from 'vite'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { Menu } from '@monorithm/react/components/menu/menu'
+import { misfits } from './fits'
 import { box, cell, openPage, style } from './harness'
+import { withLargeText } from './text'
 
 let browser: Browser
 let page: Page
@@ -316,6 +318,10 @@ describe('Menu in Chrome', () => {
     expect(await style(page, key, 'font-size')).toBe('10.5px')
     expect(await style(page, key, 'font-family')).toContain('monospace')
     expect(await style(page, key, 'color')).toBe(DARK.fg2)
+    // The key cap grows with its text.
+    await withLargeText(page, async () => {
+      expect([await style(page, key, 'font-size'), (await box(page, key)).height >= 21, await misfits(page, '[role="menu"]')]).toEqual(['21px', true, []])
+    })
   })
 
   it('menu/shortcut-desktop: the shortcut shows at a width of 1024 px or more only; the action sheet shows no shortcut', async () => {
