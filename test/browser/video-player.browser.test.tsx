@@ -211,6 +211,40 @@ describe('Video player in Chrome', () => {
     expect(timeline.y - large.y - large.height).toBeCloseTo(8, 0)
   })
 
+  it('video-player/captions-size: the captions follow the text size of the user, and they stop at 20 px in a player of 480 px, and later in a wider player', async () => {
+    const look = async () => [await css('captions', 'font-size'), await css('captions', 'line-height')]
+    const lines = ['We cut the handles from one piece of it,\nthen we sew them to the two sides of it']
+    for (const [width, usual, large] of [[375, ['16px', '22px'], ['20px', '28px']], [480, ['16px', '22px'], ['20px', '28px']], [600, ['16px', '22px'], ['25px', '35px']], [768, ['16px', '22px'], ['32px', '44px']]] as const) {
+      await open(WIDE, { seconds: 8, lines, defaultCaptions: true }, {}, width)
+      await loaded()
+      await part('play').click()
+      await part('captions').waitFor()
+      await part('play').click()
+      expect(await look(), `${width} px`).toEqual(usual)
+      await textSize(page, 200)
+      expect(await look(), `${width} px with 200 %`).toEqual(large)
+      const [panel, timeline] = [await box('captions'), await box('timeline')]
+      expect([width, panel.y + panel.height <= timeline.y, await misfits(page, '[data-part="captions"]')]).toEqual([width, true, []])
+    }
+  })
+
+  it('video-player/captions: with a text size of 200 %, no caption of two usual lines is below the button at the center', async () => {
+    await open(WIDE, { seconds: 8, lines: ['We cut the handles from one piece of it,\nthen we sew them to the two sides of it'], defaultCaptions: true }, {}, 640)
+    await loaded()
+    await part('play').click()
+    await part('captions').waitFor()
+    await part('play').click()
+    // At the usual text size, the captions have space below the button.
+    await part('play-large').waitFor()
+    await textSize(page, 200)
+    for (const width of [480, 640, 960, 1000]) {
+      await page.evaluate((w) => void ((document.getElementById('app') as HTMLElement).style.width = `${w}px`), width)
+      const button = part('play-large')
+      const free = !(await button.isVisible()) || (await box('play-large')).y + 64 <= (await box('captions')).y
+      expect([width, free, await button.isVisible()]).toEqual([width, true, width >= 960])
+    }
+  })
+
   it('video-player/full-screen: the complete player, with the captions, and the F key closes it', async () => {
     await open(WIDE, { lines: ['The first line'], defaultCaptions: true })
     await loaded()

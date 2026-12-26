@@ -13,7 +13,7 @@ import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { tokens } from '@monorithm/react/tokens/values'
 import { stopPlayback } from '../audio-player/audio-player.exclusive'
 import { VideoPlayer, type VideoPlayerProps } from './video-player'
-import { bar, center, centerButton, container as containerClass, replay, wideOnly } from './video-player.variants'
+import { bar, captionPanel, center, centerButton, container as containerClass, replay, wideOnly } from './video-player.variants'
 
 const contract = loadContract('video-player')
 const HIDE = tokens['duration.controls'].value.value
@@ -132,7 +132,7 @@ const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
 describe('VideoPlayer', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set(
-      ['role', 'no-autoplay', 'one-item', 'controls', 'hide', 'press', 'keys', 'timeline', 'captions', 'full-screen', 'waiting', 'ended', 'failed', 'size', 'motion', 'moment', 'forced-colors'].map(
+      ['role', 'no-autoplay', 'one-item', 'controls', 'hide', 'press', 'keys', 'timeline', 'captions', 'captions-size', 'full-screen', 'waiting', 'ended', 'failed', 'size', 'motion', 'moment', 'forced-colors'].map(
         (c) => `video-player/${c}`,
       ),
     )
@@ -423,8 +423,15 @@ describe('VideoPlayer', () => {
     expect([track.mode, changes.mock.calls]).toEqual(['disabled', [[true], [false]]])
     // In a small player, the caption is more important than the button at the center.
     const width = `@max-[${contract.geometry['compact.below-width']?.value}px]`
-    expect(centerButton).toContain(`${width}:group-has-[[data-part=captions]]/player:hidden`)
+    const { value } = contract.geometry['compact.below-width'] as { value: number }
+    expect(centerButton).toContain(`@max-[max(${value}px,${value / 16}rem)]:group-has-[[data-part=captions]]/player:hidden`)
     expect([center, wideOnly].every((c) => c.includes(width))).toBe(true)
+  })
+
+  it('video-player/captions-size: the numbers of the maximum agree with the geometry', () => {
+    const [width, size, line] = ['compact.below-width', 'captions.compact-max-size', 'captions.compact-max-line-height'].map((name) => contract.geometry[name]?.value as number) as [number, number, number]
+    expect(captionPanel).toContain(`,100cqi/${width / size}))]`)
+    expect(captionPanel).toContain(`,${line / size}em)]`)
   })
 
   it('video-player/captions: they can be on at the start, and the player of the system shows its own', () => {
