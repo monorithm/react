@@ -344,10 +344,13 @@ export const itemLine = 'flex min-w-0 items-center justify-between gap-(--mono-d
 export const itemDetails = 'min-w-0 text-mono-small text-mono-fg-2 [overflow-wrap:anywhere]'
 /** The target of an item is the full item: the link opens the record. */
 export const itemLink = "after:absolute after:inset-0 after:content-['']"
-/** While the user selects, the checkbox is the only target of an item: its label covers the item. */
+/**
+ * While the user selects, the checkbox is the only target of an item: its label covers the item. The box itself is above that
+ * target. Thus an automatic test that presses the checkbox at its center finds the checkbox there.
+ */
 export const itemSelect = {
   place: 'flex w-(--mono-size-control-unit) shrink-0',
-  box: "[&>span]:[--mono-checkbox-row-gap:0px] after:absolute after:inset-0 after:content-['']",
+  box: "[&>span]:[--mono-checkbox-row-gap:0px] [&_[role=checkbox]]:z-1 after:absolute after:inset-0 after:content-['']",
 } as const
 /** The actions are over the target of the item. */
 export const itemActions = 'relative z-1 flex shrink-0 items-center'
