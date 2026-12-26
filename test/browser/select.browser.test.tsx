@@ -8,6 +8,8 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Select } from '@monorithm/react/components/select/select'
+import { type Client, openClient } from './bundle'
+import { AT_BLUR, atBlurCells, expectOnePress } from './error-at-blur'
 import { box, cell, openPage, style } from './harness'
 
 let browser: Browser
@@ -17,6 +19,7 @@ const options = [
   { value: 'clothes', label: 'Clothes' },
   { value: 'home', label: 'Home' },
 ]
+const CAIRO = '\u0627\u0644\u0642\u0627\u0647\u0631\u0629'
 const html = (node: ReactNode) => renderToStaticMarkup(<>{node}</>)
 const sizes = (
   <>
@@ -42,6 +45,27 @@ beforeAll(async () => {
     cell('states', 'data-density="pointer"', html(states)),
     cell('light', 'data-density="pointer" data-theme="light"', html(states)),
     cell('rtl', 'data-density="pointer" dir="rtl"', html(<Select label="Right to left" options={options} defaultValue="home" />)),
+    cell(
+      'language',
+      'data-density="pointer" lang="en"',
+      html(
+        <>
+          <Select className="own" label="City" options={[{ value: 'cairo', label: CAIRO, lang: 'ar' }]} defaultValue="cairo" />
+          <Select className="native" native label="City" options={[{ value: 'cairo', label: CAIRO, lang: 'ar' }]} defaultValue="cairo" />
+          <p lang="ar">{CAIRO}</p>
+        </>,
+      ),
+    ),
+    cell(
+      'language-rtl',
+      'data-density="pointer" dir="rtl" lang="ar"',
+      html(
+        <>
+          <Select className="own" label="City" options={[{ value: 'berlin', label: 'Berlin', lang: 'de' }]} defaultValue="berlin" />
+          <Select className="native" native label="City" options={[{ value: 'berlin', label: 'Berlin', lang: 'de' }]} defaultValue="berlin" />
+        </>,
+      ),
+    ),
     cell(
       'native',
       'data-density="touch"',
@@ -206,6 +230,44 @@ describe('Select in Chrome', () => {
     expect(await style(page, '#rtl [data-part="value"]', 'text-align')).toBe('start')
   })
 
+  it('select/language: the name in the trigger has the font of its language, and it starts at the start side', async () => {
+    const value = '#language .own [data-part="value"]'
+    expect(await style(page, value, 'font-family')).toBe(await style(page, '#language p', 'font-family'))
+    expect(await style(page, '#language .own [data-part="label"]', 'font-family')).not.toBe(await style(page, '#language p', 'font-family'))
+    expect(await style(page, `${value} bdi`, 'direction')).toBe('rtl')
+    const b = await box(page, '#language .own [data-part="trigger"]')
+    expect((await box(page, `${value} bdi`)).x - b.x).toBe(11)
+    expect(b.height).toBe(32)
+    expect(await style(page, '#language .native select', 'font-family')).toBe(await style(page, '#language p', 'font-family'))
+  })
+
+  it('select/language, select/direction: in the native select, a name in a different direction also starts at the start side', async () => {
+    /** The space in px from the start edge of the control to its text. A native select has no element for its text. */
+    const space = async (selector: string) => {
+      const png = await page.locator(selector).screenshot()
+      return page.locator(selector).evaluate(async (control, data) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${data}`
+        await image.decode()
+        const { width, height } = image
+        const paint = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d') as CanvasRenderingContext2D
+        paint.drawImage(image, 0, 0)
+        const fromRight = getComputedStyle(control).direction === 'rtl'
+        const column = (x: number) => paint.getImageData(fromRight ? width - 1 - x : x, height / 4, 1, height / 2).data
+        // The fill of the control, between the border and the text.
+        const fill = column(6)[0] as number
+        for (let x = 6; x < width; x++) if (column(x).some((channel, i) => i % 4 === 0 && Math.abs(channel - fill) > 60)) return x
+        return width
+      }, png.toString('base64'))
+    }
+    for (const id of ['language', 'language-rtl']) {
+      const [list, native] = [await space(trigger(id, 'own')), await space(trigger(id, 'native'))]
+      expect(list).toBeGreaterThan(9)
+      expect(list).toBeLessThan(16)
+      expect([id, Math.abs(native - list) <= 2 ? 'at the start side' : native]).toEqual([id, 'at the start side'])
+    }
+  })
+
   it('select/system-picker: the native select keeps the look of the trigger, with the chevron at the end', async () => {
     const list = trigger('native', 'list')
     const native = trigger('native', 'native')
@@ -239,5 +301,28 @@ describe('Select in Chrome', () => {
     expect(await style(page, trigger('states', 'value'), 'transition-property')).toBe('border-color, box-shadow')
     expect(await style(page, trigger('states', 'value'), 'transition-duration')).toBe('0.15s')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+  })
+})
+
+// The static page above has no script. This clause needs one.
+describe('Select with a script in Chrome', () => {
+  let client: Client
+  beforeAll(async () => {
+    const cell = 'data-density="pointer" style="width:320px"'
+    client = await openClient(
+      { ...atBlurCells('list', cell), ...atBlurCells('native', cell) },
+      `
+import { useState } from 'react'
+import { Select } from '@monorithm/react/components/select'
+const options = [{ value: 'home', label: 'Home' }]
+${AT_BLUR}
+const cells = { ...atBlur('list', { of: Select, options, native: false }), ...atBlur('native', { of: Select, options, native: true }) }
+`,
+    )
+  }, 60_000)
+  afterAll(() => client?.browser.close())
+
+  it.each(['list', 'native'])('select/error: an error that comes or goes away at the blur does not move a control during the press (%s)', async (mode) => {
+    await expectOnePress(client, mode, '[data-part="trigger"]')
   })
 })

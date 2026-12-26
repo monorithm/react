@@ -4,6 +4,7 @@
 import { Select as Base } from '@base-ui/react/select'
 import { useId } from 'react'
 import { IconCheck } from '@monorithm/react/icons'
+import { languageDirection } from '@monorithm/react/lib/language'
 import { selectCheck, selectDescription, selectOption, selectOptionName, selectOptionText } from './select.variants'
 
 /** One option of a Select. */
@@ -12,10 +13,17 @@ export interface SelectOption {
   value: string
   /** The name of the option. Typeahead finds an option by its name (select/typeahead). */
   label: string
+  /** The language of the name, if it is not the language of the page: "ja" (select/language). */
+  lang?: string
   /** A second line. For a disabled option, the cause: "Not available in your area at this time" (select/disabled-option). */
   description?: string
   /** The user cannot select a disabled option. The arrow keys can move to it (select/disabled-option). */
   disabled?: boolean
+}
+
+/** The name of an option. A name with its own language also has the direction of that language (select/language). */
+export function SelectName({ option }: { option: SelectOption }) {
+  return option.lang === undefined ? option.label : <bdi dir={languageDirection(option.lang)}>{option.label}</bdi>
 }
 
 export function SelectItem({ option }: { option: SelectOption }) {
@@ -32,8 +40,8 @@ export function SelectItem({ option }: { option: SelectOption }) {
       className={selectOption}
     >
       <div className={selectOptionText}>
-        <Base.ItemText id={nameId} data-part="name" className={selectOptionName}>
-          {option.label}
+        <Base.ItemText id={nameId} data-part="name" lang={option.lang} className={selectOptionName}>
+          <SelectName option={option} />
         </Base.ItemText>
         {option.description ? (
           <span id={descriptionId} data-part="description" className={selectDescription}>

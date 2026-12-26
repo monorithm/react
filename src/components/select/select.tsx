@@ -9,10 +9,11 @@ import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { NO_AXES, offsetOf, useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { IconChevron } from '@monorithm/react/icons'
 import { SelectLabelText, SelectMessage } from './select.field'
 import { type SelectModeProps, SelectNative, useSystemPicker } from './select.native'
-import { SelectItem, type SelectOption } from './select.option'
+import { SelectItem, SelectName, type SelectOption } from './select.option'
 import { useSelectState } from './select.state'
 import {
   selectChevron,
@@ -88,10 +89,12 @@ export function Select({ native, value, defaultValue, onValueChange, onFocus, on
   const phone = useSystemPicker()
   const emit = useMoment('select')
   const state = useSelectState({ options: props.options, value, defaultValue, onValueChange, form: props.form, onFocus, onBlur, ref, emit })
+  // select/error: an error that the app changes at the blur waits for the end of the press.
+  const error = useSteady(props.error)
   // select/moment: the error emits one moment, in the frame in which it shows. The two modes share it.
-  useErrorMoment(emit, Boolean(props.error) && !props.disabled)
+  useErrorMoment(emit, Boolean(error) && !props.disabled)
   const Mode = (native ?? phone) ? SelectNative : SelectListbox
-  return <Mode {...props} state={state} emit={emit} />
+  return <Mode {...props} error={error} state={state} emit={emit} />
 }
 
 /** The place of the list: what it gets from its trigger one time, when it opens. */
@@ -132,6 +135,7 @@ function SelectListbox({
   ...data
 }: SelectModeProps) {
   const { focus } = state
+  const selected = options.find((option) => option.value === state.value)
   const help = disabled && disabledReason ? disabledReason : helpText
   // select/disabled: a disabled select shows its cause and no error.
   const error = disabled ? undefined : errorText
@@ -228,7 +232,9 @@ function SelectListbox({
           onBlur={focus.leave}
           className={cx(selectTrigger(size, Boolean(error), Boolean(disabled)), selectTriggerEnd)}
         >
-          <Base.Value data-part="value" placeholder={placeholder} className={selectValue} />
+          <Base.Value data-part="value" placeholder={placeholder} lang={selected?.lang} className={selectValue}>
+            {selected?.lang === undefined ? undefined : <SelectName option={selected} />}
+          </Base.Value>
           <Base.Icon data-part="chevron" className={selectChevron}>
             <IconChevron />
           </Base.Icon>

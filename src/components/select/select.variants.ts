@@ -29,7 +29,7 @@ export const selectHeights: Record<SelectSize, string> = {
 const triggerBase = [
   'relative flex w-full min-w-0 items-center gap-(--mono-select-chevron-gap) outline-none select-none',
   // select/direction: the padding is on the logical sides. The value is at the start side, the chevron at the end side.
-  'ps-(--mono-select-trigger-padding) py-px text-start text-mono-body',
+  'ps-(--mono-select-trigger-padding) py-px [text-align:var(--sel-start,start)] text-mono-body',
   'rounded-mono-md border-(length:--mono-select-trigger-border)',
   // select/trigger, select/hover, select/focus, and select/error: the border color. The error comes first, then the
   // focus, then the hover, then the field line.
@@ -66,9 +66,14 @@ export const selectTriggerEnd = 'pe-(--mono-select-chevron-inset)'
 /** The end padding of the native select: the chevron is on top of it, thus the padding keeps space for it. */
 export const selectNativeEnd =
   'appearance-none pe-[calc(var(--mono-select-chevron-inset)+var(--mono-size-icon)+var(--mono-select-chevron-gap))]'
+/**
+ * select/language: a name with its own direction also starts at the start side of the native select. There, Chrome takes the
+ * start side from the direction of the selected option.
+ */
+export const selectNativeOwnStart = '[--sel-start:left] rtl:[--sel-start:right]'
 
 /** The value: the name of the selected option, or the placeholder in the muted text color (select/trigger). */
-export const selectValue = 'min-w-0 flex-1 wrap-break-word text-mono-fg data-[placeholder]:text-mono-fg-muted'
+export const selectValue = 'min-w-0 flex-1 leading-(--mono-line-height-body) wrap-break-word text-mono-fg data-[placeholder]:text-mono-fg-muted'
 
 /** The chevron: the icon size of the density and the muted text color (select/density, select/trigger). */
 export const selectChevron =
@@ -138,7 +143,8 @@ export const selectOption = [
 export const selectOptionText = 'flex min-w-0 flex-1 flex-col'
 /** The name of an option. The selected option has the strong weight and the strong text color (select/selected-sign). */
 export const selectOptionName = [
-  'text-mono-fg in-data-[selected]:font-mono-strong in-data-[selected]:text-mono-fg-strong',
+  // text/scripts: the line height of the script of the name.
+  'leading-(--mono-line-height-body) text-mono-fg in-data-[selected]:font-mono-strong in-data-[selected]:text-mono-fg-strong',
   // select/disabled-option: the disabled opacity. The description stays readable: it tells why.
   'in-data-[disabled]:opacity-(--mono-opacity-disabled)',
 ].join(' ')

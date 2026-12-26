@@ -4,12 +4,13 @@
 import { useEffect, useId, useRef } from 'react'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMediaQuery } from '@monorithm/react/hooks/use-media-query'
+import { languageDirection } from '@monorithm/react/lib/language'
 import type { Moment } from '@monorithm/react/lib/moments'
 import { IconChevron } from '@monorithm/react/icons'
 import type { SelectProps } from './select'
 import { SelectLabelText, SelectMessage } from './select.field'
 import type { SelectState } from './select.state'
-import { selectChevron, selectField, selectLabel, selectNativeChevron, selectNativeEnd, selectTrigger } from './select.variants'
+import { selectChevron, selectField, selectLabel, selectNativeChevron, selectNativeEnd, selectNativeOwnStart, selectTrigger } from './select.variants'
 
 /** The media of a phone: touch is the primary input, and the device has no hover. */
 export const PHONE_MEDIA = '(hover: none) and (pointer: coarse)'
@@ -62,6 +63,7 @@ export function SelectNative({
   const id = ownId ?? autoId
   const messageId = useId()
   const shown = state.value ?? ''
+  const selected = options.find((option) => option.value === shown)
   // select/moment: the picker of the system tells no open state. The select keeps it from the press, the change, the
   // blur, and the cancel of the picker.
   const open = useRef(false)
@@ -99,6 +101,8 @@ export function SelectNative({
           form={form}
           value={shown}
           autoComplete={autoComplete}
+          // select/language: the name of the option that shows. The placeholder has the language of the page.
+          lang={selected?.lang}
           // select/required: assistive technology tells the state. The browser does no check, thus it shows no message.
           aria-required={required || undefined}
           // select/disabled: the select stays in the focus order. Thus it has aria-disabled, not the disabled attribute,
@@ -137,6 +141,7 @@ export function SelectNative({
           className={cx(
             selectTrigger(size, Boolean(error), Boolean(disabled)),
             selectNativeEnd,
+            languageDirection(selected?.lang) && selectNativeOwnStart,
             shown === '' ? 'text-mono-fg-muted' : 'text-mono-fg',
             '[&>option]:text-mono-fg',
           )}
@@ -148,7 +153,7 @@ export function SelectNative({
             </option>
           ) : null}
           {options.map((option) => (
-            <option key={option.value} value={option.value} disabled={option.disabled}>
+            <option key={option.value} value={option.value} disabled={option.disabled} lang={option.lang ?? (selected?.lang && '')} dir={languageDirection(option.lang)}>
               {option.label}
             </option>
           ))}
