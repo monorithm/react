@@ -1550,6 +1550,18 @@ describe('BottomSheet', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it('bottom-sheet/web-back: a router with its own functions in window.history gets no call when a sheet opens and closes, for example TanStack Router', async () => {
+    await noEntry()
+    const calls = [vi.spyOn(window.history, 'pushState'), vi.spyOn(window.history, 'replaceState')]
+    const { unmount } = render(<Comments defaultOpen />)
+    await waitFor(() => expect(window.history.state?.monoBottomSheet).toBeTruthy())
+    unmount()
+    await noEntry()
+    await settled()
+    expect(calls.map((call) => call.mock.calls)).toEqual([[], []])
+    for (const call of calls) call.mockRestore()
+  })
+
   it('bottom-sheet/web-back: with three sheets, one Back closes only the last one', async () => {
     await noEntry()
     let show = (_count: number) => {}

@@ -89,6 +89,11 @@ const stateOf = (): Record<string, unknown> => {
   const state: unknown = window.history.state
   return state && typeof state === 'object' ? (state as Record<string, unknown>) : {}
 }
+/**
+ * Writes the state of the current entry, or adds an entry. A router can put its own functions in window.history, for example TanStack
+ * Router: it loads the data of the page again at each call. Thus this module calls the functions of the browser.
+ */
+const write = (type: 'pushState' | 'replaceState', state: unknown): void => History.prototype[type].call(window.history, state, '')
 /** The part of the state that the app wrote, or the part of this module. */
 const partOf = (state: Record<string, unknown> | undefined, owner: 'app' | 'module') =>
   Object.fromEntries(Object.entries(state ?? {}).filter(([key]) => (key === KEY || key === MODE) === (owner === 'module')))
@@ -116,10 +121,10 @@ function push(token: string): void {
   const { history } = window
   const { [MODE]: kept, ...state } = stateOf()
   const mode = (kept ?? history.scrollRestoration) as ScrollRestoration
-  history.replaceState({ ...state, [MODE]: mode }, '')
+  write('replaceState', { ...state, [MODE]: mode })
   history.scrollRestoration = 'manual'
   adding = true
-  history.pushState({ ...state, [KEY]: token }, '')
+  write('pushState', { ...state, [KEY]: token })
   adding = false
   history.scrollRestoration = mode
   newest.add(token)
@@ -135,14 +140,14 @@ function giveModeBack(marked?: unknown): void {
   const { [MODE]: mode, ...state } = stateOf()
   if (mode) {
     history.scrollRestoration = mode as ScrollRestoration
-    history.replaceState(Object.keys(state).length ? state : null, '')
+    write('replaceState', Object.keys(state).length ? state : null)
   } else if (marked && entryOf(state) === undefined) history.scrollRestoration = marked as ScrollRestoration
 }
 
 /** Removes the key of a sheet from the state: the entry is a page of the app. */
 function giveEntryBack(): void {
   const { [KEY]: _sheet, ...state } = stateOf()
-  window.history.replaceState(state, '')
+  write('replaceState', state)
   spent = false
 }
 
@@ -294,7 +299,7 @@ function install(): void {
     const isKnown = inPage && (ahead || hidden || isNewest || isSame(from, here))
     hidden = inPage && (ahead || hidden)
     if (isKnown) event.stopImmediatePropagation()
-    if (inPage && isNewest && !isSame(from, here)) window.history.replaceState({ ...partOf(from, 'app'), ...partOf(here, 'module') }, '')
+    if (inPage && isNewest && !isSame(from, here)) write('replaceState', { ...partOf(from, 'app'), ...partOf(here, 'module') })
     origin = undefined
     // A Back from the entry of a sheet that closed changes nothing on the screen: the page goes back one more time. If the app
     // wrote a new address into that entry, for example a filter, the Back is for that address.
@@ -370,7 +375,7 @@ export function useBackEntry(active: boolean, onBack: () => void): void {
       // strict mode) takes the entry of the first run.
       if (isOld()) {
         if (newest.delete(entryOf(state))) newest.add(token)
-        window.history.replaceState(entry, '')
+        write('replaceState', entry)
       } else if (entryOf(state) !== token) push(token)
       see()
       listeners.add(onPop)
