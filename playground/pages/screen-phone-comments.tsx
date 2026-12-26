@@ -16,6 +16,7 @@ import { List, ListRow } from '@monorithm/react/components/list-row'
 import { Heading, Text } from '@monorithm/react/components/text'
 import { ToastProvider, useToast } from '@monorithm/react/components/toast'
 import { IconBag, IconBox, IconComment, IconExplore, IconHome, IconMore, IconPlus, IconSave, IconSaveFilled, IconShare, IconUser } from '@monorithm/react/icons'
+import { formatRecentTime } from '@monorithm/react/lib/recent-time'
 import { copyLink } from '../copy-link'
 import { picture } from '../media/samples'
 import { useClip } from '../media/video'
@@ -30,27 +31,31 @@ const ME = 'You'
 interface Comment {
   id: string
   name: string
-  time: string
+  /** In milliseconds. */
+  time: number
   text: string
   likes: number
 }
-const comment = (id: string, name: string, time: string, likes: number, text: string): Comment => ({ id, name, time, likes, text })
+const MINUTE = 60_000
+/** The sample comments are new each time that the page opens. */
+const start = Date.now()
+const comment = (id: string, name: string, minutes: number, likes: number, text: string): Comment => ({ id, name, time: start - minutes * MINUTE, likes, text })
 
 const sample = [
-  comment('1', 'Alex Kim', '2 h', 24, 'I like this blue very much. Is the bag also available in a large size?'),
-  comment('2', SHOP, '2 h', 31, 'Yes. The large size will be in the shop on Friday.'),
-  comment('3', 'Sam Rivera', '1 h', 18, 'I bought one last month. The quality is very good.'),
-  comment('4', 'Robin Berg', '1 h', 6, 'How long does the delivery take?'),
-  comment('5', SHOP, '58 min', 12, 'One to two days. You can also get it at the shop on the same day.'),
-  comment('6', 'Mika Sato', '45 min', 3, 'Can I pay at the shop?'),
-  comment('7', 'Jo Martin', '40 min', 9, 'This is the bag from the video of last week.'),
-  comment('8', 'Noor Haddad', '32 min', 2, 'Do you also make a small bag for children?'),
-  comment('9', 'Lee Costa', '28 min', 5, 'The handle looks very strong.'),
-  comment('10', 'Kai Ito', '20 min', 7, 'I saved it for the birthday of my sister.'),
-  comment('11', 'Ari Cohen', '14 min', 4, 'Please show the inside of the bag in the next video.'),
-  comment('12', 'Alex Kim', '9 min', 11, 'I ordered the large one. Thank you for the quick answer.'),
-  comment('13', 'Dana Novak', '5 min', 1, 'Is the price of the green bag the same?'),
-  comment('14', 'Sam Rivera', '1 min', 2, 'I ordered two.'),
+  comment('1', 'Alex Kim', 130, 24, 'I like this blue very much. Is the bag also available in a large size?'),
+  comment('2', SHOP, 125, 31, 'Yes. The large size will be in the shop on Friday.'),
+  comment('3', 'Sam Rivera', 90, 18, 'I bought one last month. The quality is very good.'),
+  comment('4', 'Robin Berg', 65, 6, 'How long does the delivery take?'),
+  comment('5', SHOP, 58, 12, 'One to two days. You can also get it at the shop on the same day.'),
+  comment('6', 'Mika Sato', 45, 3, 'Can I pay at the shop?'),
+  comment('7', 'Jo Martin', 40, 9, 'This is the bag from the video of last week.'),
+  comment('8', 'Noor Haddad', 32, 2, 'Do you also make a small bag for children?'),
+  comment('9', 'Lee Costa', 28, 5, 'The handle looks very strong.'),
+  comment('10', 'Kai Ito', 20, 7, 'I saved it for the birthday of my sister.'),
+  comment('11', 'Ari Cohen', 14, 4, 'Please show the inside of the bag in the next video.'),
+  comment('12', 'Alex Kim', 9, 11, 'I ordered the large one. Thank you for the quick answer.'),
+  comment('13', 'Dana Novak', 5, 1, 'Is the price of the green bag the same?'),
+  comment('14', 'Sam Rivera', 1, 2, 'I ordered two.'),
 ]
 /** The number of comments of one page of the list. */
 const PAGE = 8
@@ -247,6 +252,7 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
   const [shown, setShown] = useState(PAGE)
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('')
+  const [now, setNow] = useState(start)
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLUListElement>(null)
   /** The place of the comment that gets the focus after the next render: the first one of a new page. */
@@ -262,6 +268,14 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
     if (next.current !== undefined) list.current?.children[next.current]?.querySelector('button')?.focus()
     next.current = undefined
   }, [shown])
+  // The times of the comments stay correct while the sheet is open.
+  useEffect(() => {
+    if (!open) return
+    const read = () => setNow(Date.now())
+    read()
+    const timer = setInterval(read, MINUTE)
+    return () => clearInterval(timer)
+  }, [open])
   // A new comment is at the top of the list.
   useEffect(() => {
     if (added.length) list.current?.scrollIntoView({ block: 'start' })
@@ -274,7 +288,8 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
     input.current?.focus()
   }
   const send = (text: string) => {
-    setAdded([comment(`new-${added.length + 1}`, ME, 'Now', 0, text), ...added])
+    setAdded([{ id: `new-${added.length + 1}`, name: ME, time: Date.now(), likes: 0, text }, ...added])
+    setNow(Date.now())
     setStatus(`Comment added. ${amount(count + 1, 'comment')}.`)
   }
   return (
@@ -310,6 +325,7 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
             <CommentRow
               key={c.id}
               comment={c}
+              time={formatRecentTime(c.time, { locale: 'en', now })}
               liked={liked.includes(c.id)}
               onLike={() => setLiked(liked.includes(c.id) ? liked.filter((id) => id !== c.id) : [...liked, c.id])}
               onReply={() => reply(c.name)}
@@ -337,12 +353,13 @@ function Comments({ first, open, onOpenChange }: SheetState & { first: readonly 
 
 interface CommentRowProps {
   comment: Comment
+  time: string
   liked: boolean
   onLike: () => void
   onReply: () => void
 }
 
-function CommentRow({ comment: { name, time, text, likes }, liked, onLike, onReply }: CommentRowProps) {
+function CommentRow({ comment: { name, text, likes }, time, liked, onLike, onReply }: CommentRowProps) {
   const seller = name === SHOP
   const mine = name === ME
   const count = likes + (liked ? 1 : 0)
