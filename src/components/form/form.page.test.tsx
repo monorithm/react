@@ -277,6 +277,90 @@ describe('a value that is empty or that comes late', () => {
     }
   })
 
+  it('form/send, form/correct: the error of a check that reads the button of the send stays until the user corrects it', async () => {
+    const onSubmit = vi.fn((_: FormData): undefined => undefined)
+    render(
+      <Form
+        validate={(data) => ({ reason: data.get('decision') === 'refuse' && !data.get('reason') ? 'Write the reason.' : null })}
+        onSubmit={onSubmit}
+        submitLabel="Accept"
+        secondary={
+          <Button type="submit" name="decision" value="refuse">
+            Refuse
+          </Button>
+        }
+      >
+        {(errors) => <TextField label="Reason" name="reason" error={errors.reason} />}
+      </Form>,
+    )
+    await userEvent.click(button('Refuse'))
+    await settle()
+    expect([rows(), onSubmit.mock.calls.length]).toEqual([['Reason Write the reason.'], 0])
+    await userEvent.type(input('reason'), 'Late')
+    await settle()
+    expect(rows()).toEqual([])
+    // With no error on the page, the button does not count: the user can select a different one.
+    await userEvent.clear(input('reason'))
+    await userEvent.tab()
+    await settle()
+    expect(input('reason').getAttribute('aria-invalid')).not.toBe('true')
+    await userEvent.click(button('Accept'))
+    await settle()
+    expect(onSubmit.mock.calls.map(([data]) => Object.fromEntries(data))).toEqual([{ reason: '' }])
+  })
+
+  it('form/send, form/draft: while the errors of the server show, the check gets the button of the last send', async () => {
+    const validate = vi.fn((data: FormData) => ({ reason: data.get('decision') === 'refuse' && !data.get('reason') ? 'Write the reason.' : null }))
+    render(
+      <Form
+        validate={validate}
+        onSubmit={() => ({ title: 'The title is in use.' })}
+        submitLabel="Accept"
+        secondary={
+          <>
+            <Button type="submit" name="decision" value="refuse">
+              Refuse
+            </Button>
+            <Button type="submit" name="decision" value="draft" formNoValidate>
+              Save the draft
+            </Button>
+          </>
+        }
+      >
+        {(errors) => (
+          <>
+            <TextField label="Title" name="title" error={errors.title} />
+            <TextField label="Reason" name="reason" error={errors.reason} />
+          </>
+        )}
+      </Form>,
+    )
+    const decisions = () => validate.mock.calls.splice(0).map(([data]) => data.get('decision'))
+    await userEvent.click(button('Refuse'))
+    await settle()
+    expect(rows()).toEqual(['Reason Write the reason.'])
+    // The draft has no check, thus the reason of the earlier send is not necessary.
+    await userEvent.click(button('Save the draft'))
+    await settle()
+    expect(rows()).toEqual(['Title The title is in use.'])
+    decisions()
+    act(() => input('reason').focus())
+    await userEvent.tab()
+    await settle()
+    expect(new Set(decisions())).toEqual(new Set(['draft']))
+    expect(input('reason').getAttribute('aria-invalid')).not.toBe('true')
+    // The check of this send finds no error, and the server refuses it.
+    await userEvent.type(input('reason'), 'Late')
+    await userEvent.click(button('Refuse'))
+    await settle()
+    decisions()
+    await userEvent.clear(input('reason'))
+    await userEvent.tab()
+    await settle()
+    expect(new Set(decisions())).toEqual(new Set(['refuse']))
+    expect(input('reason').getAttribute('aria-invalid')).toBe('true')
+  })
+
   it('form/server-errors: the error of a file input with no file stays when the focus only goes through the field', async () => {
     render(
       <Form onSubmit={() => ({ photo: 'Add a photo.' })}>
