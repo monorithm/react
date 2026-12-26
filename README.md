@@ -8,7 +8,7 @@ The package has the components of the language. New components come with each ve
 | --- | --- |
 | Actions | `Button`, `IconButton`, `Chip` and `ChipGroup`, `SegmentedControl`, `ActionBar` |
 | Forms | `Form` and `FormSection`, `TextField`, `MoneyField`, `PhoneField`, `AddressField`, `Select`, `Combobox`, `MultiCombobox`, `LocalePicker`, `DatePicker`, `DateRangePicker`, `Checkbox`, `RadioGroup` and `Radio`, `OptionGroup`, `Switch`, `Slider`, `Stepper`, `CodeEntry`, `Composer` |
-| Status and data | `ProgressBar`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `List` and `ListRow`, `KeyValueList`, `Timeline`, `DeadlineNotice`, `Accordion`, `DataTable` |
+| Status and data | `ProgressBar`, `Meter`, `Spinner`, `Skeleton`, `Alert`, `AlertStack`, `Avatar`, `AvatarGroup`, `AvatarButton`, `IdentityLine`, `Card` and its parts, `Badge`, `EmptyState`, `List` and `ListRow`, `KeyValueList`, `Timeline`, `DeadlineNotice`, `Accordion`, `DataTable` |
 | Navigation | `Tabs`, `TabBar`, `Breadcrumb`, `Steps`, `Pagination`, `AppBar`, `Sidebar`, `NavigationRail`, `AppShell` |
 | Overlays | `Menu`, `CommandMenu`, `Popover`, `Tooltip`, `Dialog`, `BottomSheet`, `NotificationList`, `ToastProvider` and `useToast` |
 | Text | `Text`, `Heading`, `TextLink` |
@@ -20,7 +20,7 @@ Some parts have their own entry point, thus an app loads only the parts that it 
 | Entry point | Contents |
 | --- | --- |
 | `@monorithm/react/icons` | The icons of the language, for example `IconClose`. An icon has the size of the text and its color. The prop `title` gives an accessible name |
-| `@monorithm/react/charts` | `Chart`: lines, areas, and bars, with a table of the same values |
+| `@monorithm/react/charts` | `Chart`: lines, areas, bars, and stacked bars, with a table of the same values. `ChartShare`: the parts of one total. `ChartSparkline`: a small line with no axis |
 | `@monorithm/react/rich-text` | `Prose` shows a rich text. The functions `parseProse`, `cleanProse`, `writeProse`, and `proseLength` read, clean, and write one |
 | `@monorithm/react/rich-text-editor` | `RichTextEditor`, on Lexical |
 | `@monorithm/react/media` | `ImageFrame`, `Gallery`, `VideoPlayer`, `FeedVideo` and `VideoFeed`, `AudioPlayer`, `AudioRecorder`, `FileUpload`, `DocumentRow` and `DocumentList`, `DocumentViewer` |
@@ -50,7 +50,7 @@ npmScopes:
 
 3. Install `@monorithm/react`, `react`, `react-dom`, and `tailwindcss` 4. The fonts of the language are Inter, and JetBrains Mono for code. The package does not contain them: load them in your app, or the fonts of the system apply.
 
-   Set `lang` on the `html` element, and on each part in a different language: it selects the letter spacing, the line height, and the font of the script. An overlay gets the language of the place that opens it. For a small language that has no rule, also write the script in the tag, for example `ghe-Deva`. For a script that is not Latin, Cyrillic, or Greek, also load its Noto Sans font, for example Noto Sans Arabic, Noto Sans Hebrew, or Noto Sans JP.
+   Set `lang` on the `html` element, and on each part in a different language: it selects the letter spacing, the line height, and the font of the script. Arabic, Hebrew, Chinese, Japanese, and Korean have no italic form: there, `em` and `i` stay upright and have the weight 500. Thus do not use the class `italic` in these languages. In a text with a class for a bold weight, for example `font-semibold`, `em` and `i` keep this weight. If other CSS makes a text bold, give `font-weight: inherit` to its `em` and `i`. If your CSS changes the look of `em` or `i`, give `font-style: inherit` and `font-weight: inherit` to the parts with `lang` in it. An overlay gets the language of the place that opens it. When only the value of a field is in a different language, give `lang` to the field and not to an element around it: to a `TextField`, to an option of a `Select` or of a `Combobox`, or to a format of an `AddressField`. The label and the error then keep the language of the page. For a small language that has no rule, also write the script in the tag, for example `ghe-Deva`. For a script that is not Latin, Cyrillic, or Greek, also load its Noto Sans font, for example Noto Sans Arabic, Noto Sans Hebrew, or Noto Sans JP.
 4. In the CSS of the app, import Tailwind, the theme, the tokens, and the geometry of the components. Let Tailwind scan the package:
 
 ```css
@@ -88,6 +88,24 @@ import { Button, FeedbackProvider, Switch } from '@monorithm/react'
 
 The build has one file for each module. A module that uses a hook or a handler starts with `'use client'`, thus a server component of React can import the package. The helpers with no state, for example `formatMinor` and `dataTableView`, and the icons also run on the server.
 
+`formatRecentTime` gives the time of an event as a text: "5 minutes ago" or "Yesterday" for less than 7 days, and then the date. A value with only a day, for example `2026-11-15`, gives "Today" and no hours. The browser writes the text in the language, the calendar, and the time zone of the user. The text is correct only at the time `now`, thus a page that stays open makes its texts again each minute:
+
+```tsx
+const [now, setNow] = useState(timeOfTheRequest) // the first render has the same text as the server
+useEffect(() => {
+  const read = () => setNow(Date.now())
+  read()
+  const timer = setInterval(read, 60_000)
+  document.addEventListener('visibilitychange', read) // a timer stops while the device sleeps
+  return () => {
+    clearInterval(timer)
+    document.removeEventListener('visibilitychange', read)
+  }
+}, [])
+
+const time = formatRecentTime(event.dateTime, { now, locale, timeZone })
+```
+
 The axes of the language: `data-theme` (`dark`, `light`) and `data-density` (`pointer`, `touch`) on an element apply to the elements in it. With no attribute, the system setting applies. `data-motion="reduced"` stops the motion, as the reduced-motion setting of the system does.
 
 Two options of the system need no attribute. With the option for more contrast, the text and the lines get stronger colors. With a contrast theme of Windows, the components use the colors of that theme.
@@ -105,6 +123,52 @@ A photo can move from a card to the page that the card opens. Give the two image
 if (document.startViewTransition) document.startViewTransition(() => flushSync(() => setOpen(id)))
 else setOpen(id)
 ```
+
+In an `AppShell`, a change of the page is a fade through: the old content goes out, then the new content comes in. The bars do not move. To show it, change the page with `changePage`:
+
+```tsx
+import { AppShell, changePage } from '@monorithm/react'
+
+<AppShell
+  label="Main"
+  groups={groups}
+  current={page}
+  onSelect={(value, event) => {
+    event.preventDefault()
+    changePage(() => setPage(value))
+  }}
+>
+  {content}
+</AppShell>
+```
+
+Load the data of the new page first: the change must be complete when the function returns. The motion does not wait for a promise. `changePage` returns before the page changes, thus a scroll to the top of the new page belongs in the function. A photo with a `transitionName` moves at the same time. In a browser that does not have the motion, the page changes immediately.
+
+`changePage` starts a view transition with the type `mono-page`. A router that has types for its view transitions can also start it, for example with the option `viewTransition: { types: ['mono-page'] }`. React can start it from version 19.3:
+
+```tsx
+import { addTransitionType, startTransition, ViewTransition } from 'react'
+
+const openPage = (value: string) =>
+  startTransition(() => {
+    addTransitionType('mono-page')
+    setPage(value)
+  })
+
+<ViewTransition default={{ 'mono-page': 'auto', default: 'none' }}>
+  <AppShell label="Main" groups={groups} current={page}>
+    {content}
+  </AppShell>
+</ViewTransition>
+```
+
+Each other view transition of your app, for example for a card or for the theme, stays as it is: the shell has no effect on it.
+
+The motion shows between the bars, and it covers the parts of your app that are fixed above the content. Give such a part a `view-transition-name`, for example a chat button, and it stays above the motion. A part that also covers a bar, for example a message at the bottom of a phone, must be a popover of the browser (`popover="manual"`). While a dialog, a menu, or a popover is open, the page changes with no motion.
+
+An element in a bar, or around the shell, can have a `view-transition-name` for your other view transitions. It has no effect during this motion. There is one limit when a router starts the change: if an element around the shell has a name, the old content goes away at once. Only `changePage` gives the full motion before the first `AppShell` of your app shows, and in a browser that has no `document.activeViewTransition`.
+
+The text of the `AppBar`, the `Sidebar`, the `NavigationRail`, and the `TabBar` stops at 130 % when a user makes the text larger. The content continues to grow.
 
 ## How the package gets the language
 
