@@ -7,7 +7,8 @@ import { Announcer } from './progress.announcer'
 import { ProgressMotion } from './progress.motion'
 import { type ProgressNativeProps, withoutDisabled } from './progress.native'
 import { barFill, barFillIndeterminate, barLabel, barRoot, barTrack, barValue } from './progress.variants'
-import { cx } from '@monorithm/react/lib/cx'
+// Each component loads this module, most of them with cx.
+import '@monorithm/react/lib/first-popstate'
 
 /**
  * The id and the description (aria-describedby) go to the element that assistive technology reads as the progress bar. The

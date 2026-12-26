@@ -102,7 +102,8 @@ export interface BottomSheetModalProps extends CommonProps {
   closeLabel?: string
   /**
    * false: the sheet adds no history entry, thus the Back button does not close it (bottom-sheet/web-back). With an entry, a
-   * history.back() of the app also closes the open sheet first.
+   * history.back() of the app also closes the open sheet first. The router does not get the step back that closes a sheet. In
+   * Chrome, this is true only if a component of this package loads before the router starts.
    */
   history?: boolean
   /** The element of the portal. The default is the body. */
@@ -467,12 +468,6 @@ function useSheet(o: SheetOptions) {
   }
 }
 
-/**
- * The number of the last modal sheet, for the token of the history entry. The first number is different at each start of the
- * module: after a hot reload, a sheet of the first start does not remove the entry of a new sheet.
- */
-let entries = Math.floor(Math.random() * 1e9)
-
 function ModalSheet({
   variant: _variant,
   title,
@@ -527,9 +522,7 @@ function ModalSheet({
 
   const side = useSide(ownLayout)
   const layout = side ? 'side' : 'bottom'
-  // The token of the history entry: unique on the page, also with more than one React root.
-  const [token] = useState(() => `sheet-${(entries += 1)}`)
-  useBackEntry(open && history, token, () => setOpen(false))
+  useBackEntry(open && history, () => setOpen(false))
   useSideSpace(open && side && !portalContainer)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const sheet = useSheet({

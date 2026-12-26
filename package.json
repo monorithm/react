@@ -101,7 +101,8 @@
     "CHANGELOG.md"
   ],
   "sideEffects": [
-    "*.css"
+    "*.css",
+    "first-popstate.*"
   ],
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
