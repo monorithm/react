@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Badge, type BadgeTone } from '@monorithm/react/components/badge'
 import { Button } from '@monorithm/react/components/button'
 import { Card, CardBody, CardChart, CardFooter, CardHeader, CardMedia, CardStat } from '@monorithm/react/components/card'
+import { ChartSparkline } from '@monorithm/react/components/chart'
 import { IconButton } from '@monorithm/react/components/icon-button'
 import { Skeleton } from '@monorithm/react/components/progress'
 import { IconMore } from '@monorithm/react/icons'
@@ -25,6 +26,16 @@ function Sample({ loading = false }: { loading?: boolean }) {
       </Card>
       <Card variant="stat" loading={loading}>
         <CardStat label="Visits" level={3} value="18,420" change="+12%" period="in the last 30 days" />
+      </Card>
+      <Card variant="stat" loading={loading}>
+        <CardStat
+          label="New accounts"
+          level={3}
+          value="1,204"
+          trend={<ChartSparkline label="New accounts increased from 31 to 52 a day in the last 30 days" values={[31, 34, 30, 38, 41, 39, 44, 43, 48, 52]} />}
+          change="+9%"
+          period="in the last 30 days"
+        />
       </Card>
       <Card variant="chart" loading={loading}>
         <CardHeader title="Visits each month" level={3} />
