@@ -25,6 +25,8 @@ export const comboboxBox = [
   'relative flex min-h-(--mono-size-control-md) min-w-0 items-center pe-(--mono-combobox-field-end)',
   'not-data-[disabled]:cursor-text data-[disabled]:cursor-not-allowed',
 ].join(' ')
+/** combobox/language: a name with its own direction also starts at the start side of the field. */
+export const comboboxOwnStart = '[--cb-start:left] rtl:[--cb-start:right]'
 
 /** The search icon at the start side: the icon size of the density and the muted text color (combobox/field). */
 export const comboboxSearchIcon =
@@ -32,7 +34,7 @@ export const comboboxSearchIcon =
 
 /** The input: no box of its own. The box shows the focus. */
 export const comboboxInput = [
-  'w-full min-w-0 flex-1 self-stretch bg-transparent px-(--mono-combobox-field-padding) text-start text-mono-body text-mono-fg outline-none',
+  'w-full min-w-0 flex-1 self-stretch bg-transparent px-(--mono-combobox-field-padding) [text-align:var(--cb-start,start)] text-mono-body text-mono-fg outline-none',
   'placeholder:text-mono-fg-muted disabled:cursor-not-allowed truncate',
 ].join(' ')
 
@@ -45,6 +47,9 @@ export const comboboxTrigger = [
   'text-mono-fg data-[placeholder]:text-mono-fg-muted disabled:cursor-not-allowed',
   "after:absolute after:inset-0 after:content-['']",
 ].join(' ')
+
+/** A name with its own language, in the trigger: the line height of its script (combobox/language). */
+export const comboboxOwnName = 'leading-(--mono-line-height-body)'
 
 /** A button of the box: the clear button and the open button (combobox/density). The hover shows a fill. */
 export const comboboxButton = [

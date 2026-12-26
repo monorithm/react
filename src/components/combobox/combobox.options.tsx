@@ -4,8 +4,9 @@ import { Combobox as Base } from '@base-ui/react/combobox'
 import type { ReactNode, RefObject } from 'react'
 import { IconCheck, IconLock } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
+import { languageDirection } from '@monorithm/react/lib/language'
+import { matchParts } from '@monorithm/react/lib/match'
 import { Button } from '../button'
-import { matchParts } from './combobox.match'
 import { type ComboboxContent, useSettled } from './combobox.search'
 import { LocaleText } from './combobox.text'
 import type { ComboboxMessages, ComboboxOption } from './combobox.types'
@@ -158,9 +159,9 @@ function Item({ option, query, mark, noCheck }: { option: ComboboxOption; query:
       {mark}
       <div className={comboboxOptionContent}>
         <div className={comboboxOptionText}>
-          {/* The language is on the block: it selects the line height of the script (text/scripts). The bdi keeps the direction. */}
+          {/* The language is on the block: it selects the line height of the script (text/scripts). The bdi has the direction. */}
           <div data-part="name" lang={option.lang} className={comboboxName}>
-            {option.lang === undefined ? name : query === '' ? <LocaleText>{option.label}</LocaleText> : <bdi>{name}</bdi>}
+            {option.lang === undefined ? name : query === '' ? <LocaleText dir={languageDirection(option.lang)}>{option.label}</LocaleText> : <bdi dir={languageDirection(option.lang)}>{name}</bdi>}
           </div>
           {option.path ? (
             <div data-part="path" className={comboboxPath}>

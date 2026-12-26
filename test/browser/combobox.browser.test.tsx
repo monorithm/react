@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
 import { contrast } from './contrast'
+import { AT_BLUR, atBlurCells, expectOnePress } from './error-at-blur'
 import { box, entrance, style } from './harness'
 
 let client: Client
@@ -25,6 +26,9 @@ beforeAll(async () => {
       bottom: at(20, 640),
       sheet: at(340, 640),
       saves: at(660, 640),
+      arabic: at(20, 400),
+      latin: at(340, 400, 'data-density="pointer" dir="rtl"'),
+      ...atBlurCells('combobox', at(20, 900)),
     },
     `
 import { useState } from 'react'
@@ -36,7 +40,11 @@ const options = Array.from({ length: 12 }, (_, i) => ({ value: 'v' + i, label: '
 const one = (props) => <><Combobox label="Category" options={options} placeholder="Search" container={undefined} {...props} /><button type="button" className="after">After</button></>
 // An app that disables the field while it saves.
 const Saves = () => { const [disabled, setDisabled] = useState(false); window.disable = setDisabled; return one({ disabled, defaultValue: 'v0' }) }
+${AT_BLUR}
 const cells = {
+  ...atBlur('combobox', { of: Combobox, options }),
+  arabic: one({ options: [{ value: 'a', label: '\\u0627\\u0644\\u0642\\u0627\\u0647\\u0631\\u0629', lang: 'ar' }], defaultValue: 'a' }),
+  latin: one({ options: [{ value: 'a', label: 'Berlin', lang: 'de' }], defaultValue: 'a' }),
   saves: <Saves />,
   sheet: <BottomSheet title="Edit" layout="bottom" trigger={<button type="button" className="open">Edit</button>}>{one({ defaultValue: 'v0' })}</BottomSheet>,
   pointer: one(calls('pointer')), touch: one(calls('touch')), light: one(), rtl: one({ defaultValue: 'v0' }), reduced: one(), bottom: one(),
@@ -238,6 +246,17 @@ describe.concurrent('Combobox in Chrome', () => {
     expect((await box(page, '[data-part="check"]')).x - option.x).toBe(10)
   })
 
+  it('combobox/language: a name with a different direction starts at the start side of the field, and a query too', async () => {
+    const page = await client.open()
+    for (const [id, side, direction] of [['arabic', 'left', 'rtl'], ['latin', 'right', 'ltr']] as const) {
+      const input = `#${id} input`
+      expect([await style(page, input, 'direction'), await style(page, input, 'text-align')]).toEqual([direction, side])
+      await page.fill(input, '')
+      // A query has the direction of the page, thus it starts at the same side.
+      expect([await style(page, input, 'direction'), await style(page, input, 'text-align')]).toEqual([direction === 'rtl' ? 'ltr' : 'rtl', 'start'])
+    }
+  })
+
   it('combobox/motion: it opens from scale 0.98 with a move and a fade; with reduced motion, it only fades', async () => {
     const page = await client.open()
     /** The first values of the transitions of the list: the scale, the move, and the opacity. */
@@ -308,5 +327,10 @@ describe.concurrent('Combobox in Chrome', () => {
     expect([await state(), await style(page, field('saves'), 'opacity')]).toEqual([[true, 'Option 1', false], '0.4'])
     await page.keyboard.press('Tab')
     expect(await state()).toEqual([false, 'Option 1', true])
+  })
+
+  // The date picker, the phone field, and the field with more than one value have the same box and the same error.
+  it('combobox/error: an error that comes or goes away at the blur does not move a control during the press', async () => {
+    await expectOnePress(client, 'combobox', 'input')
   })
 })
