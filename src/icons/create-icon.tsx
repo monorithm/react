@@ -38,7 +38,7 @@ export function createIcon(data: IconData) {
         {title ? <title>{title}</title> : null}
         <path d={data.path} fill={data.fill ? 'currentColor' : undefined} className={data.rtlPath ? 'rtl:hidden' : undefined} />
         {data.rtlPath ? <path d={data.rtlPath} className="ltr:hidden" /> : null}
-        {data.cut ? <path d={data.cut} stroke="var(--mono-icon-cut, var(--mono-color-role-surface))" strokeWidth={2} /> : null}
+        {data.cut ? <path d={data.cut} stroke="var(--mono-icon-cut, var(--mono-color-role-surface))" strokeWidth={2} className="forced-colors:stroke-[Canvas]" /> : null}
       </svg>
     )
   }

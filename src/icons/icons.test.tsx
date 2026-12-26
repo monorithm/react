@@ -71,5 +71,7 @@ describe('the icons', () => {
     const [shape, cut] = [...container.querySelectorAll('path')]
     expect(shape?.getAttribute('fill')).toBe('currentColor')
     expect(cut?.getAttribute('stroke')).toBe('var(--mono-icon-cut, var(--mono-color-role-surface))')
+    // With forced colors, each surface has the color of the page.
+    expect(cut?.getAttribute('class')).toBe('forced-colors:stroke-[Canvas]')
   })
 })
