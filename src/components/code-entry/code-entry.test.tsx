@@ -50,7 +50,7 @@ describe('CodeEntry', () => {
       'code-entry/target', 'code-entry/density', 'code-entry/shape', 'code-entry/fit', 'code-entry/digit', 'code-entry/hover',
       'code-entry/focus', 'code-entry/error-sign', 'code-entry/error-text', 'code-entry/error-time', 'code-entry/error-name',
       'code-entry/error-read', 'code-entry/direction', 'code-entry/motion', 'code-entry/no-shake', 'code-entry/moment',
-      'code-entry/no-direct-feedback', 'code-entry/disabled', 'code-entry/timer', 'code-entry/change-number',
+      'code-entry/no-direct-feedback', 'code-entry/disabled', 'code-entry/forced-colors', 'code-entry/timer', 'code-entry/change-number',
       'code-entry/second-device', 'code-entry/disabled-focus', 'code-entry/help', 'code-entry/necessary', 'code-entry/form', 'code-entry/reset',
     ])
     expect(contract.clauses.map((c: { id: string }) => c.id).filter((id: string) => !tested.has(id))).toEqual([])
