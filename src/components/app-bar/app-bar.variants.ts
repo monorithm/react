@@ -24,8 +24,8 @@ export const rows: Record<AppBarVariant, string> = {
   detail: `grid grid-cols-[minmax(min-content,1fr)_minmax(0,auto)_minmax(min-content,1fr)] items-center ps-(--mono-app-bar-detail-padding-start) ${phoneRow}`,
 }
 
-/** The line between the control of the sidebar and the breadcrumb. */
-export const separator = 'h-(--mono-app-bar-separator-height) w-(--mono-app-bar-separator-width) shrink-0 bg-mono-line'
+/** The line between the control of the sidebar and the breadcrumb. app-bar/forced-colors: the browser removes a fill. */
+export const separator = 'h-(--mono-app-bar-separator-height) w-(--mono-app-bar-separator-width) shrink-0 bg-mono-line forced-colors:bg-[CanvasText]'
 /** The toggle of the App shell shows only from 1024 px. Below it, a start with only the toggle does not show, and its line also does not show. */
 export const start = 'flex shrink-0 items-center gap-(--mono-app-bar-header-gap) max-mono-desktop:has-[>[data-wide-only]:first-child:nth-last-child(2)]:hidden'
 /** app-bar/long-title: a long name next to the mark becomes shorter, and the breadcrumb keeps one quarter of the bar. */
