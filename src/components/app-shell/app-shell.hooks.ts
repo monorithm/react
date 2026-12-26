@@ -179,9 +179,9 @@ export function useShellFocus(root: Part, content: Part, current: string, detail
 const BARS = { '--app-shell-header': HEADERS, '--app-shell-tab-bar': TAB_BAR }
 
 /**
- * app-shell/focus-hidden: a label that goes to a second line makes the tab bar higher than its token. The scroll padding of the
- * document uses this height (SCROLL in app-shell.variants.ts). The pictures of a change of the page end at the bars
- * (app-shell.page-motion.ts). `shown` tells which bars the shell has.
+ * app-shell/focus-hidden: a second row makes the app bar higher than its token, and a label that goes to a second line makes the tab
+ * bar higher. The scroll padding of the document uses these heights (SCROLL in app-shell.variants.ts). The pictures of a change of
+ * the page end at the bars (app-shell.page-motion.ts). `shown` tells which bars the shell has.
  */
 export function useBarHeights(root: Part, shown: string): void {
   useEffect(() => {

@@ -21,9 +21,12 @@ export const tops = {
 } as const
 
 const ring = 'var(--mono-focus-ring-width) + var(--mono-focus-ring-offset)'
-const above = `calc(var(--mono-size-header) + env(safe-area-inset-top) + ${ring})`
+/**
+ * useBarHeights gives the height of an app bar with more than one row, and of a tab bar with a label on two lines. An app bar that
+ * is lower than its token keeps the space of the token.
+ */
+const above = `calc(max(var(--app-shell-header, 0px), var(--mono-size-header) + env(safe-area-inset-top)) + ${ring})`
 const below = `calc(env(safe-area-inset-bottom) + ${ring})`
-/** useBarHeights gives the height of a tab bar with a label on two lines. */
 const belowTabBar = `calc(var(--app-shell-tab-bar, var(--mono-size-tab-bar) + env(safe-area-inset-bottom)) + ${ring})`
 /** The head of a page has a data-part. It can also show with no shell. */
 const page = ':root:has([data-mono="app-shell"]:not([data-part]))'

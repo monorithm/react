@@ -19,6 +19,8 @@ interface Options {
   content?: 'rows' | 'head' | 'tools' | 'many' | 'word' | 'actions' | 'title'
   /** The app bar of the phone layout is the `header` of each width. */
   one?: boolean
+  /** The app bar of the phone layout has a second row. */
+  high?: boolean
   /** null: the shell has no app bar in this layout. */
   header?: null
   phoneHeader?: null
@@ -87,7 +89,7 @@ function Sheet() {
   return <BottomSheet title="Comments" history={false} open footer={<button type="button">Send</button>}>A comment</BottomSheet>
 }
 function Sample() {
-  const [{ labels: own = {}, second, frame, count, one, sheet, content = 'rows', ...props }, show] = useState({})
+  const [{ labels: own = {}, second, frame, count, one, high, sheet, content = 'rows', ...props }, show] = useState({})
   const phoneBar = <AppBar variant="primary" title="Overview" end={<>{search}{overlays}</>} />
   window.show = (next) => flushSync(() => show(next))
   const shell = (labels) => (
@@ -100,7 +102,7 @@ function Sample() {
           <Breadcrumb items={[{ label: 'Sales', href: '#sales' }, { label: 'Overview' }]} />
         </AppBar>
       }
-      phoneHeader={phoneBar}
+      phoneHeader={high ? <div>{phoneBar}<div style={{ height: 40 }}>Filters</div></div> : phoneBar}
       {...(one && { header: phoneBar, phoneHeader: null })}
       {...props}
     >
@@ -298,6 +300,24 @@ describe.concurrent('App shell in Chrome', { timeout: 60_000 }, () => {
       await page.evaluate((next) => window.show(next), options)
       await expect.poll(known, LONG).toBe(expected)
     }
+  })
+
+  it('app-shell/focus-hidden: an app bar with a second row does not cover an element that gets the focus, or that a link opens', async ({ expect, shell }) => {
+    const page = await shell(360, { high: true }, { height: 560, density: 'touch' })
+    const space = async () => [(await box(page, part('phone-header'))).height, await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingTop)]
+    await page.locator('#row-40 a').focus()
+    expect(await space()).toEqual([92, '96px'])
+    const spaces: number[] = []
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press('Shift+Tab')
+      spaces.push(await free(page))
+    }
+    expect(Math.min(...spaces)).toBeGreaterThanOrEqual(0)
+    await page.evaluate(() => document.querySelector('#row-20')!.scrollIntoView())
+    expect((await box(page, '#row-20')).y).toBeGreaterThanOrEqual(92)
+    // An app bar of one row on a phone is lower than its token. The space of the token stays.
+    await page.evaluate(() => window.show({}))
+    await expect.poll(space).toEqual([52, '60px'])
   })
 
   it('app-shell/scroll-stays: the focus in a bar and a text in a bar do not scroll the page', async ({ expect, shell }) => {
