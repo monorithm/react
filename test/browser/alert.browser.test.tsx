@@ -1,15 +1,16 @@
 // @vitest-environment node
 // The browser test of the Alert and the banner: the real CSS in a real Chrome. It measures the clauses that jsdom cannot
 // compute: the type of the densities, the fills and the colors of the themes, the contrast, the shape, the padding, the
-// gaps, the direction, the focus ring, the target, the hover, the press, the flow, and the motion. Each test name starts
-// with the id of a clause of ir/contracts/alert.json.
+// gaps, the direction, the focus ring, the target, the hover, the press, the flow, the layout of each window width, the
+// forced colors, and the motion. Each test name starts with the id of a clause of ir/contracts/alert.json.
 import type { Browser, Page } from 'playwright-core'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { Alert } from '@monorithm/react/components/alert/alert'
 import { AlertStack } from '@monorithm/react/components/alert/alert.stack'
 import { box, cell, openPage, style } from './harness'
+import { forceColors, styles } from './navigation'
 
 let browser: Browser
 let page: Page
@@ -25,6 +26,7 @@ const dismissible = { onDismiss: () => {}, dismissLabel: 'Close' }
 const banner = (className = '') => (
   <Alert variant="banner" tone="warning" className={className} title="You are offline" text="Retry" action={{ label: 'Retry' }} {...dismissible} />
 )
+const failed = { tone: 'danger', title: 'Payment failed', text: 'Try a different card', action: { label: 'Try again' } } as const
 const sizes = (
   <>
     <Alert className="inline" tone="info" title="Next payout" text="On 30 Oct" />
@@ -69,6 +71,16 @@ beforeAll(async () => {
       'data-density="touch"',
       html(<Alert variant="banner" tone="danger" actionBelow title="Payment failed" text="Try a different card" action={{ label: 'Try again' }} {...dismissible} />),
     ),
+    // The full width of the window, as on the page of an app.
+    `<div id="full" data-density="touch">${html(
+      <>
+        <Alert className="banner" variant="banner" {...failed} {...dismissible} />
+        <AlertStack banners={[{ id: 'a', ...failed }, { id: 'b', ...failed, dismissible: true }]} />
+        <Alert className="inline" {...failed} />
+        <Alert className="below" variant="banner" actionBelow {...failed} />
+        <Alert className="beside" variant="banner" actionBelow={false} {...failed} />
+      </>,
+    )}</div>`,
     cell(
       'stack',
       'data-density="pointer"',
@@ -179,6 +191,33 @@ const exit = (cellId: string): Promise<Transition[]> =>
 const EASE_IN_OUT = 'cubic-bezier(0.65, 0, 0.35, 1)'
 const STANDARD = 'cubic-bezier(0.25, 0.1, 0.25, 1)'
 const part = (scope: string, name: string) => `${scope} [data-part="${name}"]`
+
+/** The place of the action of an alert. In each place, 12 px are between the text and the action (alert/gaps). */
+async function placeOfAction(alert: string): Promise<string> {
+  const [text, action] = [await box(page, part(alert, 'body')), await box(page, `${alert} [data-part="action"] button`)]
+  const [x, y] = [action.x - text.x, action.y - text.y]
+  if (x === 0 && y === text.height + 12) return 'below the text'
+  return y === 0 && Math.abs(x - text.width - 12) < 0.1 ? 'next to the text' : `${x}, ${y}`
+}
+
+/** The sides of an element that show a line in this color. A picture of the element tells it, because a box can cut a line. */
+async function linesOf(selector: string, color: string): Promise<string[]> {
+  const picture = await page.locator(selector).screenshot()
+  return page.evaluate(
+    async ([data, rgb]) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${data}`
+      await image.decode()
+      const { width, height } = image
+      const context = new OffscreenCanvas(width, height).getContext('2d') as OffscreenCanvasRenderingContext2D
+      context.drawImage(image, 0, 0)
+      const middles = { top: [width / 2, 0], right: [width - 1, height / 2], bottom: [width / 2, height - 1], left: [0, height / 2] } as const
+      const isLine = ([x, y]: readonly [number, number]) => rgb.every((value, i) => Math.abs(value - (context.getImageData(x, y, 1, 1).data[i] ?? 0)) < 10)
+      return Object.entries(middles).filter(([, middle]) => isLine(middle)).map(([side]) => side)
+    },
+    [picture.toString('base64'), rgba(color).slice(0, 3)] as const,
+  )
+}
 
 describe('Alert in Chrome', () => {
   it('alert/density and alert/density-values: pointer body 14, small 13, icon 16; touch body 16, small 14, icon 20', async () => {
@@ -421,6 +460,43 @@ describe('Alert in Chrome', () => {
     expect(c.x + c.width - (close.x + close.width)).toBe(12)
   })
 
+  it('alert/phone: with no actionBelow, the action of a banner, also in a stack, is below the text up to 767 px, and next to it from 768 px', async () => {
+    onTestFinished(() => page.setViewportSize({ width: 1280, height: 720 }))
+    const button = page.locator('#full .banner [data-part="action"] button')
+    await button.focus()
+    // The page has no script. Thus the first paint of a page from the server has the same layout.
+    for (const width of [390, 767, 768, 1024]) {
+      await page.setViewportSize({ width, height: 844 })
+      const place = width < 768 ? 'below the text' : 'next to the text'
+      const places = []
+      for (const alert of ['.banner', '[data-part="stack-item"]:first-child', '[data-part="stack-item"]:last-child', '.inline', '.below', '.beside']) {
+        places.push(await placeOfAction(`#full ${alert}`))
+      }
+      expect(places, `${width} px`).toEqual([place, place, place, 'next to the text', 'below the text', 'next to the text'])
+      // alert/gaps: before the close button, 12 px after the text, or 4 px after the action.
+      const [before, close] = [await box(page, part('#full .banner', width < 768 ? 'body' : 'action')), await box(page, part('#full .banner', 'close'))]
+      expect(close.x - before.x - before.width, `${width} px`).toBeCloseTo(width < 768 ? 12 : 4, 1)
+      expect(await button.evaluate((el) => el === document.activeElement), `the focus at ${width} px`).toBe(true)
+    }
+    await button.blur()
+  })
+
+  it('alert/direction: in right-to-left, an action below the text starts at the right edge of the text, and the close button is at the left', async () => {
+    const turn = (dir: string) => page.locator('#full').evaluate((el, value) => el.setAttribute('dir', value), dir)
+    onTestFinished(async () => {
+      await turn('ltr')
+      await page.setViewportSize({ width: 1280, height: 720 })
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await turn('rtl')
+    const [text, action] = [await box(page, part('#full .banner', 'body')), await box(page, '#full .banner [data-part="action"] button')]
+    const [icon, close] = [await box(page, part('#full .banner', 'icon')), await box(page, part('#full .banner', 'close'))]
+    expect(action.x + action.width).toBeCloseTo(text.x + text.width, 1)
+    expect(action.y).toBeCloseTo(text.y + text.height + 12, 1)
+    expect(icon.x).toBeGreaterThan(text.x + text.width)
+    expect(close.x + close.width).toBeLessThan(text.x)
+  })
+
   it('alert/long-word: at 320 px, a long address goes to the next line, before the close button', async () => {
     for (const d of ['pointer', 'touch']) {
       const alert = `#long-${d} .address`
@@ -559,5 +635,18 @@ describe('Alert in Chrome', () => {
     expect(await items.nth(0).locator('[data-part="title"]').textContent()).toBe('Payment failed')
     expect((second?.y ?? 0) - ((first?.y ?? 0) + (first?.height ?? 0))).toBeCloseTo(10, 0)
     expect(first?.width).toBe(304)
+  })
+
+  // The last test: it changes the colors of the page.
+  it('alert/forced-colors: a line in a system color shows the four sides of an alert, also in a stack that has the focus', async () => {
+    const { CanvasText } = await forceColors(page)
+    await page.keyboard.press('Shift')
+    await page.locator('#stack section').focus()
+    // The focus ring of the stack is 2 px from the banners, thus it is not their edge.
+    expect(await styles(page, ['#stack section', 'outline-style'], ['#stack section', 'outline-offset'])).toEqual(['solid', '2px'])
+    const banners = ['first-child', 'last-child'].map((place) => `#stack [data-part="stack-item"]:${place}`)
+    for (const alert of ['#sizes-pointer .inline', '#sizes-pointer .banner', ...banners]) {
+      await expect.poll(() => linesOf(part(alert, 'container'), CanvasText), { message: alert }).toEqual(['top', 'right', 'bottom', 'left'])
+    }
   })
 })
