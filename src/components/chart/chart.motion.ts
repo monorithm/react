@@ -2,7 +2,7 @@
 // When the data changes, each mark moves from its previous position to its new position. A path has no CSS transition in
 // each browser. Thus one clock moves the lines, the markers, the bars, and the names of the series together.
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
-import { highest } from './chart.data'
+import { highest, stackOf } from './chart.data'
 import { prefersReducedMotion } from '@monorithm/react/lib/reduced-motion'
 import { transitionTime } from '@monorithm/react/lib/timing'
 import { tokens } from '@monorithm/react/tokens/values'
@@ -56,29 +56,35 @@ export const travelOf = (a: Positions, b: Positions): number =>
 const equal = (a: Positions, b: Positions): boolean =>
   a.base === b.base && a.series.length === b.series.length && a.series.every((s, j) => s.length === b.series[j]!.length && s.every((y, i) => y === b.series[j]![i]))
 
+/** The ends of the parts of stacked bars. A part also moves when a part before it changes. */
+const endsOf = (positions: Positions): Positions => ({ ...positions, series: stackOf(positions).map((parts) => parts.map(({ to }) => to)) })
+
 /**
  * The positions of the marks at this time. With an entrance, the marks start from the baseline. A new target with the same
- * values is not a change of the data.
+ * values is not a change of the data. When a chart changes to stacked bars, or from stacked bars, the marks show at their
+ * values.
  */
-export function usePositions(target: Positions, plot: RefObject<HTMLElement | null>, entrance: boolean): Positions {
+export function usePositions(target: Positions, plot: RefObject<HTMLElement | null>, entrance: boolean, stacked: boolean): Positions {
   const [goal, setGoal] = useState(target)
   if (goal !== target && !equal(goal, target)) setGoal(target)
   const [shown, setShown] = useState(() => (entrance ? atBase(target) : target))
   const now = useRef(shown)
-  const change = useRef({ goal: entrance ? null : target, time: Number.NEGATIVE_INFINITY, fast: false })
+  const change = useRef({ goal: entrance ? null : target, stacked, time: Number.NEGATIVE_INFINITY, still: false })
   useLayoutEffect(() => {
-    if (change.current.goal !== goal) {
+    // On top of each other, the heights of single bars or of a line are higher than the plot.
+    const isOther = change.current.stacked !== stacked
+    if (isOther || change.current.goal !== goal) {
       const time = performance.now()
-      change.current = { goal, time, fast: time - change.current.time < SECOND }
+      change.current = { goal, stacked, time, still: isOther || time - change.current.time < SECOND }
     }
     const from = fit(now.current, goal)
-    const travel = (travelOf(from, goal) / 100) * (plot.current?.offsetHeight ?? 0)
+    const travel = ((stacked ? travelOf(endsOf(from), endsOf(goal)) : travelOf(from, goal)) / 100) * (plot.current?.offsetHeight ?? 0)
     const show = (positions: Positions) => {
       now.current = positions
       setShown(positions)
     }
     // chart/motion-reduced: no movement. A hidden page has no frames, thus its marks also show at their values.
-    if (travel === 0 || change.current.fast || document.hidden || prefersReducedMotion(plot.current)) {
+    if (travel === 0 || change.current.still || document.hidden || prefersReducedMotion(plot.current)) {
       if (now.current !== goal) show(goal)
       return
     }
@@ -91,6 +97,6 @@ export function usePositions(target: Positions, plot: RefObject<HTMLElement | nu
       if (part < 1) frame = requestAnimationFrame(next)
     })
     return () => cancelAnimationFrame(frame)
-  }, [goal, plot])
+  }, [goal, plot, stacked])
   return fit(shown, goal)
 }
