@@ -3,7 +3,7 @@
 // the persons are samples. The screen has layout classes only: each look comes from a component of the package.
 import { type ReactNode, useEffect, useState } from 'react'
 import { AppBar } from '@monorithm/react/components/app-bar'
-import { AppShell, type AppShellGroup, AppShellPageHead, AppShellToggle } from '@monorithm/react/components/app-shell'
+import { AppShell, type AppShellGroup, AppShellPageHead, AppShellToggle, changePage } from '@monorithm/react/components/app-shell'
 import { Avatar, AvatarButton } from '@monorithm/react/components/avatar'
 import { Badge } from '@monorithm/react/components/badge'
 import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
@@ -28,7 +28,7 @@ export const title = 'Web: dashboard'
 export const group = 'Screens'
 
 const euro = (value: number, digits = 0) => new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)
-const signed = (value: number, style: 'percent' | 'decimal') => new Intl.NumberFormat('en', { style, signDisplay: 'exceptZero' }).format(value)
+const signed = (value: number, style: 'percent' | 'decimal') => new Intl.NumberFormat('en', { style, signDisplay: 'exceptZero' }).format(value).replace('-', '\u2212')
 
 type Period = '7d' | '30d' | 'qtd'
 const periods = [
@@ -157,7 +157,8 @@ export default function WebDashboardScreen() {
 
 function Dashboard() {
   const toast = useToast()
-  const [page, setPage] = useState<PageId>('overview')
+  const [page, setPageNow] = useState<PageId>('overview')
+  const setPage = (next: PageId) => changePage(() => setPageNow(next))
   const [period, setPeriod] = useState<Period>('30d')
   const [orders, setOrders] = useState(firstOrders)
   const [number, setNumber] = useState(1048)
