@@ -5,8 +5,10 @@ import { type FocusEvent, type ReactNode, type Ref, useEffect, useEffectEvent, u
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { IconError, IconMinus, IconPlus } from '@monorithm/react/icons'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { numberText } from '@monorithm/react/lib/true-minus'
 import { IconButton } from '../icon-button/icon-button'
 import { fieldError, fieldHelp, fieldLabel, fieldLabelText, fieldMessageIcon } from '../text-field/text-field.variants'
 import { stepperControl, stepperLabel, stepperRoot, stepperRow, stepperValue } from './stepper.variants'
@@ -86,7 +88,7 @@ export function Stepper({
   decreaseLabel,
   increaseLabel,
   help,
-  error,
+  error: newError,
   disabled = false,
   disabledReason,
   name,
@@ -173,6 +175,8 @@ export function Stepper({
     value === undefined ? undefined : () => value,
   )
 
+  // stepper/error: an error that the app changes at the blur waits for the end of the press.
+  const error = useSteady(newError)
   // stepper/moment and stepper/disabled: a disabled stepper shows its cause and no error.
   const hasError = !disabled && Boolean(error)
   useErrorMoment(emit, hasError)
@@ -181,7 +185,9 @@ export function Stepper({
   const [live, setLive] = useState(false)
   useEffect(() => setLive(true), [])
 
-  const print = typeof format === 'function' ? format : new Intl.NumberFormat(locale, format).format
+  const intl = typeof format === 'function' ? null : new Intl.NumberFormat(locale, format)
+  // stepper/minus: a function of the app gives the full text.
+  const print = (number: number): string => (typeof format === 'function' ? format(number) : numberText(intl as Intl.NumberFormat, number))
   // stepper/value: the space has the width of the widest text, thus the buttons do not move at a step. The widest text is
   // near a limit: "14 nights" at the maximum, "9.5" one step before 10, "2 nights" one step after "1 night".
   const widths = [min, stepFrom(min, 1), stepFrom(max, -1), max].filter(Number.isFinite).map((number) => print(number))

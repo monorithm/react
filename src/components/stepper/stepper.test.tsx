@@ -9,6 +9,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Form } from '../form'
 import { OptionGroup } from '../option-group'
@@ -35,7 +36,7 @@ describe('Stepper', () => {
   it('the tests cover each clause of the contract', () => {
     const tested = new Set([
       'stepper/role', 'stepper/name', 'stepper/use', 'stepper/keyboard', 'stepper/limits', 'stepper/live', 'stepper/target', 'stepper/look',
-      'stepper/value', 'stepper/focus', 'stepper/direction', 'stepper/motion', 'stepper/error', 'stepper/moment', 'stepper/no-direct-feedback',
+      'stepper/value', 'stepper/minus', 'stepper/focus', 'stepper/direction', 'stepper/motion', 'stepper/error', 'stepper/moment', 'stepper/no-direct-feedback',
       'stepper/disabled', 'stepper/form',
     ])
     expect(contract.clauses.map((c) => c.id).filter((id) => !tested.has(id))).toEqual([])
@@ -251,6 +252,27 @@ describe('Stepper', () => {
     expect(shown()).toBe('\u0662')
   })
 
+  it('stepper/minus: a negative number has the true minus sign, and the form sends the plain number', () => {
+    const { container, rerender } = render(
+      <form>
+        <Quantity min={-9} defaultValue={-5} name="floor" />
+      </form>,
+    )
+    expect([shown(), new FormData(container.querySelector('form') as HTMLFormElement).get('floor')]).toEqual(['\u22125', '-5'])
+    // The space has the width of the text with the same sign.
+    expect(part('value')?.dataset.widths).toContain('\u22129')
+    // Zero has no sign, also when it comes from a rounded number.
+    const { container: rounded, unmount } = render(<Quantity min={-9} defaultValue={-0.4} format={{ maximumFractionDigits: 0 }} />)
+    expect(rounded.querySelector('[data-part="value"]')?.textContent).toBe('0')
+    unmount()
+    rerender(
+      <form>
+        <Quantity min={-9} defaultValue={-5} format={(n) => `${n} C`} />
+      </form>,
+    )
+    expect(shown()).toBe('-5 C')
+  })
+
   it('stepper/value: the strong weight, the strong color, and tabular figures in the minimum width (measured in Chrome)', () => {
     render(<Quantity />)
     for (const name of ['font-mono-strong', 'text-mono-fg-strong', 'tabular-nums', 'min-w-(--mono-stepper-value-min-width)']) {
@@ -386,6 +408,10 @@ describe('Stepper', () => {
     expect(screen.queryByText('Select 1 or more')).toBeNull()
     expect(screen.getByText('The shop is closed')).toBeTruthy()
     expect([group().dataset.invalid, group().getAttribute('aria-invalid')]).toEqual([undefined, null])
+  })
+
+  it('stepper/error: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <Quantity {...props} />)
   })
 
   it('stepper/error: a Form finds the error of the stepper, and it does not send the data', async () => {
