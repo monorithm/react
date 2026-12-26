@@ -704,6 +704,102 @@ describe('AddressField', () => {
     expect(errors()).toEqual(['Type the city or the town.'])
   })
 
+  it('address-field/error-timing: after the user corrects a part, the error of the app comes back only at the blur', async () => {
+    const user = userEvent.setup()
+    const refused = 'We do not know this postal code.'
+    render(<Address defaultValue={full} errors={{ postalCode: refused }} />)
+    const code = field('Postal code')
+    await user.clear(code)
+    await user.type(code, '101')
+    await user.tab()
+    await waitFor(() => expect(errors()).toEqual(['Type 5 digits.']))
+    await user.type(code, '17')
+    expect([code.value, errors()]).toEqual(['10117', []])
+    await user.tab()
+    await waitFor(() => expect(errors()).toEqual([refused]))
+  })
+
+  it('address-field/error-timing: this error waits for the end of a press, and a part and its suggestions are one part', async () => {
+    const user = userEvent.setup()
+    const refused = 'We do not deliver to this city.'
+    render(<Address defaultValue={ghana({ ...correct, region: 'South' })} errors={{ city: refused }} />)
+    const city = field('City or town')
+    await user.clear(city)
+    await user.click(field('Address'))
+    await waitFor(() => expect(errors()).toEqual(['Type the city or the town.']))
+    await user.type(city, 'Accra')
+    expect(errors()).toEqual([])
+    await user.tab()
+    expect([document.activeElement?.textContent, errors()]).toEqual(['Accra', []])
+    // The error below the part moves each control below it: a control that moves during a press gets no click.
+    await user.pointer({ target: field('Address'), keys: '[MouseLeft>]' })
+    expect([document.activeElement, errors()]).toEqual([field('Address'), []])
+    await user.pointer({ target: field('Address'), keys: '[/MouseLeft]' })
+    await waitFor(() => expect(errors()).toEqual([refused]))
+  })
+
+  it('address-field/error-timing: the error of the app for a part with a list also waits until the user moves away', async () => {
+    const user = userEvent.setup()
+    const refused = 'We do not deliver to this region.'
+    render(<Form defaultValue={ghana({ ...correct, region: '' })} errors={{ region: refused }} />)
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(errors()).toEqual(['Select an option.']))
+    await choose(user, /Region/, 'South')
+    expect(errors()).toEqual([])
+    await user.click(field('Address'))
+    await waitFor(() => expect(errors()).toEqual([refused]))
+  })
+
+  it('address-field/error-timing: the error of the app for an optional phone number does not come back at a key', async () => {
+    const user = userEvent.setup()
+    const refused = 'This number is blocked.'
+    render(<Address formats={optionalPhone} defaultValue={ghana({ ...correct, region: 'South' })} errors={{ phone: refused }} />)
+    const phone = field(/Phone number/)
+    expect(errors()).toEqual([refused])
+    await user.clear(phone)
+    await user.type(phone, '24')
+    await user.click(field('Address'))
+    await waitFor(() => expect(errors()).toEqual([expect.stringMatching(/^Enter /)]))
+    await user.type(phone, '1234567')
+    expect(errors()).toEqual([])
+    await user.click(field('Address'))
+    await waitFor(() => expect(errors()).toEqual([refused]))
+  })
+
+  it('address-field/error-timing: after a correction, a new error of the app shows immediately, also in a part with no focus', async () => {
+    const user = userEvent.setup()
+    const refused = { postalCode: 'We do not know this postal code.', city: 'We do not deliver to this city.' }
+    const fill = async () => ({ city: 'Berlin' })
+    const withFill = formats.map((format) => ({ ...format, parts: format.parts.map((part) => (part.part === 'postalCode' ? { ...part, fill } : part)) }))
+    function App({ values }: { values: AddressFieldTexts }) {
+      const [answer, setAnswer] = useState<AddressFieldProps['errors']>()
+      return (
+        <form onSubmit={(event) => (event.preventDefault(), setAnswer(refused))}>
+          <Address formats={withFill} defaultValue={{ country: 'DE', values: { ...full.values, ...values } }} errors={answer} />
+          <button type="submit">Send</button>
+        </form>
+      )
+    }
+    // Enter in the part: the focus stays in it.
+    const { unmount } = render(<App values={{ postalCode: '' }} />)
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await user.type(field('Postal code'), '10117')
+    expect(errors()).toEqual([])
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(errors()).toEqual([refused.postalCode, refused.city]))
+    expect(document.activeElement).toBe(field('Postal code'))
+    unmount()
+    // The postal code fills the city: the focus never was in the city.
+    render(<App values={{ postalCode: '', city: '' }} />)
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(errors()).toHaveLength(2)
+    await user.type(field('Postal code'), '10117')
+    await user.click(field(/Street/))
+    await waitFor(() => expect([field('City').value, errors()]).toEqual(['Berlin', []]))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(errors()).toEqual([refused.postalCode, refused.city]))
+  })
+
   it('address-field/error-timing: an error of the app for the location goes away while the device finds the place', async () => {
     const user = userEvent.setup()
     const locate = () => new Promise<never>(() => undefined)
