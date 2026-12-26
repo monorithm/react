@@ -20,7 +20,10 @@ export interface ComboboxFieldProps extends ComboboxControlProps {
   optionalLabel?: ReactNode
   /** One line of help text below the box. */
   help?: ReactNode
-  /** The error. It replaces the help text and tells how to correct the value. Show it after the user moves away. */
+  /**
+   * The error. It replaces the help text and tells how to correct the value. Show it after the user moves away. While the user
+   * types a date or a phone number, a new error waits for the blur, for Enter, or for the send of the form.
+   */
   error?: ReactNode
   /** The cause of the disabled state. It replaces the help text when the field is disabled. */
   disabledReason?: ReactNode

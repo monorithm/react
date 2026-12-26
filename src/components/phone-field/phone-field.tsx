@@ -9,7 +9,7 @@ import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { IconChevron } from '@monorithm/react/icons'
 import { withMessages } from '@monorithm/react/lib/with-messages'
-import { type ComboboxKeyEvent, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from '../combobox/combobox.control'
+import { type ComboboxKeyEvent, composes, dataOf, firstResult, hasFocus, holdEnter, typedCharacter, useEarlyText, useFieldFocus, useOpenList } from '../combobox/combobox.control'
 import { useTextError } from '../combobox/combobox.error'
 import { ComboboxFrame, type ComboboxFieldProps } from '../combobox/combobox.field'
 import { ComboboxOptions } from '../combobox/combobox.options'
@@ -198,6 +198,7 @@ export function PhoneField(props: PhoneFieldProps) {
    * digits of the number look like a part of the code: the code then stays in the text until the focus goes away.
    */
   const type = (input: HTMLInputElement, composes = false) => {
+    textError.edit()
     const atEnd = input.selectionStart === input.value.length
     update(atEnd && !composes ? split(input.value) : { country, text: input.value })
   }
@@ -214,13 +215,15 @@ export function PhoneField(props: PhoneFieldProps) {
     // A full number replaces the text. A different text goes to the position of the caret, as usual.
     if (!read?.national) return
     event.preventDefault()
+    textError.edit()
     update(split(pasted))
   }
 
   // phone-field/error-timing: the field examines the number when the focus leaves the box, and when the form sends.
   const partial = text.trim() !== '' && current === null
   const wrong = !disabled && partial
-  const textError = useTextError({ root: focus.root, input: inputRef, wrong, form })
+  // The error of the app is about the number that it got. It is not about a text that is not a complete number.
+  const textError = useTextError({ root: focus.root, input: inputRef, wrong, error: wrong ? undefined : props.error, form })
   const example = exampleNumber(country)
   const code = `+${callingCode(country)}`
   // The code can be in the text, and not on the button. A number with the correct count of digits, or with a code that stays,
@@ -230,13 +233,12 @@ export function PhoneField(props: PhoneFieldProps) {
   const incomplete = (ltr: (number: string) => string) =>
     messages.incomplete({ code: ltr(`+${callingCode(read.country)}`), ...digitCounts(read.country), example: ltr(exampleNumber(read.country)) })
   const ownError = other ? messages.otherCountry : withNumber(incomplete)
-  // The error of the app is about the number that it got. It is not about a text that is not a complete number.
-  const error = disabled ? undefined : textError.shown ? ownError : wrong ? undefined : props.error
+  const error = disabled ? undefined : textError.shown ? ownError : textError.given
   /** The user moved away from the field. */
   const settle = () => {
     // phone-field/format: a complete number shows in the groups of its country, with its country on the button.
     if (!disabled) update(current === null ? split(text) : contentOf(current, country))
-    if (disabled || current === null) textError.examine()
+    textError.examine()
   }
   // phone-field/incomplete: a disabled field with such a number also has it.
   const told = useRef(false)
@@ -378,6 +380,7 @@ export function PhoneField(props: PhoneFieldProps) {
             value={text}
             onValueChange={(_, { event }) => type(event.target as HTMLInputElement, (event as InputEvent).isComposing)}
             onCompositionEnd={(event) => type(event.currentTarget)}
+            onKeyDown={(event) => event.key === 'Enter' && !composes(event) && textError.rest()}
             onPaste={onPaste}
             className={phoneFieldInput}
           />
