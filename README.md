@@ -106,6 +106,25 @@ useEffect(() => {
 const time = formatRecentTime(event.dateTime, { now, locale, timeZone })
 ```
 
+The user can select rows of a `DataTable` when the app gives `bulkActions`, or `selectable` when it has no actions. In a wide window, each row has a checkbox. The checkbox in the header selects the page, and Shift with a press selects a range. On a phone, the Select button or a long press on a row starts the selection. The table keeps the selection itself, or the app keeps it:
+
+```tsx
+const [selected, setSelected] = useState<readonly string[]>([]) // the keys from rowId
+
+<DataTable
+  label="Orders"
+  rows={orders}
+  rowId={(order) => order.id}
+  columns={columns}
+  empty={{ title: 'Your orders show here' }}
+  selected={selected}
+  onSelectedChange={setSelected}
+  bulkActions={[{ label: 'Export selected', onSelect: (ids) => exportOrders(ids) }]}
+/>
+```
+
+On a phone, a bar with the count and the actions stays at the top of the window while rows are selected. When your app also has a bar there, give its height as `topInset`: the bar with the count then stays below it.
+
 The axes of the language: `data-theme` (`dark`, `light`) and `data-density` (`pointer`, `touch`) on an element apply to the elements in it. With no attribute, the system setting applies. `data-motion="reduced"` stops the motion, as the reduced-motion setting of the system does.
 
 Two options of the system need no attribute. With the option for more contrast, the text and the lines get stronger colors. With a contrast theme of Windows, the components use the colors of that theme.
