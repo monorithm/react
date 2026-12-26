@@ -1229,6 +1229,39 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     expect(await page.evaluate(() => 'app' in window)).toBe(true)
   })
 
+  it('bottom-sheet/web-back: a router that starts before the package goes to the top at each popstate, for example Next.js: the page stays at its place', async () => {
+    const { page, openSide } = await sideApp(undefined, true, true)
+    await page.evaluate(() => {
+      const old = () => {
+        history.replaceState({ ...history.state, router: true }, '')
+        document.documentElement.scrollTop = 0
+      }
+      Object.assign(window, { old })
+    })
+    const y = () => page.evaluate(() => scrollY)
+    await openSide()
+    // The page next to a side sheet can scroll.
+    await page.evaluate(() => scrollTo(0, 40))
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(await y()).toBe(40)
+    await openSide()
+    await goBack(page)
+    expect(await y()).toBe(40)
+    await page.goForward({ waitUntil: 'commit' })
+    await page.waitForTimeout(700)
+    expect(await y()).toBe(40)
+  })
+
+  it('bottom-sheet/web-back: the page moves after the start of the step of a sheet and before its popstate, as in a busy Firefox: it stays at its new place', async () => {
+    const { page, openSide } = await sideApp()
+    await openSide()
+    await page.evaluate(() => window.navigation.addEventListener('navigate', ({ navigationType }) => navigationType === 'traverse' && scrollTo(0, 300)))
+    await close(page)
+    await page.waitForTimeout(900)
+    expect(await page.evaluate(() => scrollY)).toBe(300)
+  })
+
   it('bottom-sheet/web-back: with no Navigation API, a Forward to the entry of a closed sheet over a form with a guard does not load the document again', async () => {
     const { page, openSide } = await sideApp(undefined, false)
     await addGuard(page, true)
