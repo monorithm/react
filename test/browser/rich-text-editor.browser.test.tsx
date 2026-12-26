@@ -4,6 +4,7 @@
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { type Client, openClient } from './bundle'
+import { AT_BLUR, atBlurCells, expectOnePress } from './error-at-blur'
 import { box, entrance, style } from './harness'
 import { forceColors } from './navigation'
 
@@ -25,6 +26,13 @@ beforeAll(async () => {
       code: cell('data-density="touch"'),
       wrapped: cell('data-density="touch"'),
       levels: cell('data-density="touch"'),
+      arabic: cell('data-density="pointer" lang="ar" dir="rtl"'),
+      english: cell(),
+      press: cell(),
+      counts: cell('data-density="touch"'),
+      fixed: cell('data-density="touch"'),
+      copy: cell('style="width:480px"'),
+      ...atBlurCells('editor', cell()),
     },
     `
 import { useState } from 'react'
@@ -37,11 +45,18 @@ function Kept(props) {
   const [value, setValue] = useState(props.start ?? '')
   return <><RichTextEditor label="Description" {...props} value={value} onValueChange={setValue} /><output>{value}</output></>
 }
+${AT_BLUR}
 const cells = {
   main: <Kept start="one two" placeholder="Write" />, touch: <Kept start="one two" />, narrow: <Kept start="one" />, light: <Kept start="one two" />,
   rtl: <Kept start={'\\u0648\\u0627\\u062d\\u062f\\n\\nabc'} />, long: <Kept start={lines} />, reduced: <Kept start="one two" />,
   error: <Kept error="Write a description." limit={100} />,
   code: <Kept start={code} />, wrapped: <Kept start={'word '.repeat(200).trim()} />, levels: <><Kept start={levels} /><Prose markdown={levels} /></>,
+  arabic: <Kept start={'\\u0648\\u0627\\u062d\\u062f *\\u062d\\u0642\\u064a\\u0628\\u0629* ***\\u062e\\u0641\\u064a\\u0641***'} />, english: <Kept start="one *two* ***three***" />,
+  ...atBlur('editor', { of: RichTextEditor }),
+  press: <><RichTextEditor label="Description" limit={5} /><button type="button" onClick={() => (window.clicks = (window.clicks ?? 0) + 1)} style={{ height: 20 }}>Next</button></>,
+  counts: <form><RichTextEditor label="Message" name="message" limit={5} locale="en" /><button type="reset">Reset</button></form>,
+  fixed: <RichTextEditor label="Message" value="abc" limit={5} locale="en" />,
+  copy: <><Prose markdown="one *two* **three**" /><div lang="ja"><Prose markdown="one *two* **three**" /></div><p lang="ja">one <em>two</em> <strong>three</strong></p><p>one <em>two <span lang="ar">two</span></em> <strong lang="ja"><i>three</i></strong></p><Kept /></>,
 }
 `,
   )
@@ -126,6 +141,12 @@ async function tapLine(page: Page, id: string, find: string | number) {
   }, find)
   await page.touchscreen.tap(at.x, at.y)
 }
+/** The count and the error of a field, and if assistive technology reads it as valid. */
+const state = (page: Page, id: string) =>
+  page.locator(`#${id}`).evaluate((cell) => {
+    const [count, error] = ['count', 'error'].map((part) => cell.querySelector(`[data-part="${part}"]`)?.textContent ?? null)
+    return [count, error, cell.querySelector('[aria-invalid="true"]') ? 'not valid' : 'valid']
+  })
 /** The colors of an element: the text and the fill. */
 const colors = async (locator: Locator) => locator.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor])
 
@@ -267,6 +288,17 @@ describe.concurrent('Rich text editor in Chrome', () => {
       const [paper, rest] = await height()
       expect([paper > most, rest], part).toEqual([true, 0])
     }
+  })
+
+  it('rich-text-editor/size: after the print, a text that scrolls is at the same place', async () => {
+    const page = await client.open({ height: 844, only: ['long'] })
+    const place = () => page.locator('#long [data-part="text"]').evaluate((el) => el.scrollTop)
+    await page.locator('#long [data-part="text"]').evaluate((el) => (el.scrollTop = 200))
+    await page.emulateMedia({ media: 'print' })
+    // The page gets its layout for the paper.
+    expect(await place()).toBe(0)
+    await page.emulateMedia({ media: 'screen' })
+    expect(await place()).toBe(200)
   })
 
   it('rich-text-editor/size: the text grows to 480 px and then scrolls, with the toolbar and the footer in view', async () => {
@@ -577,6 +609,79 @@ describe.concurrent('Rich text editor in Chrome', () => {
     expect([await value(page), await focused(page)]).toEqual(['one two!? draft', 'text'])
   })
 
+  it('rich-text-editor/press: one press on a control below the field operates, also when the error of the field shows', async () => {
+    for (const hasTouch of [false, true]) {
+      const page = await client.open({ hasTouch, only: ['press'] })
+      await text(page, 'press').click()
+      await page.keyboard.type('abcdefgh')
+      // The end of the first press is a task that waits for the keys.
+      await wait(page, 100)
+      const button = await box(page, '#press > button')
+      const [x, y] = [button.x + button.width / 2, button.y + 4] as const
+      if (hasTouch) await page.touchscreen.tap(x, y)
+      else {
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        // The user holds the button for some frames: nothing moves.
+        await wait(page, 100)
+        expect([(await box(page, '#press > button')).y, await page.locator('#press [data-part="error"]').count()]).toEqual([button.y, 0])
+        await page.mouse.up()
+      }
+      await page.waitForSelector('#press [data-part="error"]')
+      expect(await page.locator('#press [data-part="error"]').textContent()).toBe('3 characters over the limit')
+      expect([await page.evaluate(() => (window as unknown as { clicks?: number }).clicks), (await box(page, '#press > button')).y > button.y + 10]).toEqual([1, true])
+      await page.close()
+    }
+  })
+
+  it('rich-text-editor/press: an error of the app that comes or goes away at the blur does not move a control during the press', async () => {
+    await expectOnePress(client, 'editor', '[data-part="text"]')
+  })
+
+  it('rich-text-editor/press: a new layout waits for the end of the press, and one press operates', async () => {
+    const page = await client.open({ width: 800, height: 700, only: ['press'] })
+    await text(page, 'press').click()
+    await page.keyboard.type('abc')
+    await wait(page, 100)
+    await page.setViewportSize({ width: 700, height: 800 })
+    const button = await box(page, '#press > button')
+    await page.mouse.move(button.x + button.width / 2, button.y + 4)
+    await page.mouse.down()
+    await wait(page, 100)
+    expect((await box(page, '#press > button')).y).toBe(button.y)
+    await page.mouse.up()
+    await page.waitForSelector('#press [data-part="open"]')
+    expect(await page.evaluate(() => (window as unknown as { clicks?: number }).clicks)).toBe(1)
+    await page.close()
+  })
+
+  it('rich-text-editor/count, rich-text-editor/limit: after a change to the layout of a phone, a reset gives the count 0 and no error', async () => {
+    const page = await client.open({ width: 1024, height: 768, only: ['counts'] })
+    await page.setViewportSize({ width: 744, height: 1133 })
+    await page.locator('#counts [data-part="open"]').click()
+    await still(page, '[data-part="screen"]')
+    await page.keyboard.type('abcdefgh')
+    await page.locator('[data-part="done"]').click()
+    await vi.waitFor(async () => expect(await state(page, 'counts')).toEqual(['8 of 5 characters', '3 characters over the limit', 'not valid']), SLOW)
+    // The text after the reset is the last text of the wide layout: it is empty.
+    await page.locator('#counts button[type="reset"]').click()
+    await vi.waitFor(async () => expect(await state(page, 'counts')).toEqual(['0 of 5 characters', null, 'valid']), SLOW)
+    await page.close()
+  })
+
+  it('rich-text-editor/count, rich-text-editor/limit: in the layout of a phone, the count is about the text of the app, also when the app did not take the last change', async () => {
+    const page = await client.open({ width: 1024, height: 768, only: ['fixed', 'press'] })
+    await text(page, 'fixed').click()
+    await page.keyboard.type('defgh')
+    await vi.waitFor(async () => expect((await state(page, 'fixed'))[0]).toBe('8 of 5 characters'), SLOW)
+    await page.locator('#press > button').focus()
+    await page.setViewportSize({ width: 744, height: 1133 })
+    await page.waitForSelector('#fixed [data-part="open"]')
+    expect(await page.locator('#fixed [data-part="preview"]').textContent()).toBe('abc')
+    await vi.waitFor(async () => expect(await state(page, 'fixed')).toEqual(['3 of 5 characters', null, 'valid']), SLOW)
+    await page.close()
+  })
+
   it('rich-text-editor/keyboard-toolbar: on a tablet, the toolbar is above the keyboard, and with a hardware keyboard at the top of the box', async () => {
     const page = await client.open({ width: 820, height: 900, hasTouch: true, only: ['main', 'touch'] })
     const top = await box(page, '#main [data-part="toolbar"]')
@@ -768,6 +873,27 @@ describe.concurrent('Rich text editor in Chrome', () => {
     const page = await client.open({ width: 820, height: 900, only: ['levels'] })
     const indents = await page.locator('#levels').evaluate((e) => [...e.querySelectorAll('ol')].map((list) => getComputedStyle(list).paddingInlineStart))
     expect(indents).toEqual(['24px', '24px'])
+  })
+
+  it('rich-text-editor/look: an italic word has the form of its script: upright with the weight 500 in Arabic, italic in English', async ({ expect }) => {
+    const page = await client.open({ only: ['arabic', 'english'] })
+    const look = (id: string) => text(page, id).locator('.mono-prose-italic').evaluateAll((all) => all.map((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).fontWeight].join(' ')))
+    expect([await look('arabic'), await look('english')]).toEqual([['normal 500', 'normal 600'], ['italic 400', 'italic 600']])
+  })
+
+  it('rich-text-editor/paste: a bold word and an italic word that the user copies from the page keep their format, in each script', async ({ expect }) => {
+    const page = await client.open({ only: ['copy'] })
+    await page.locator('#copy').evaluate((element) => {
+      const range = document.createRange()
+      range.setStart(element, 0)
+      range.setEndAfter(element.querySelector(':scope > p:last-of-type') as Element)
+      getSelection()?.addRange(range)
+    })
+    await page.keyboard.press(`${command}+c`)
+    await text(page, 'copy').click()
+    await page.keyboard.press(`${command}+v`)
+    // Safari writes a space as a space that does not break.
+    await expect.poll(async () => (await value(page, 'copy'))?.replaceAll('\u00a0', ' ')).toBe([...Array(3).fill('one *two* **three**'), 'one *two two* ***three***'].join('\n\n'))
   })
 
   it('rich-text-editor/name: assistive technology reads the error of the field with the text of the full-screen editor', async () => {
