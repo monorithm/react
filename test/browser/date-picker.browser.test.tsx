@@ -2,9 +2,12 @@
 // The browser test of the Date picker: the real CSS in a real Chrome. Each test name starts with the id of a clause of
 // the contract.
 import type { Page } from 'playwright-core'
+import { renderToString } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type Client, openClient } from './bundle'
-import { box, entrance, style } from './harness'
+import { DatePicker } from '@monorithm/react/components/date-picker'
+import { DateRangePicker } from '@monorithm/react/components/date-range-picker'
+import { bundle, type Client, openClient } from './bundle'
+import { box, entrance, openPage, style } from './harness'
 
 let client: Client
 
@@ -287,5 +290,63 @@ describe.concurrent('Date picker in Chrome', () => {
     expect(await style(page, '#system input', 'opacity')).toBe('1')
     const desktop = await client.open()
     expect(await desktop.getAttribute('#system input', 'type')).toBe('text')
+  })
+})
+
+describe('The dates of a server page in Chrome', () => {
+  // Chrome does not have the dates of my, ne, and ps, and it knows kk but not its months. Node has all of them.
+  const LOCALES = ['my', 'ne', 'ps', 'kk', 'ar-EG', 'de']
+  const range = { start: '2026-09-28', end: '2026-10-27' }
+  const fields = (locale: string) => (
+    <>
+      <DatePicker label="Day" name="day" locale={locale} native={false} defaultValue="2026-10-27" />
+      <DateRangePicker label="Range" locale={locale} defaultValue={range} />
+    </>
+  )
+  let one: Awaited<ReturnType<typeof openPage>>
+  beforeAll(async () => {
+    const cell = (id: string, inner: string) => `<div id="${id}" data-density="pointer" style="width:320px;padding:8px">${inner}</div>`
+    const { browser, page } = await openPage(LOCALES.map((locale) => cell(`server-${locale}`, renderToString(fields(locale))) + cell(`client-${locale}`, '')).join(''))
+    // In American English, the month comes first. The language of the computer has no effect on this test.
+    one = { browser, page: await browser.newPage({ locale: 'en-US' }) }
+    await one.page.setContent(await page.content())
+    await one.page.addScriptTag({
+      content: await bundle(`
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { DatePicker } from '@monorithm/react/components/date-picker'
+import { DateRangePicker } from '@monorithm/react/components/date-range-picker'
+const fields = (locale) => <><DatePicker label="Day" name="day" locale={locale} native={false} defaultValue="2026-10-27" /><DateRangePicker label="Range" locale={locale} defaultValue={${JSON.stringify(range)}} /></>
+for (const locale of ${JSON.stringify(LOCALES)}) {
+  hydrateRoot(document.getElementById('server-' + locale), fields(locale))
+  createRoot(document.getElementById('client-' + locale)).render(fields(locale))
+}
+`),
+    })
+    await one.page.waitForFunction((last) => document.querySelector(`#client-${last} [data-mono="date-range-picker"] bdi`), LOCALES.at(-1))
+  }, 60_000)
+  afterAll(async () => {
+    await one?.browser.close()
+  })
+  /** The text, the placeholder, the language, and the direction of the two fields. */
+  const look = (id: string) =>
+    one.page.evaluate((at) => {
+      const input = document.querySelector<HTMLInputElement>(`#${at} [data-mono="date-picker"] input[data-part="input"]`)!
+      const text = document.querySelector<HTMLElement>(`#${at} [data-mono="date-range-picker"] [data-part="trigger"] bdi`)!
+      return [input.value, input.placeholder, input.lang, input.dir, text.textContent, text.lang, text.dir]
+    }, id)
+
+  it.each(LOCALES)('date-picker/locale: after the hydration, a date has the language and the direction of its text: %s', async (locale) => {
+    const client = await look(`client-${locale}`)
+    expect(await look(`server-${locale}`)).toEqual(client)
+    // A month is a word, not a code.
+    expect(client.join(' ')).not.toMatch(/M\d\d/)
+  })
+
+  it.each(LOCALES)('date-picker/format: after the hydration, the field reads a date in the sequence of its placeholder: %s', async (locale) => {
+    const input = one.page.locator(`#server-${locale} [data-mono="date-picker"] input[data-part="input"]`)
+    const sequence = await input.evaluate((el: HTMLInputElement) => el.placeholder)
+    await input.fill(sequence.replace('DD', '05').replace('MM', '04').replace('YYYY', '2026'))
+    await input.press('Tab')
+    expect([sequence, await one.page.locator(`#server-${locale} input[name="day"]`).inputValue()]).toEqual([sequence, '2026-04-05'])
   })
 })

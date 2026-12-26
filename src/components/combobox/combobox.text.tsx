@@ -1,6 +1,16 @@
 // A text that comes from Intl: a date, the name of a language, or the name of a country. The fields of dates, of languages,
 // and of phone numbers use it.
-import { type ComponentProps, useLayoutEffect, useRef } from 'react'
+import { type ComponentProps, type RefObject, useLayoutEffect, useRef } from 'react'
+
+/**
+ * In a hydration, React keeps the attributes of the server. A browser can have no data for a language, and its text is then in a
+ * different one. Thus the element gets the language and the direction of its text, and its placeholder, before the first paint.
+ */
+export function useOwnAttributes(ref: RefObject<HTMLElement | null>, { lang, dir, placeholder }: Pick<ComponentProps<'input'>, 'lang' | 'dir' | 'placeholder'>): void {
+  useLayoutEffect(() => {
+    for (const [name, value] of Object.entries({ lang, dir, placeholder })) if (value) ref.current?.setAttribute(name, value)
+  }, [ref, lang, dir, placeholder])
+}
 
 export interface LocaleTextProps extends Omit<ComponentProps<'bdi'>, 'children' | 'ref'> {
   children: string
@@ -13,6 +23,7 @@ export interface LocaleTextProps extends Omit<ComponentProps<'bdi'>, 'children' 
  */
 export function LocaleText({ children, ...props }: LocaleTextProps) {
   const text = useRef<HTMLElement>(null)
+  useOwnAttributes(text, props)
   useLayoutEffect(() => {
     if (text.current && text.current.textContent !== children) text.current.textContent = children
   }, [children])

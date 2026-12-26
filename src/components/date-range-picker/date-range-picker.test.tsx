@@ -592,7 +592,7 @@ describe('Date range picker', () => {
     // The platform forgets the first month in Swahili: "30 - 28 Okt 2026".
     expect(texts('sw').slice(0, 2)).toEqual(['1 \u2013 28 Okt 2026', '30 Sep \u2013 28 Okt 2026'])
     // In the Chinese calendar, the platform has the year two times.
-    expect(texts('af', 'chinese').slice(0, 3)).toEqual(['2026 M08 21 \u2013 M09 19', '2026 M08 20 \u2013 M09 19', '2025 M11 11 \u2013 14'])
+    expect(texts('af', 'chinese').slice(0, 3)).toEqual(['Mo8 21 \u2013 Mo9 19, 2026', 'Mo8 20 \u2013 Mo9 19, 2026', 'Mo11 11 \u2013 Mo11 14, 2025'])
     // In the other languages, the text comes from the platform.
     expect(texts('ko-KR')[0]).toBe('2026\ub144 10\uc6d4 1\uc77c~28\uc77c')
     expect(texts('en-US').slice(0, 3)).toEqual(['Oct 1 \u2013 28, 2026', 'Sep 30 \u2013 Oct 28, 2026', 'Dec 30, 2025 \u2013 Jan 2, 2026'])

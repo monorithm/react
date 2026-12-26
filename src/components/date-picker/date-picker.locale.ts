@@ -66,6 +66,11 @@ const RTL = /^(ar|ckb|dv|fa|he|ks|ps|sd|ug|ur|yi)\b/
  * know (date-picker/locale). If that language is the same one, the field has English.
  */
 const WRONG_DATA = { gregorian: /^ki\b/, other: /^(ki|my)\b/ }
+/**
+ * Chrome knows Azerbaijani, Bosnian, Kazakh, Konkani, Punjabi, Sindhi, and Uzbek, but not their months: 2026 M10 27. Most
+ * languages have no names for the months of the Chinese calendar: 27. M07 bing-wu.
+ */
+const NO_NAME = /\bM\d\d/
 /** The signs that do not show, for example for the direction. Some locales and some apps put them in a date. */
 const MARKS = /\p{Cf}/gu
 
@@ -110,7 +115,11 @@ const isNear = (iso: string | null): iso is string => iso !== null && Math.abs(t
 export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory', firstDay?: DatePickerWeekday): DateFormats {
   const gregorian = calendar === 'gregory' || calendar === 'iso8601'
   const wrong = WRONG_DATA[gregorian ? 'gregorian' : 'other']
-  const locale = [language, undefined, 'en'].find((name) => !wrong.test(new Intl.DateTimeFormat(name).resolvedOptions().locale))
+  const locale = [language, undefined, 'en'].find((name) => {
+    const month = new Intl.DateTimeFormat(name, { ...UTC, month: 'long' })
+    const date = new Intl.DateTimeFormat(name, { calendar, ...UTC, day: 'numeric', month: 'long', year: 'numeric' })
+    return !wrong.test(month.resolvedOptions().locale) && ![month, date].some((one) => NO_NAME.test(one.format(toDate(SAMPLE))))
+  })
   // A formatter is slow to make. Thus each one is made at its first use, and used again.
   const cache = new Map<string, Intl.DateTimeFormat>()
   const format = (options: Intl.DateTimeFormatOptions, of = locale): Intl.DateTimeFormat => {
@@ -161,7 +170,10 @@ export function dateFormats(language?: Intl.LocalesArgument, calendar = 'gregory
 
   const resolved = numeric().resolvedOptions()
   const info = new Intl.Locale(resolved.locale) as LocaleInfo
-  const first = firstDay ?? (info.getWeekInfo?.() ?? info.weekInfo)?.firstDay ?? 1
+  // The platform can know the week of a region also when it has no names for the language.
+  const [asked = resolved.locale] = Intl.getCanonicalLocales(language as string | undefined)
+  const region = new Intl.Locale(asked) as LocaleInfo
+  const first = firstDay ?? (region.getWeekInfo?.() ?? region.weekInfo)?.firstDay ?? 1
   const direction = (info.getTextInfo?.() ?? info.textInfo)?.direction ?? (RTL.test(resolved.locale) ? 'rtl' : 'ltr')
   const numbers = new Intl.NumberFormat(locale, { useGrouping: false, numberingSystem: resolved.numberingSystem })
   /** The digits of the locale, from 0 to 9. */
