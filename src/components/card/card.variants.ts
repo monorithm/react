@@ -81,6 +81,13 @@ export const cardStat = 'flex min-w-0 flex-col gap-(--mono-space-stat-gap)'
 export const cardStatLabel = 'text-mono-small text-mono-fg-2'
 /** card/stat-value: title-2 of the density, with tabular figures, the strong weight, and the strong text color. */
 export const cardStatValue = 'text-mono-title-2 font-mono-strong tabular-nums text-mono-fg-strong'
+/** card/stat-trend: the trend is at the end side. When it does not fit next to the value, it goes below the value. */
+export const cardStatRow = 'flex flex-wrap items-center justify-between gap-x-(--mono-space-4) gap-y-(--mono-space-2)'
+/**
+ * A sparkline is higher than the line of the value. The negative margin keeps the height of this line. The box has all the
+ * width next to the value, thus a line with the class "w-full" fills it. A smaller line is at the end side.
+ */
+export const cardStatTrend = '-my-(--mono-space-1) flex min-w-0 grow justify-end'
 /** card/stat-change: the change and its period, in the caption size. The period has the muted text color. */
 export const cardStatChange = 'text-mono-caption text-mono-fg'
 export const cardStatPeriod = 'text-mono-fg-muted'

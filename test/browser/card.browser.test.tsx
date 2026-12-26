@@ -16,6 +16,7 @@ import { CardMedia } from '@monorithm/react/components/card/card.media'
 import { CardStat } from '@monorithm/react/components/card/card.stat'
 import { Badge } from '@monorithm/react/components/badge/badge'
 import { Button } from '@monorithm/react/components/button/button'
+import { ChartSparkline } from '@monorithm/react/components/chart'
 import { IconButton } from '@monorithm/react/components/icon-button/icon-button'
 import { type Client, openClient } from './bundle'
 import { contrast } from './contrast'
@@ -58,6 +59,11 @@ const basic = (
 const stat = (
   <Card variant="stat" className="stat">
     <CardStat level={3} label="Total sales" value="1,240.00" change="+8%" period="compared to the last 30 days" />
+  </Card>
+)
+const trend = (
+  <Card variant="stat" className="stat">
+    <CardStat level={3} label="Visits" value="18,420" trend={<ChartSparkline label="Visits increased" values={[610, 640, 600, 820]} />} change="+8%" period="in the last 30 days" />
   </Card>
 )
 const content = (
@@ -110,6 +116,30 @@ beforeAll(async () => {
       html(
         <Card size="lg">
           <CardBody>Large</CardBody>
+        </Card>,
+      ),
+    ),
+    ...(['pointer', 'touch'] as const).map((d) => cell(`trend-${d}`, `data-density="${d}"`, html(<>{stat}{trend}</>))),
+    cell('trend-rtl', 'data-density="pointer" dir="rtl"', html(trend)),
+    // A card that is not as wide as its amount, and a change that has no space next to its period.
+    cell(
+      'minus',
+      'data-density="pointer"',
+      html(
+        ['-$12,345,678.00', '-\u20ac12,345,678.00', '\u20ac\u00a0-12.345.678,00', '-12.5% (-$12,400.00)', '-$120.00\u2013-$240.00', '-$1,200\u2013$2,400', '-$1,240/month'].map((amount) => (
+          <Card key={amount} variant="stat" className="stat">
+            <CardStat level={3} label="Refunds" value={amount} change={amount} period="this week" />
+          </Card>
+        )),
+      ),
+    ),
+    cell('trend-narrow', 'data-density="touch"', html(<div style={{ width: 150 }}>{trend}</div>)),
+    cell(
+      'trend-full',
+      'data-density="pointer"',
+      html(
+        <Card variant="stat" className="stat">
+          <CardStat level={3} label="Visits" value="18,420" trend={<ChartSparkline label="Visits increased" values={[610, 640, 600, 820]} className="h-12 w-full" />} />
         </Card>,
       ),
     ),
@@ -614,6 +644,58 @@ describe('Card in Chrome', () => {
     }
   })
 
+  it('card/minus: each sign is on the line of its number, also when the number is wider than the card', async () => {
+    const wrong = await page.locator('#minus').evaluate((root) => {
+      const found: string[] = []
+      // In Firefox, a sign can be alone on its line in a card of 100 px or less.
+      for (let width = 110; width <= 240; width += 10) {
+        root.style.width = `${width}px`
+        for (const bdi of root.querySelectorAll('[data-part="value"] bdi, [data-part="delta"]')) {
+          const places: number[] = []
+          const texts = document.createTreeWalker(bdi, NodeFilter.SHOW_TEXT)
+          while (texts.nextNode()) {
+            const node = texts.currentNode as Text
+            for (const { index: at } of node.data.matchAll(/\u2212/g)) {
+              const range = document.createRange()
+              const top = (place: number) => (range.setStart(node, place), range.setEnd(node, place + 1), range.getBoundingClientRect().top)
+              places.push(top(at) - top(at + 1))
+            }
+          }
+          const text = bdi.textContent as string
+          const out = bdi.getBoundingClientRect().right > (bdi.closest('.stat') as Element).getBoundingClientRect().right
+          if (places.length !== (text.match(/[-\u2212]/g) as string[]).length || places.some((distance) => distance !== 0) || out) found.push(`${width}: ${text}`)
+        }
+      }
+      return found
+    })
+    expect(wrong).toEqual([])
+  })
+
+  it('card/stat-trend: the trend is at the end side of the value, and it goes below the value when it does not fit', async () => {
+    const at = async (id: string) => {
+      const [value, line, stat] = await Promise.all(['[data-part=value]', '[role=img]', '[data-part=stat]'].map((part) => box(page, `#${id} .stat:last-of-type ${part}`)))
+      return { value: value!, line: line!, stat: stat! }
+    }
+    const middle = (b: { y: number; height: number }) => b.y + b.height / 2
+    for (const d of ['pointer', 'touch']) {
+      const { value, line, stat } = await at(`trend-${d}`)
+      expect(line.x + line.width, d).toBeCloseTo(stat.x + stat.width, 0)
+      expect(middle(line), d).toBeCloseTo(middle(value), 0)
+      // The card has the height of a card with no trend.
+      const [without, card] = await page.locator(`#trend-${d} .stat`).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))
+      expect(card, d).toBe(without)
+    }
+    const rtl = await at('trend-rtl')
+    expect(rtl.line.x).toBeCloseTo(rtl.stat.x, 0)
+    const narrow = await at('trend-narrow')
+    expect(narrow.line.y).toBeGreaterThanOrEqual(narrow.value.y + narrow.value.height)
+    expect(narrow.line.x + narrow.line.width).toBeLessThanOrEqual(narrow.stat.x + narrow.stat.width + 0.5)
+    // A line with the class "w-full" has all the width next to the value: only the gap of 16 px is between the two.
+    const full = await at('trend-full')
+    expect(full.line.x - (full.value.x + full.value.width)).toBeCloseTo(16, 0)
+    expect(full.line.x + full.line.width).toBeCloseTo(full.stat.x + full.stat.width, 0)
+  })
+
   it('card/chart: the chart title, the info icon, and the legend are on one line, above the chart', async () => {
     const t = await box(page, '#chart [data-part="title"]')
     const i = await box(page, '#chart .info')
@@ -665,7 +747,7 @@ describe('A card that loads in Chrome', () => {
   let client: Client
   beforeAll(async () => {
     client = await openClient(
-      { cards: 'style="width:360px"' },
+      { cards: 'style="width:360px"', copy: 'style="width:360px"' },
       `
 import { useState } from 'react'
 import { Card, CardBody, CardHeader, CardMedia, CardStat } from '@monorithm/react/components/card'
@@ -699,7 +781,8 @@ function Cards() {
     </>
   )
 }
-const cells = { cards: <Cards /> }
+const copy = <><Card variant="stat"><CardStat level={3} label="Refunds" value="-$1,240.50" /></Card><textarea /></>
+const cells = { cards: <Cards />, copy }
 `,
     )
   }, 60_000)
@@ -769,6 +852,45 @@ const cells = { cards: <Cards /> }
     expect(looks.pair[0]).toEqual(looks.pair[1])
     const [card, text] = [await box(p, '.one'), await box(p, '.one [data-part="status"]')]
     expect([looks.breaks, text.x >= card.x, text.x + text.width <= card.x + card.width]).toEqual([true, true, true])
+  })
+
+  it('card/minus: a number or a unit after a negative number is not cut, also in two cards next to each other on a phone', async () => {
+    const cut = await page.locator('#minus').evaluate((root) => {
+      const found: string[] = []
+      for (let width = 150; width <= 240; width += 5) {
+        root.style.width = `${width}px`
+        for (const bdi of root.querySelectorAll('[data-part="value"] bdi')) {
+          const tops = new Set<number>()
+          const texts = document.createTreeWalker(bdi, NodeFilter.SHOW_TEXT)
+          while (texts.nextNode()) {
+            const node = texts.currentNode as Text
+            for (let at = Math.max(0, node.data.search(/\$2,400|month/)); /\$2,400|month/.test(node.data) && at < node.length; at++) {
+              const range = document.createRange()
+              range.setStart(node, at)
+              range.setEnd(node, at + 1)
+              tops.add(Math.round(range.getBoundingClientRect().top))
+            }
+          }
+          if (tops.size > 1) found.push(`${width}: ${bdi.textContent}`)
+        }
+      }
+      return [root.querySelectorAll('[data-part="value"] bdi').length, ...found]
+    })
+    expect(cut).toEqual([7])
+  })
+
+  it('card/minus: a copy of the value of a stat card has a hyphen as the sign, and the screen keeps its sign', async () => {
+    const p = await client.open({ width: 390, only: ['copy'] })
+    const value = '#copy [data-part="value"] bdi'
+    const text = await box(p, value)
+    // Three clicks select the text.
+    await p.mouse.click(text.x + text.width / 2, text.y + text.height / 2, { clickCount: 3 })
+    await p.keyboard.press('ControlOrMeta+c')
+    await expect.poll(() => p.textContent(value)).toBe('\u2212$1,240.50')
+    await p.evaluate(() => getSelection()?.removeAllRanges())
+    await p.focus('#copy textarea')
+    await p.keyboard.press('ControlOrMeta+v')
+    expect((await p.inputValue('#copy textarea')).trim()).toBe('-$1,240.50')
   })
 
   it('card/loading: the status text has a contrast of 4.5 or more in each theme, and a larger text of the user is not cut', async () => {
