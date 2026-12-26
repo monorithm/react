@@ -41,6 +41,19 @@ beforeAll(async () => {
       name: wide(390),
       state: wide(390),
       detail: wide(390),
+      tablet: wide(850),
+      tabletTouch: wide(850, 'data-density="touch"'),
+      tabletNarrow: wide(420),
+      tabletRtl: wide(420, 'data-density="pointer" dir="rtl"'),
+      tabletLoads: wide(850),
+      marks: wide(850),
+      marksLight: wide(850, 'data-density="pointer" data-theme="light"'),
+      years: wide(850),
+      minus: wide(700),
+      minusList: wide(390, 'data-density="touch"'),
+      minusTablet: wide(850),
+      statusRows: wide(850),
+      statusRowsTouch: wide(850, 'data-density="touch"'),
     },
     `
 import { useEffect, useState } from 'react'
@@ -50,7 +63,9 @@ import { Dialog } from '@monorithm/react/components/dialog/dialog'
 import { Menu } from '@monorithm/react/components/menu/menu'
 import { Popover } from '@monorithm/react/components/popover/popover'
 import { Switch } from '@monorithm/react/components/switch/switch'
-const rows = Array.from({ length: 60 }, (_, i) => ({ id: 'INV-' + (100 + i), client: ['Harbor Office', 'Garden Studio', 'Green Field School'][i % 3], date: Date.UTC(2026, 0, 1 + i), status: ['paid', 'late'][i % 2], total: { minor: 1000 + i * 950, currency: 'EUR' } }))
+// The dates are in the current year, thus the text of a date has the same width in each year (data-table/current-year).
+const YEAR = new Date().getFullYear()
+const rows = Array.from({ length: 60 }, (_, i) => ({ id: 'INV-' + (100 + i), client: ['Harbor Office', 'Garden Studio', 'Green Field School'][i % 3], date: Date.UTC(YEAR, 0, 1 + i, 12), status: ['paid', 'late'][i % 2], total: { minor: 1000 + i * 950, currency: 'EUR' } }))
 const columns = [
   { id: 'number', header: 'Invoice', type: 'text', value: (r) => r.id, href: (r) => '#' + r.id },
   { id: 'client', header: 'Client', type: 'text', value: (r) => r.client, width: '220px' },
@@ -130,6 +145,18 @@ async function settled() {
 }
 Object.assign(window, { settled })
 const coded = [{ ...columns[0], code: true }, ...columns.slice(1)]
+// In the tablet layout, the date is below the identifier, and the client has no place.
+const placed = columns.map((c) => (c.id === 'date' ? { ...c, place: { tablet: 'below' } } : c.id === 'client' ? { ...c, place: { tablet: 'none' } } : c))
+const compact = (props) => table({ rows: rows.slice(0, 6), columns: placed, ...props })
+// The narrow tables scroll horizontally, thus the layout comes from the app.
+const wideStatus = placed.map((c) => (c.id === 'status' ? { ...c, width: '320px' } : c))
+// The fee has a place of its own, in the details of an item and below the identifier.
+const debts = (many = 1) => rows.slice(0, 12).map((r, i) => ({ ...r, client: '5 \u2212 3 boxes', items: -4, fee: { minor: -(900 + i * 9950) * many, currency: i % 2 ? 'EUR' : 'USD' } }))
+const fee = { id: 'fee', header: 'Fee', type: 'amount', value: (r) => r.fee, place: { list: 'detail', tablet: 'below' } }
+const items = { id: 'items', header: 'Items', type: 'number', value: (r) => r.items }
+const inLines = [columns[0], { ...columns[1], place: { tablet: 'below' } }, fee, { ...columns[4], place: 'value' }]
+const minus = (props) => table({ rows: debts(), columns: inLines, locale: 'en-US', maxHeight: 'none', footer: false, ...props })
+const withStatus = columns.map((c) => (c.id === 'status' ? { ...c, place: { tablet: 'below' } } : c))
 const three = ['Export selected', 'Change the status', 'Delete'].map((label) => ({ label, destructive: label === 'Delete', onSelect: (ids) => Object.assign(window, { done: label + ' ' + ids.length }) }))
 const cells = {
   long: table({ rows: files }), removes: <Removes />, code: table({ rows: rows.slice(0, 3), columns: coded, footer: false }),
@@ -147,6 +174,15 @@ const cells = {
   fields: table({ rows: rows.slice(0, 25), columns: [columns[0], ...fields] }), labels: <Labels />,
   refresh: <Loads layout="list" />, name: <Loads layout="list" rows={rows.slice(0, 3)} columns={[columns[0]]} rowActions={undefined} />,
   state: <Loads layout="list" rows={rows.slice(0, 3)} columns={[columns[0], columns[3]]} />, detail: <Loads layout="list" rows={rows.slice(0, 3)} columns={[columns[0], columns[1]]} />,
+  tablet: compact(), tabletTouch: compact(), tabletNarrow: compact({ layout: 'tablet', columns: wideStatus }), tabletRtl: compact({ layout: 'tablet', columns: wideStatus }),
+  tabletLoads: <Loads rows={rows.slice(0, 6)} columns={placed} maxHeight="none" footer />,
+  marks: table({ rows: rows.slice(0, 6) }), marksLight: table({ rows: rows.slice(0, 6) }),
+  minus: minus({ rows: debts().slice(0, 2), columns: [columns[0], columns[1], items, fee] }),
+  minusList: <><div>{minus({ layout: 'list' })}</div><div>{minus({ rows: debts(999999), layout: 'list' })}</div></>,
+  // The five wide columns make the table wider than its box. The identifier then has 40 percent of the box.
+  minusTablet: minus({ layout: 'tablet', columns: [...inLines, ...three.map(({ label }) => custom(label, () => 'A text of the app')), custom('Region', () => 'A text of the app'), custom('Department', () => 'A text of the app')] }),
+  statusRows: <Loads rows={rows.slice(0, 6)} columns={withStatus} maxHeight="none" footer />, statusRowsTouch: <Loads rows={rows.slice(0, 6)} columns={withStatus} maxHeight="none" footer />,
+  years: table({ rows: [rows[0], { ...rows[1], date: Date.UTC(YEAR - 1, 0, 1, 12) }] }),
 }
 `,
   )
@@ -687,6 +723,279 @@ describe.concurrent('DataTable in Chrome', () => {
     // While the user selects, the full item is the target of its checkbox.
     await page.touchscreen.tap(point.x, (await box(page, '#list [data-row="INV-158"]')).y + 20)
     await page.waitForSelector('#list [data-row="INV-158"][data-selected]')
+  })
+
+  it('data-table/tablet: at 768 px to 1023 px, the date is below the identifier, a row stays 44 px, and touch opens the record in the full height', async ({ expect }) => {
+    const page = await client.open({ width: 900, only: ['tablet', 'tabletTouch', 'tabletLoads'] })
+    for (const [id, min] of [['tablet', 24], ['tabletTouch', 44]] as const) {
+      expect(await page.locator(`#${id} thead th`).allTextContents(), id).toEqual(['Invoice', 'Status', 'Total', 'Actions'])
+      const link = await box(page, `#${id} ${ROW} a`)
+      const below = await box(page, `#${id} ${ROW} [data-part="below"]`)
+      expect([below.y >= link.y + link.height, below.x], id).toEqual([true, link.x])
+      expect(await style(page, `#${id} [data-part="below"]`, 'color')).toBe(await token(page, id, 'fg-2'))
+      // The text of the line is smaller than the identifier.
+      const size = async (selector: string) => Number.parseFloat(await style(page, selector, 'font-size'))
+      expect(await size(`#${id} [data-part="below"] time`)).toBeLessThan(await size(`#${id} ${ROW} a`))
+      expect(await page.locator(`#${id} ${ROW}`).evaluateAll((rows) => [...new Set(rows.map((r) => r.getBoundingClientRect().height))]), id).toEqual([44])
+      // Count each px of the height of the second row that opens the record.
+      const second = page.locator(`#${id} ${ROW} a`).nth(1)
+      await second.scrollIntoViewIfNeeded()
+      const hits = await second.evaluate((a) => {
+        const cell = (a.closest('th') as Element).getBoundingClientRect()
+        const x = a.getBoundingClientRect().left + 5
+        return Array.from({ length: cell.height }, (_, y) => a.contains(document.elementFromPoint(x, cell.top + y + 0.5))).filter(Boolean).length
+      })
+      expect(hits, id).toBeGreaterThanOrEqual(min - 1)
+    }
+    // The skeleton of a row has the height of the row.
+    await load(page, 'loading')
+    await page.waitForSelector('#tabletLoads [data-part="skeleton"]')
+    expect(await page.locator('#tabletLoads [data-part="skeleton"]').evaluateAll((rows) => [...new Set(rows.map((r) => r.getBoundingClientRect().height))])).toEqual([44])
+    // A wider window has a column for each value, and the page did not load again.
+    await page.setViewportSize({ width: 1024, height: 720 })
+    await expect.poll(() => page.locator('#tablet thead th').allTextContents(), SLOW).toEqual(['Invoice', 'Client', 'Date', 'Status', 'Total', 'Actions'])
+    expect(await page.locator('#tablet [data-part="below"]').count()).toBe(0)
+  })
+
+  it('data-table/tablet: the line below the identifier stays at the start side when the table scrolls, also right to left', async () => {
+    const page = await client.open({ width: 900, only: ['tabletNarrow', 'tabletRtl'] })
+    for (const [id, left] of [['tabletNarrow', 120], ['tabletRtl', -120]] as const) {
+      const line = `#${id} ${ROW} [data-part="below"]`
+      const before = await box(page, line)
+      const link = await box(page, `#${id} ${ROW} a`)
+      // The two lines start at the same edge.
+      if (left > 0) expect(before.x).toBeCloseTo(link.x, 0)
+      else expect(end(before)).toBeCloseTo(end(link), 0)
+      await scroll(page, id, left, 0)
+      expect(await page.locator(`#${id} ${VIEW}`).evaluate((el) => el.scrollLeft)).toBe(left)
+      expect((await box(page, line)).x, id).toBeCloseTo(before.x, 0)
+    }
+  })
+
+  it('data-table/tablet: with a text of two times the size, no line is cut or over another line', async () => {
+    const page = await client.open({ width: 900, only: ['tablet'] })
+    await page.addStyleTag({ content: '#tablet [data-part="identifier"] * { font-size: 28px !important; line-height: 40px !important }' })
+    const cell = await box(page, `#tablet ${ROW} [data-part="identifier"]`)
+    const link = await box(page, `#tablet ${ROW} a`)
+    const below = await box(page, `#tablet ${ROW} [data-part="below"]`)
+    expect([link.y >= cell.y, below.y >= link.y + link.height, below.y + below.height <= cell.y + cell.height, end(below) <= end(cell)]).toEqual([true, true, true, true])
+  })
+
+  it('data-table/tablet: on paper, all the columns show, and the table goes back to the tablet layout', async ({ expect }) => {
+    // The app gives the tablet layout to the second table.
+    const page = await client.open({ width: 900, only: ['tablet', 'tabletNarrow'] })
+    for (const id of ['tablet', 'tabletNarrow']) {
+      const headers = () => page.locator(`#${id} thead th`).allTextContents()
+      expect(await headers(), id).not.toContain('Date')
+      await page.emulateMedia({ media: 'print' })
+      await expect.poll(headers, SLOW).toEqual(['Invoice', 'Client', 'Date', 'Status', 'Total', 'Actions'])
+      expect(await page.locator(`#${id} [data-part="below"]`).count(), id).toBe(0)
+      await page.emulateMedia({ media: 'screen' })
+      await expect.poll(headers, SLOW).not.toContain('Date')
+    }
+  })
+
+  it('data-table/tablet: the link of a row keeps the focus when the tablet turns, and after a print', async ({ expect }) => {
+    const page = await client.open({ width: 900, only: ['tablet'] })
+    const link = page.locator(`#tablet ${ROW}`).nth(2).locator('a')
+    const below = () => page.locator('#tablet [data-part="below"]').count()
+    const focused = () => link.evaluate((a) => a === document.activeElement)
+    await link.focus()
+    for (const [change, back] of [
+      [() => page.setViewportSize({ width: 1180, height: 720 }), () => page.setViewportSize({ width: 900, height: 720 })],
+      [() => page.emulateMedia({ media: 'print' }), () => page.emulateMedia({ media: 'screen' })],
+    ] as const) {
+      await change()
+      await expect.poll(below, SLOW).toBe(0)
+      expect(await focused()).toBe(true)
+      await back()
+      await expect.poll(below, SLOW).toBe(6)
+      expect(await focused()).toBe(true)
+    }
+  })
+
+  it('data-table/tablet: a status below the identifier keeps the size of its badge, and the skeleton has the height of the row', async () => {
+    const page = await client.open({ width: 900, only: ['statusRows', 'statusRowsTouch'] })
+    const heights = (id: string, part: string) => page.locator(`#${id} [data-part="${part}"]`).evaluateAll((all) => [...new Set(all.map((e) => e.getBoundingClientRect().height))])
+    const before = [await heights('statusRows', 'row'), await heights('statusRowsTouch', 'row')]
+    for (const [i, id] of (['statusRows', 'statusRowsTouch'] as const).entries()) {
+      expect((await box(page, `#${id} [data-part="below"] [data-mono="badge"]`)).height).toBe([22, 26][i])
+      expect(before[i]).toHaveLength(1)
+      expect(before[i]?.[0]).toBeGreaterThan(44)
+    }
+    await load(page, 'loading')
+    await page.waitForSelector('#statusRowsTouch [data-part="skeleton"]')
+    expect([await heights('statusRows', 'skeleton'), await heights('statusRowsTouch', 'skeleton')]).toEqual(before)
+  })
+
+  it('data-table/tablet-sort: with the keyboard, the Sort menu sorts by the date that has no header', async ({ expect }) => {
+    const page = await client.open({ width: 900, only: ['tablet'] })
+    const first = () => page.locator(`#tablet ${ROW} a`).first().textContent()
+    expect(await first()).toBe('INV-105')
+    const button = page.locator('#tablet').getByRole('button', { name: 'Sort' })
+    await button.focus()
+    await page.keyboard.press('Enter')
+    const item = page.getByRole('menuitem', { name: 'Date, ascending' })
+    await item.waitFor()
+    await item.focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(first, SLOW).toBe('INV-100')
+    await expect.poll(() => button.evaluate((el) => el === document.activeElement), SLOW).toBe(true)
+  })
+
+  it('data-table/match-sign: the mark has a fill and a line, a selected row keeps it, and the columns keep their width', async () => {
+    const page = await client.open({ only: ['marks', 'marksLight'] })
+    for (const id of ['marks', 'marksLight']) {
+      const widths = () => page.locator(`#${id} thead th`).evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width))
+      const before = await widths()
+      await page.locator(`#${id} input[type="search"]`).fill('inv')
+      const mark = `#${id} ${ROW} [data-part="match"]`
+      await page.waitForSelector(mark)
+      // The browser has no kerning between the two parts of a text: the difference is 1 px or less.
+      for (const [i, width] of (await widths()).entries()) expect(Math.abs(width - (before[i] as number)), id).toBeLessThanOrEqual(1)
+      const accent = await token(page, id, 'accent')
+      expect([await style(page, mark, 'background-color'), await style(page, mark, 'color'), await style(page, mark, 'font-weight')]).toEqual([
+        await token(page, id, 'accent-soft'), await token(page, id, 'fg-strong'), await style(page, `#${id} ${ROW} a`, 'font-weight'),
+      ])
+      expect(await style(page, mark, 'box-shadow')).toContain(`${accent} 0px -2px 0px 0px inset`)
+      // On a selected row, the fill of the row is on the same surface. The line still shows.
+      await page.locator(`#${id} ${ROW} [role="checkbox"]`).first().click()
+      await page.waitForSelector(`#${id} ${ROW}[data-selected]`)
+      expect(await style(page, `#${id} ${ROW}[data-selected] [data-part="match"]`, 'box-shadow')).toContain(`${accent} 0px -2px`)
+    }
+  })
+
+  it('data-table/match-sign: with forced colors, the mark has the colors of the system', async () => {
+    const page = await client.open({ only: ['marks'] })
+    await page.locator('#marks input[type="search"]').fill('inv')
+    await page.waitForSelector('#marks [data-part="match"]')
+    await forceColors(page)
+    const system = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.cssText = 'color:MarkText;background-color:Mark'
+      const { color, backgroundColor } = getComputedStyle(probe)
+      return [color, backgroundColor]
+    })
+    expect([await style(page, '#marks [data-part="match"]', 'color'), await style(page, '#marks [data-part="match"]', 'background-color')]).toEqual(system)
+  })
+
+  it('data-table/minus: the sign is on the line of its number, in the list and below the identifier, also for a number that is wider than its line', async () => {
+    const page = await client.open({ width: 1000, only: ['minusList', 'minusTablet'] })
+    for (const [id, widths, amounts] of [['minusList', [240, 300, 330, 360, 375, 390, 412], 24], ['minusTablet', [420, 560, 640, 700, 768, 820, 850], 12]] as const) {
+      const found = await page.locator(`#${id}`).evaluate(async (root, all) => {
+        const top = (node: Text, at: number) => {
+          const range = document.createRange()
+          range.setStart(node, at)
+          range.setEnd(node, at + 1)
+          return range.getBoundingClientRect().top
+        }
+        const wrong: string[] = []
+        let count = 0
+        for (const width of all) {
+          root.style.width = `${width}px`
+          await (window as unknown as Settled).settled()
+          for (const bdi of root.querySelectorAll('bdi bdi')) {
+            const node = bdi.firstChild as Text
+            if (!/^\u2212[$\u20ac]/.test(node.data)) continue
+            count += 1
+            const line = bdi.parentElement?.closest('bdi')?.parentElement as Element
+            const isOut = bdi.getBoundingClientRect().right > line.getBoundingClientRect().right + 1
+            if (top(node, 0) !== top(node, 1) || isOut) wrong.push(`${width}: ${node.data}`)
+          }
+        }
+        return { wrong, count }
+      }, widths)
+      expect(found, id).toEqual({ wrong: [], count: amounts * widths.length })
+    }
+  })
+
+  it('data-table/minus: a copy of the rows has a hyphen as the sign of each number, also from above the table, as a text and as cells, and the screen keeps its sign', async ({ expect }) => {
+    const page = await client.open({ only: ['minus'] })
+    await page.evaluate(() => {
+      const sink = document.body.appendChild(document.createElement('textarea'))
+      sink.id = 'sink'
+      sink.addEventListener('paste', ({ clipboardData }) => {
+        const cells = new DOMParser().parseFromString(clipboardData?.getData('text/html') ?? '', 'text/html').querySelectorAll('th, td')
+        Object.assign(window, { pasted: [clipboardData?.getData('text/plain').trim(), [...cells].map((cell) => cell.textContent)] })
+      })
+    })
+    const texts = () => page.locator(`#minus ${ROW} bdi`).allTextContents()
+    const shown = ['INV-100', '5 \u2212 3 boxes', '\u22124', '\u2212$9.00', 'INV-101', '5 \u2212 3 boxes', '\u22124', '\u2212\u20ac108.50']
+    expect(await texts()).toEqual(shown)
+    /** Selects from the start of a text to a place in the last amount, and copies it. */
+    const copy = async (from: number, end: number) => {
+      const before = await page.evaluate(([first, at]) => {
+        ;(document.activeElement as HTMLElement).blur()
+        const all = [...document.querySelectorAll('#minus tbody bdi')].map((bdi) => bdi.firstChild as Text)
+        getSelection()?.setBaseAndExtent(all.at(first) as Text, 0, all.at(-1) as Text, at)
+        return getSelection()?.toString()
+      }, [from, end] as const)
+      await page.keyboard.press('ControlOrMeta+c')
+      await expect.poll(texts, SLOW).toEqual(shown)
+      expect(await page.evaluate(() => getSelection()?.toString())).toBe(before)
+      await page.locator('#sink').click()
+      await page.keyboard.press('ControlOrMeta+v')
+      return page.evaluate(() => (window as unknown as { pasted: [string, string[]] }).pasted)
+    }
+    // The sign of the subtraction is a text of the app: it stays.
+    const [text, cells] = await copy(4, 8)
+    expect(text).toBe('INV-101\t5 \u2212 3 boxes\t-4\t-\u20ac108.50')
+    expect(cells.filter(Boolean)).toEqual(['INV-101', '5 \u2212 3 boxes', '-4', '-\u20ac108.50'])
+    // A part of one number.
+    expect((await copy(7, 5))[0]).toBe('-\u20ac108')
+    // The selection starts above the table: a drag from the title, and Select all.
+    await page.evaluate(() => document.querySelector('#minus')?.insertAdjacentHTML('beforebegin', '<h2 id="title">Refunds</h2>'))
+    for (const way of ['drag', 'all']) {
+      await page.fill('#sink', '')
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+      if (way === 'all') await page.keyboard.press('ControlOrMeta+a')
+      else {
+        const [start, end] = [await box(page, '#title'), await box(page, `#minus ${ROW}:last-child td:last-child`)]
+        await page.mouse.move(start.x + 1, start.y + start.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(end.x + end.width - 3, end.y + end.height / 2, { steps: 10 })
+        await page.mouse.up()
+      }
+      await page.keyboard.press('ControlOrMeta+c')
+      await expect.poll(texts, SLOW).toEqual(shown)
+      await page.locator('#sink').click()
+      await page.keyboard.press('ControlOrMeta+v')
+      const [all] = await page.evaluate(() => (window as unknown as { pasted: [string] }).pasted)
+      expect([way, all.includes('Refunds'), all.split(/\s+/).filter((word) => /^\W+\d/.test(word))]).toEqual([way, true, ['-4', '-$9.00', '-4', '-\u20ac108.50']])
+    }
+  })
+
+  it('data-table/minus: a copy changes no text of an editor in a cell, also of a disabled one, and the table can be in an editor', async ({ expect }) => {
+    const page = await client.open({ only: ['minus'] })
+    const during = await page.evaluate(() => {
+      const amount = [...document.querySelectorAll('#minus tbody bdi')].at(-1) as HTMLElement
+      const cell = amount.closest('td') as HTMLElement
+      cell.insertAdjacentHTML('beforeend', '<div contenteditable>\u22125</div><div contenteditable="false">\u22126</div>')
+      // An editor gives this attribute to a table that is a part of its text.
+      document.querySelector('#minus')?.setAttribute('contenteditable', 'false')
+      getSelection()?.selectAllChildren(cell)
+      // Only the event: the other tests use the clipboard.
+      cell.dispatchEvent(new ClipboardEvent('copy', { bubbles: true }))
+      return [amount.textContent, ...[...cell.querySelectorAll('[contenteditable]')].map((editor) => editor.textContent)]
+    })
+    expect(during).toEqual(['-\u20ac108.50', '\u22125', '\u22126'])
+  })
+
+  it('data-table/current-year: on paper, a date of the current year has its year, one time', async () => {
+    const page = await client.open({ only: ['years'] })
+    const year = new Date().getFullYear()
+    expect(await page.locator('#years time').allTextContents()).toEqual(['1 Jan', `1 Jan ${year - 1}`])
+    /** The text that shows: the text of the page, or the full date of the paper. */
+    const shown = () =>
+      page.locator('#years time bdi').evaluateAll((dates) =>
+        dates.map((date) => {
+          const paper = getComputedStyle(date, '::before').content
+          return (paper === 'none' ? '' : paper.slice(1, -1)) + (date as HTMLElement).innerText
+        }),
+      )
+    expect(await shown()).toEqual(['1 Jan', `1 Jan ${year - 1}`])
+    await page.emulateMedia({ media: 'print' })
+    expect(await shown()).toEqual([`1 Jan ${year}`, `1 Jan ${year - 1}`])
   })
 
   it('data-table/pages: with no footer, the container has the only line below the last row', async () => {
