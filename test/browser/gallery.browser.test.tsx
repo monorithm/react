@@ -263,7 +263,8 @@ describe('Gallery in Chrome', () => {
     page.on('request', (r) => asked.push(new URL(r.url()).pathname))
     await page.evaluate(() => {
       const spacer = document.createElement('div')
-      spacer.style.height = '6000px'
+      // When Chrome finds that the connection is slow, for example on a busy computer, it loads a photo from more than 8000 px.
+      spacer.style.height = '20000px'
       document.body.prepend(spacer)
       ;(window as unknown as { mount: (count: number, props: object) => void }).mount(6, { first: true })
     })
