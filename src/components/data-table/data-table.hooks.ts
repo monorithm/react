@@ -1,6 +1,7 @@
 // The hooks of the Data table: the values that the app can control, the choice of the columns, the box that
 // scrolls, and the long press.
-import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { yearOf } from './data-table.format'
 
 /** A value that the app controls, or a value that the component keeps. */
 export function useControlled<T>(value: T | undefined, initial: T, onChange: ((next: T) => void) | undefined): [T, (next: T) => void] {
@@ -30,6 +31,25 @@ export function keepHidden(key: string, hidden: readonly string[]): void {
   } catch {
     // No storage: the choice applies only to this visit.
   }
+}
+
+/** A table can stay open for a long time. The year is read again when the user comes back to the page. */
+const onShow = (read: () => void) => {
+  document.addEventListener('visibilitychange', read)
+  return () => document.removeEventListener('visibilitychange', read)
+}
+
+/**
+ * The current year in the calendar and in the time zone of the table (data-table/current-year). The server and the first
+ * render of the hydration use `now`, the time of the server. With no value, the result is null, and each date has its year:
+ * the page can come from a server in a different year. Thus the server and the browser always write the same text.
+ */
+export function useCurrentYear(locale: Intl.LocalesArgument, timeZone?: string, now?: Date | number): string | null {
+  return useSyncExternalStore(
+    onShow,
+    () => yearOf(Date.now(), locale, timeZone),
+    () => (now === undefined ? null : yearOf(new Date(now).getTime(), locale, timeZone)),
+  )
 }
 
 /** The header cells that stay at the start side: the checkbox, and the identifier. */
