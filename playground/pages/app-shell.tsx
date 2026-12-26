@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppBar } from '@monorithm/react/components/app-bar'
-import { AppShell, type AppShellGroup, AppShellPageHead, AppShellToggle } from '@monorithm/react/components/app-shell'
+import { AppShell, type AppShellGroup, AppShellPageHead, AppShellToggle, changePage } from '@monorithm/react/components/app-shell'
 import { AvatarButton } from '@monorithm/react/components/avatar'
 import { Breadcrumb } from '@monorithm/react/components/breadcrumb'
 import { Button } from '@monorithm/react/components/button'
@@ -79,7 +79,8 @@ function Shell({ detail = false }: { detail?: boolean }) {
       current={current}
       onSelect={(value, event) => {
         event.preventDefault()
-        setCurrent(value)
+        // Each sample is in a frame, thus the change is in the document of the frame.
+        changePage(() => setCurrent(value), event.currentTarget.ownerDocument)
       }}
       detail={detail}
       header={

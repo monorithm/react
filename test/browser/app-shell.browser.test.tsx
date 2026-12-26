@@ -489,7 +489,7 @@ describe.concurrent('App shell in Chrome', { timeout: 60_000 }, () => {
     await page.evaluate(() => window.show({ content: 'many' }))
     expect(await parts(), 'app-shell/page-actions').toEqual([0, 16, 0])
     await page.evaluate(() => window.show({ content: 'tools' }))
-    await page.setViewportSize({ width: 1280, height: 700 })
+    await page.setViewportSize({ width: 1184, height: 700 })
     expect((await parts())[1], 'app-shell/page-actions').toBeLessThan(0)
     // With a large text, the same actions leave more than one third of the width, but less than 14 times the text size.
     await withLargeText(page, async () => expect(await parts(), 'app-shell/page-actions').toEqual([0, 16, 0]))

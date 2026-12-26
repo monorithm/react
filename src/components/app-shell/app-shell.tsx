@@ -10,7 +10,8 @@ import { TabBar, type TabBarDestination, type TabBarDestinations } from '../tab-
 import { IconSidebar } from '@monorithm/react/icons'
 import { cx } from '@monorithm/react/lib/cx'
 import { FOCUS } from '@monorithm/react/lib/row'
-import { focusContent, useShellFocus, useTabBarHeight } from './app-shell.hooks'
+import { focusContent, useBarHeights, useShellFocus } from './app-shell.hooks'
+import { PAGE_MOTION, usePageMotion } from './app-shell.page-motion'
 import { body, contents, headers, main, mainBottoms, rails, SCROLL, shell, sidebars, skip, tabBar, toggle, tops } from './app-shell.variants'
 
 /** A destination: the same data as a destination of the Tab bar. */
@@ -78,6 +79,9 @@ const ShellContext = createContext<ShellState | null>(null)
  * The frame of an app. Use one shell for all the screens, for example in the layout of the router. The state of the toggle and
  * the scroll position of the bars then stay. When a different screen opens, the content gets the focus of the old screen
  * (app-shell/new-screen). The app can then move it to a better place.
+ *
+ * To show the motion of a change of the page, make the change with changePage, or with a router or React and the type `mono-page`
+ * (app-shell/page-motion).
  */
 export function AppShell({
   label,
@@ -110,7 +114,6 @@ export function AppShell({
   const navigationId = `${base}-navigation`
   const root = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLElement>(null)
-  const bar = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current as HTMLDivElement, [])
   const [own, setOwn] = useState(defaultCollapsed)
   const collapsed = collapsedProp ?? own
@@ -133,13 +136,17 @@ export function AppShell({
   )
 
   useShellFocus(root, content, current, detail)
-  useTabBarHeight(bar, hasTabBar)
+  useBarHeights(root, `${Boolean(header)} ${Boolean(phoneHeader)} ${hasTabBar}`)
+  usePageMotion(content, current, hasTabBar)
 
   return (
     <ShellContext value={state}>
       {/* The document scrolls, thus this rule is for the document. React keeps one copy of it in the head. */}
       <style href="mono-app-shell-scroll" precedence="mono">
         {SCROLL}
+      </style>
+      <style href="mono-app-shell-page" precedence="mono">
+        {PAGE_MOTION}
       </style>
       <div {...native} ref={root} data-mono="app-shell" className={cx(shell, tops[header ? 'header' : phoneHeader ? 'phone' : 'none'], className)}>
         <a
@@ -179,7 +186,7 @@ export function AppShell({
           </main>
         </div>
         {hasTabBar ? (
-          <div ref={bar} data-part="tab-bar" className={tabBar}>
+          <div data-part="tab-bar" className={tabBar}>
             {/* app-shell/tab-bar-list: the types cannot count the destinations of the groups. */}
             <TabBar {...navigation} label={label} destinations={inTabBar as unknown as TabBarDestinations} primary={primary} />
           </div>
