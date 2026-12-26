@@ -378,14 +378,14 @@ describe('Tab bar', () => {
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Home' }))
   })
 
-  it('tab-bar/text-size: the label has the tab label size; the system text size and the large content viewer are platform rules (review)', () => {
+  it('tab-bar/text-size: the label has the size that stops at 130 % (measured in Chrome); the large content viewer is a rule for the platforms that have one', () => {
     render(<Bar />)
     const label = screen.getByRole('link', { name: 'Home' }).querySelector('[data-part="label"]') as HTMLElement
     expect(label.className).toContain('text-mono-tab-label')
     expect(clause('tab-bar/text-size')?.level).toBe('MUST')
   })
 
-  it('tab-bar/motion: the color and the weight change in 150 ms; the cross-fade of the content is for the app (measured in Chrome)', () => {
+  it('tab-bar/motion: the color and the weight change in 150 ms; the App shell gives the cross-fade of the content (measured in Chrome)', () => {
     render(<Bar />)
     const link = screen.getByRole('link', { name: 'Home' })
     expect(link.className).toContain('var(--mono-duration-fast)')

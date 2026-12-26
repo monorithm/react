@@ -5,8 +5,10 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
+import { misfits } from './fits'
 import { box, style } from './harness'
 import { expectOwnScroll, forceColors, styles } from './navigation'
+import { withLargeText } from './text'
 
 const sample = `
 import { NavigationRail } from '@monorithm/react/components/navigation-rail'
@@ -95,6 +97,15 @@ describe('Navigation rail in Chrome', () => {
     expect((await box(page, inside('touch', 4, 'label'))).height).toBeGreaterThan(label.height)
     expect((await box(page, inside('touch', 4, 'label'))).width).toBeLessThanOrEqual(60)
     expect(await page.locator(bar('touch')).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  })
+
+  it('navigation-rail/text-size: with a text of 200 %, the label and the count stop at 130 %, and the full label shows', async () => {
+    await withLargeText(page, async () => {
+      expect(await styles(page, [inside('touch', 1, 'label'), 'font-size'], [inside('touch', 1, 'label'), 'line-height'], [`${item('touch', 3)} [data-mono="badge"]`, 'font-size'])).toEqual(['14.3px', '19.5px', '14.3px'])
+      expect((await box(page, bar('touch'))).width).toBe(72)
+      expect(await misfits(page, bar('touch'))).toEqual([])
+      expect(await page.locator('#touch').getByRole('link', { name: 'Notifications of the account, New items' }).count()).toBe(1)
+    })
   })
 
   it('navigation-rail/current: the selected fill in a shape of 44 by 28 px, and the strong weight', async () => {
