@@ -6,6 +6,7 @@ import { createRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
@@ -200,6 +201,10 @@ describe('RadioGroup', () => {
     expect(screen.getByRole('radiogroup', { name: 'Delivery method (optional)' })).toBeTruthy()
     rerender(<Delivery label="Livraison" optional optionalLabel="(facultatif)" />)
     expect(screen.getByRole('radiogroup', { name: 'Livraison (facultatif)' })).toBeTruthy()
+  })
+
+  it('radio-group/error: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <Delivery {...props} />)
   })
 
   it.each(['list', 'cards'] as const)('radio-group/error: the error replaces the help text and marks each available option (%s)', async (variant) => {

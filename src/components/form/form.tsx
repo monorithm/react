@@ -24,6 +24,7 @@ import { treeOf, useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { cx } from '@monorithm/react/lib/cx'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { ActionBar } from '../action-bar/action-bar'
@@ -152,7 +153,13 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
   const phone = useMediaQuery(media.belowTablet)
 
   const [errors, setErrors] = useState(NO_ERRORS)
+  // form/press: the errors that the fields get. An error that goes away also waits for the end of the press.
+  const steady = useSteady(errors)
   const [problems, setProblems] = useState(NO_PROBLEMS)
+  // form/press: the summary moves the fields. It can come during a press, because it takes the focus. But it does not become
+  // shorter.
+  const before = useSteady(problems)
+  const listed = before.length > problems.length ? before : problems
   const [sending, setSending] = useState(false)
   // form/loading: a send is in progress, also before the next render.
   const busy = useRef(false)
@@ -509,11 +516,11 @@ export function Form<Errors extends { readonly [Name in keyof Errors]?: string |
       className={cx(formRoot, className)}
     >
       <MomentProvider onMoment={onMoment}>
-        {problems.length > 0 ? (
-          <FormSummary ref={summary} problems={problems} title={summaryLabel(problems.filter((problem) => problem.field).length)} />
+        {listed.length > 0 ? (
+          <FormSummary ref={summary} problems={listed} title={summaryLabel(listed.filter((problem) => problem.field).length)} />
         ) : null}
         <div data-part="fields" className={formFields}>
-          {typeof children === 'function' ? children(errors) : children}
+          {typeof children === 'function' ? children(steady) : children}
         </div>
       </MomentProvider>
       <ActionBar

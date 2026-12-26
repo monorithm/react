@@ -20,6 +20,7 @@ import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useFocusExit } from '@monorithm/react/hooks/use-focus-exit'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { IconError } from '@monorithm/react/icons'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { fieldError, fieldHelp, fieldLabel, fieldLabelText, fieldMessageIcon, fieldOptional } from '../text-field/text-field.variants'
@@ -149,7 +150,7 @@ export function OptionGroup({
   defaultValue,
   onValueChange,
   help,
-  error,
+  error: newError,
   optional = false,
   optionalLabel = '(optional)',
   disabled = false,
@@ -190,6 +191,8 @@ export function OptionGroup({
   }
   useLayoutEffect(readDirection, [])
 
+  // option-group/error: an error that the app changes at the blur waits for the end of the press.
+  const error = useSteady(newError)
   // option-group/moment and option-group/disabled: a disabled group shows its cause and no error.
   const invalid = !disabled && Boolean(error)
   useErrorMoment(emit, invalid)

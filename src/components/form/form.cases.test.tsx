@@ -522,7 +522,7 @@ describe('the summary', () => {
   it('form/summary: a field of the language with no error text shows its counter, and not its help', async () => {
     render(
       <Form onSubmit={send()}>
-        <RichTextEditor label="Description" name="story" limit={10} defaultValue="A text that is too long" help="Tell the size." />
+        <RichTextEditor label="Description" name="story" limit={10} defaultValue="A text that is too long" help="Tell the size." messages={{ overLimit: () => '' }} />
       </Form>,
     )
     await save()
@@ -532,6 +532,16 @@ describe('the summary', () => {
     document.querySelector('[data-mono="rich-text-editor"] [data-part="count"]')?.remove()
     await save()
     expect(rows()).toEqual(['Description '])
+  })
+
+  it('form/summary: a text over its limit shows its error in the row and at the field', async () => {
+    render(
+      <Form onSubmit={send()}>
+        <RichTextEditor label="Description" name="story" limit={10} defaultValue="A text that is too long" help="Tell the size." />
+      </Form>,
+    )
+    await save()
+    expect([shown(), rows()]).toEqual([['13 characters over the limit'], ['Description 13 characters over the limit']])
   })
 
   it('form/summary: the row has the text that the field shows, also when only the text changes', async () => {

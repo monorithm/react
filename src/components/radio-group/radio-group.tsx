@@ -10,6 +10,7 @@ import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { focusOption, useFocusRef } from '@monorithm/react/hooks/use-focus-ref'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { RadioGroupContext, type RadioGroupVariant } from './radio-group.context'
 import { radioGroupLabel, radioGroupMessage, radioGroupName, radioGroupOptional, radioGroupVars } from './radio-group.variants'
 
@@ -59,7 +60,7 @@ export function RadioGroup({
   label,
   variant = 'list',
   help,
-  error,
+  error: newError,
   optional,
   optionalLabel = '(optional)',
   value,
@@ -92,6 +93,8 @@ export function RadioGroup({
     setFound(focusOption(group.current)?.getAttribute('aria-checked') === 'true')
   })
   useFocusRef(ref, () => focusOption(group.current))
+  // radio-group/error: an error that the app changes at the blur waits for the end of the press.
+  const error = useSteady(newError)
   const text = disabled && disabledReason ? disabledReason : help
   const problem = disabled ? undefined : error
   // radio-group/moment: the error emits one moment, in the frame in which it shows.

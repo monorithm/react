@@ -7,6 +7,7 @@ import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { Dialog } from '../dialog'
 import { FileUpload, type FileUploadProps, isFileUploadComplete } from './file-upload'
@@ -582,6 +583,16 @@ describe('FileUpload', () => {
     expect(spoken()).toContain('front.jpg is at position 2 of 4.')
   })
 
+  it('file-upload/announce: while a dialog is open above the page, the live region in the dialog tells the result of an upload', async () => {
+    const { group } = setup()
+    await drop(group(), file('a.jpg'))
+    render(<Dialog open title="Delete this order?" description="It goes away." confirmLabel="Delete" cancelLabel="Cancel" onConfirm={() => undefined} />)
+    await run('a.jpg').ready()
+    expect(spoken()).not.toContain('ready')
+    expect(await within(screen.getByRole('alertdialog')).findByText('a.jpg is ready.')).toBeTruthy()
+    expect(spoken()).not.toContain('ready')
+  })
+
   it('file-upload/moment: the moments of a refused file, of a result, and of a new position', async () => {
     const { group, sent } = setup({ defaultValue: three })
     await drop(group(), file('back.jpg', 18_000_000), file('list.docx', 10, 'application/msword'), file('a.jpg'), file('b.jpg'))
@@ -768,6 +779,10 @@ describe('FileUpload', () => {
     expect(await violations(container)).toEqual([])
     rerender(<FileUpload label="Photos" error="Add a photo." disabled disabledReason="The post is closed." onUpload={onUpload} />)
     expect([described(), group.hasAttribute('aria-invalid'), part('error')]).toEqual([['The post is closed.'], false, null])
+  })
+
+  it('file-upload/form: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <FileUpload label="Photos" onUpload={onUpload} {...props} />)
   })
 
   it('file-upload/form: onFocus and onBlur tell about the group, not about each file', async () => {

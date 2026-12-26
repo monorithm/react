@@ -298,7 +298,6 @@ export function DateRangePicker(props: DateRangePickerProps) {
       aria-describedby={props['aria-describedby']}
       aria-required={required || undefined}
       aria-disabled={focus.held || undefined}
-      invalid={Boolean(props.error) && !disabled}
       dim={disabled}
       disabled={focus.off}
       text={
@@ -408,7 +407,6 @@ function RangePresets({ label, on, className, children }: PresetsProps) {
 
 interface TriggerProps extends Omit<ComponentProps<'button'>, 'value' | 'defaultValue' | 'ref'> {
   ref: Ref<HTMLElement>
-  invalid: boolean
   /** The look of a disabled field, also while the trigger keeps the focus. */
   dim?: boolean
   text: ReactNode
@@ -420,7 +418,7 @@ interface TriggerProps extends Omit<ComponentProps<'button'>, 'value' | 'default
  * Base UI Field gives it the id for the label and the description: the help text or the error. Field knows inputs, thus the
  * button drops the properties that only an input has.
  */
-function RangeTrigger({ invalid, dim, text, ...props }: TriggerProps) {
+function RangeTrigger({ dim, text, ...props }: TriggerProps) {
   return (
     <Field.Control
       {...(props as ComponentProps<typeof Field.Control>)}
@@ -432,7 +430,6 @@ function RangeTrigger({ invalid, dim, text, ...props }: TriggerProps) {
             type="button"
             role="combobox"
             data-part="trigger"
-            data-invalid={invalid ? '' : undefined}
             data-disabled={dim ? '' : undefined}
             className={rangeTrigger}
           >

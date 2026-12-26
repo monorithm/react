@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { useErrorMoment } from './use-error-moment'
+import { useErrorMoment, useMessageMoment } from './use-error-moment'
 
 function Field({ emit, error }: { emit: (moment: string) => void; error?: string }) {
   useErrorMoment(emit, Boolean(error))
@@ -37,5 +37,13 @@ describe('useErrorMoment', () => {
     const { rerender } = render(<Field emit={first} />)
     rerender(<Field emit={second} error="Type a number." />)
     expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1])
+  })
+
+  it('useMessageMoment also emits the moment warning, and one moment for each change of the two', () => {
+    const emit = vi.fn()
+    const Message = ({ shown }: { shown: 'error' | 'warning' | null }) => (useMessageMoment(emit, shown), null)
+    const { rerender } = render(<Message shown="warning" />)
+    for (const shown of ['error', 'error', 'warning', null, 'warning'] as const) rerender(<Message shown={shown} />)
+    expect(emit.mock.calls.flat()).toEqual(['error', 'warning', 'warning'])
   })
 })

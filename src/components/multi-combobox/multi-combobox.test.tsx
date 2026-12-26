@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -808,5 +809,9 @@ describe('MultiCombobox', () => {
     expect(part('help')).toBeNull()
     expect(input().getAttribute('aria-invalid')).toBe('true')
     expect(part('error')?.textContent).toBe('Select one region or more')
+  })
+
+  it('multi-combobox/error: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <Regions {...props} />)
   })
 })

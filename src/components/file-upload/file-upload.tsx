@@ -3,12 +3,14 @@
 // tokens and the geometry of the contract give the look (file-upload.variants.ts, components.css).
 import { Button as Base } from '@base-ui/react/button'
 import { type DragEvent, type FocusEvent, type ReactNode, type Ref, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useLiveLines } from '@monorithm/react/contexts/announcer-context'
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFocusRef } from '@monorithm/react/hooks/use-focus-ref'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useKeptFocus } from '@monorithm/react/hooks/use-kept-focus'
 import { IconError, IconPlus, IconUpload } from '@monorithm/react/icons'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 import { Button } from '../button/button'
@@ -94,7 +96,7 @@ export function FileUpload({
   accept = 'image/*,video/*',
   limits: given,
   help,
-  error,
+  error: newError,
   optional = false,
   optionalLabel = '(optional)',
   disabled = false,
@@ -127,6 +129,8 @@ export function FileUpload({
   // file-upload/announce: each text is a new line, thus a screen reader reads each one. The old lines go away.
   const [spoken, setSpoken] = useState<{ key: number; text: string }[]>([])
   const announce = useCallback((text: string) => setSpoken((lines) => [...lines.slice(-3), { key: (lines.at(-1)?.key ?? 0) + 1, text }]), [])
+  // An upload can end while a modal surface is open above the page. Then the announcer of the app tells it in the surface.
+  const { told, regions } = useLiveLines(rootRef, spoken)
 
   const host: QueueHost = { accept, limits, messages, upload: onUpload, change: onValueChange, announce, emit }
   const latest = useRef(host)
@@ -264,6 +268,8 @@ export function FileUpload({
   const problems = [...refused.map((i) => ({ key: i.id, text: i.message })), ...(notice ? [{ key: 'notice', text: notice }] : [])]
 
   const values = sequence.flatMap(({ state, value }) => (state === 'ready' && (typeof value === 'string' || typeof value === 'number') ? [String(value)] : []))
+  // file-upload/form: an error that the app changes at the blur waits for the end of the press.
+  const error = useSteady(newError)
   const invalid = !disabled && Boolean(error)
   // file-upload/moment
   useErrorMoment(emit, invalid)
@@ -379,10 +385,9 @@ export function FileUpload({
         </span>
       ) : null}
       <span aria-live="polite" aria-relevant="additions" data-part="announcer" className="sr-only">
-        {spoken.map(({ key, text }) => (
-          <span key={key}>{text}</span>
-        ))}
+        {spoken.map(({ key, text }) => (told.has(key) ? null : <span key={key}>{text}</span>))}
       </span>
+      {regions}
     </div>
   )
 

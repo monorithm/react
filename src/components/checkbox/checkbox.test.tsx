@@ -1,11 +1,12 @@
 // The tests of the Checkbox. Each name starts with the id of a clause of ir/contracts/checkbox.json. The browser test
 // (test/browser/choices.browser.test.tsx) measures the clauses that jsdom cannot compute.
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import { type MomentEvent } from '@monorithm/react/lib/moments'
@@ -219,6 +220,28 @@ describe('Checkbox', () => {
     expect(screen.getByRole('checkbox').getAttribute('aria-invalid')).toBe('true')
     rerender(<Checkbox label="Terms" error="Accept the terms to continue" disabled disabledReason="Not possible in this view" />)
     expect(screen.getByRole('checkbox', { description: 'Not possible in this view' }).hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it('checkbox/error: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <Checkbox label="Terms" {...props} />)
+  })
+
+  it.each(['comes', 'goes'])('checkbox/error: one press on a link in the help text or in the error operates, when the error %s at the blur', async (way) => {
+    const onClick = vi.fn((event: { preventDefault: () => void }) => event.preventDefault())
+    const text = (
+      <a href="#terms" onClick={onClick}>
+        Read the terms
+      </a>
+    )
+    function App() {
+      const [isWrong, setIsWrong] = useState(way === 'goes')
+      return <Checkbox label="Terms" help={text} error={isWrong ? <b>{text}</b> : undefined} onBlur={() => setIsWrong(way === 'comes')} />
+    }
+    render(<App />)
+    act(() => screen.getByRole('checkbox').focus())
+    await userEvent.click(screen.getByRole('link'))
+    expect(onClick).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(document.querySelectorAll('[data-part="error"]')).toHaveLength(way === 'comes' ? 1 : 0))
   })
 
   it('checkbox/error: axe finds no violation with an error', async () => {

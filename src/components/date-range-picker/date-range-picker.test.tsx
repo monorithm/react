@@ -8,6 +8,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
+import { expectSteadyError } from '@monorithm/react/test/error-at-blur'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
@@ -780,5 +781,9 @@ describe('Date range picker', () => {
     expect(part('help')).toBeNull()
     expect(trigger().hasAttribute('data-invalid')).toBe(true)
     expect(document.getElementById(trigger().getAttribute('aria-describedby') ?? '')?.textContent).toBe('Select the dates')
+  })
+
+  it('date-range-picker/error: an error that the app changes at the blur waits for the end of the press', async () => {
+    await expectSteadyError((props) => <Period {...props} />)
   })
 })

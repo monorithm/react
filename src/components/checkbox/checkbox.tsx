@@ -9,6 +9,7 @@ import { DESCRIPTION, LABEL, LINE, ROW, ROW_INNER, TEXT } from '@monorithm/react
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 
 export interface CheckboxProps {
   /** The name of the option. */
@@ -51,7 +52,7 @@ export interface CheckboxProps {
 export function Checkbox({
   label,
   help,
-  error,
+  error: newError,
   disabledReason,
   checked,
   defaultChecked,
@@ -82,6 +83,8 @@ export function Checkbox({
     // checkbox/reset: the state of a parent checkbox comes from its options.
     resets: mixed === undefined,
   })
+  // checkbox/error: an error that the app changes at the blur waits for the end of the press.
+  const error = useSteady(newError)
   const text = disabled && disabledReason ? disabledReason : help
   const problem = disabled ? undefined : error
   // checkbox/moment: the error emits one moment, in the frame in which it shows.

@@ -7,6 +7,7 @@ import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useErrorMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFieldValue } from '@monorithm/react/hooks/use-field-value'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 import { DESCRIPTION, LABEL, TEXT } from '@monorithm/react/lib/row'
 import { switchKnob, switchRow, switchTrack, switchVars } from './switch.variants'
 
@@ -48,7 +49,7 @@ export interface SwitchProps {
 export function Switch({
   label,
   help,
-  error,
+  error: newError,
   disabledReason,
   checked,
   defaultChecked,
@@ -68,6 +69,8 @@ export function Switch({
   const messageId = useId()
   const row = useRef<HTMLLabelElement>(null)
   const [on, setOn] = useFieldValue(row, { value: checked, defaultValue: defaultChecked, empty: false, onChange: onCheckedChange, form })
+  // switch/error: an error that the app changes at the blur waits for the end of the press.
+  const error = useSteady(newError)
   const text = disabled && disabledReason ? disabledReason : help
   const problem = disabled ? undefined : error
   // switch/moment: the error emits one moment, in the frame in which it shows.
