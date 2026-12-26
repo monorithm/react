@@ -352,6 +352,8 @@ export const itemSelect = {
   place: 'flex w-(--mono-size-control-unit) shrink-0',
   box: "[&>span]:[--mono-checkbox-row-gap:0px] [&_[role=checkbox]]:z-1 after:absolute after:inset-0 after:content-['']",
 } as const
+/** The two words of the button that starts and ends the selection. They share one cell: the button keeps its width. */
+export const selectWords = 'grid [&>*]:col-start-1 [&>*]:row-start-1'
 /** The actions are over the target of the item. */
 export const itemActions = 'relative z-1 flex shrink-0 items-center'
 /** The footer of the list layout: the range, and Load more in its center. */

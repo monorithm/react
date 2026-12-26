@@ -725,6 +725,35 @@ describe.concurrent('DataTable in Chrome', () => {
     await page.waitForSelector('#list [data-row="INV-158"][data-selected]')
   })
 
+  it('data-table/long-press: Done has the place and the size of Select, thus the toolbar does not move', async () => {
+    // With reduced motion, the button does not become smaller at the press.
+    const page = await client.open({ width: 390, hasTouch: true, reducedMotion: 'reduce', only: ['list'] })
+    page.setDefaultTimeout(5_000)
+    const button = (name: string) => page.locator('#list').getByRole('button', { name, exact: true })
+    const places = async (name: string) => [await button(name).boundingBox(), await box(page, '#list [data-part="toolbar"]'), (await box(page, '#list [data-row="INV-159"]')).y]
+    /** Each word: if the user sees it, and if its letters are at the center of the button. */
+    const words = (name: string) =>
+      button(name).evaluate((own) => {
+        const middle = (element: Element) => {
+          const letters = document.createRange()
+          letters.selectNodeContents(element)
+          const { left, right } = (element === own ? own : letters).getBoundingClientRect()
+          return (left + right) / 2
+        }
+        return ['Select', 'Done'].map((word) => {
+          const text = [...own.querySelectorAll('span')].find((span) => !span.childElementCount && span.textContent === word)!
+          return [word, text.checkVisibility({ visibilityProperty: true }), Math.abs(middle(text) - middle(own)) < 1]
+        })
+      })
+    const before = await places('Select')
+    expect(await words('Select')).toEqual([['Select', true, true], ['Done', false, true]])
+    await button('Select').tap()
+    expect(await places('Done')).toEqual(before)
+    expect(await words('Done')).toEqual([['Select', false, true], ['Done', true, true]])
+    await button('Done').tap()
+    expect(await places('Select')).toEqual(before)
+  })
+
   it('data-table/row: in the list, a press at the center of the checkbox gets the checkbox, and not the target of the item', async () => {
     const page = await client.open({ width: 390, hasTouch: true, only: ['list'] })
     await page.locator('#list').getByRole('button', { name: 'Select', exact: true }).click()
