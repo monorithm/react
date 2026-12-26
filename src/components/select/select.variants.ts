@@ -148,8 +148,8 @@ export const selectOptionName = [
   // select/disabled-option: the disabled opacity. The description stays readable: it tells why.
   'in-data-[disabled]:opacity-(--mono-opacity-disabled)',
 ].join(' ')
-/** The description of an option: the small size and the muted text color. */
-export const selectDescription = 'text-mono-small text-mono-fg-muted'
+/** The description of an option: the small size and the muted text color. On the selected fill, that color has a contrast of less than 4.5 to 1. */
+export const selectDescription = 'text-mono-small not-in-data-[highlighted]:text-mono-fg-muted in-data-[highlighted]:text-mono-fg-2'
 /** The check: the icon size of the density and the accent color, at the end side (select/selected-sign). */
 export const selectCheck = [
   'inline-flex size-(--mono-size-icon) shrink-0 items-center justify-center text-mono-accent [&>svg]:size-full',
