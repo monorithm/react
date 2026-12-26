@@ -5,6 +5,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { createRef, type MouseEvent, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { violations } from '@monorithm/react/test/axe'
 import { contract as loadContract } from '@monorithm/react/test/contract'
@@ -12,7 +14,7 @@ import { watchFeedback } from '@monorithm/react/test/watch-feedback'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { DataTable, type DataTableAmount, type DataTableColumn, type DataTableProps, dataTableParams, dataTableView } from '.'
-import { formatAmount, formatDate } from './data-table.format'
+import { formatAmount, formatDate, formatNumber, yearOf } from './data-table.format'
 import { sortRows } from './data-table.model'
 
 const contract = loadContract('data-table')
@@ -92,8 +94,15 @@ const announced = () => part('announcer')?.textContent
 const range = () => part('range')?.textContent?.replace('\u2013', '-')
 const column = (index: number) => [...document.querySelectorAll('tbody tr')].map((tr) => tr.children[index]?.textContent)
 
-beforeEach(() => window.localStorage.clear())
-afterEach(() => vi.useRealTimers())
+beforeEach(() => {
+  window.localStorage.clear()
+  // Only the clock stops. The timers operate as usual.
+  vi.setSystemTime('2026-10-28T12:00:00Z')
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('DataTable', () => {
   it('the tests cover each MUST and NEVER clause of the contract', () => {
@@ -130,7 +139,7 @@ describe('DataTable', () => {
     const { container } = render(<Invoices rows={invoices(3)} layout="list" />)
     expect(screen.queryByRole('table')).toBeNull()
     const items = within(screen.getByRole('list', { name: 'Invoices' })).getAllByRole('listitem')
-    expect(items.map((i) => i.textContent)).toContain('INV-101Status: SentClient: Caf\u00e9 Central \u00b7 Date: 2 Jan 2026 \u00b7 Items: 7Total: \u20ac19.50')
+    expect(items.map((i) => i.textContent)).toContain('INV-101Status: SentClient: Caf\u00e9 Central \u00b7 Date: 2 Jan \u00b7 Items: 7Total: \u20ac19.50')
     expect(await violations(container)).toEqual([])
   })
 
@@ -379,6 +388,50 @@ describe('DataTable', () => {
     expect(keys()).toEqual(['INV-101'])
   })
 
+  it('data-table/search: a letter with a stroke, and two letters in one, match their plain letters', async () => {
+    const user = userEvent.setup()
+    const names = ['\u0141\u00f3d\u017a', 'S\u00f8rby', 'Weststra\u00dfe', 'Harbor']
+    render(<Invoices rows={invoices(4).map((r, i) => ({ ...r, client: names[i] ?? null }))} />)
+    for (const [query, key] of [['lodz', 'INV-100'], ['SORBY', 'INV-101'], ['strasse', 'INV-102'], ['\u0142\u00d3dz', 'INV-100']]) {
+      await user.clear(search())
+      await user.type(search(), query as string)
+      expect(keys(), query).toEqual([key])
+    }
+  })
+
+  it.each(['table', 'list'] as const)('data-table/match-sign: in the %s layout, a mark shows the part that the search finds, in the original text', async (layout) => {
+    const user = userEvent.setup()
+    const status = (r: Invoice) => <b>{`${r.client} office`}</b>
+    const own: DataTableColumn<Invoice>[] = [
+      { ...(columns[0] as DataTableColumn<Invoice>), code: true } as DataTableColumn<Invoice>,
+      ...columns.slice(1, 2),
+      { id: 'cell', header: 'Cell', type: 'text', value: (r) => r.client, cell: status },
+      { id: 'other', header: 'Other', type: 'text', value: (r) => r.client, searchable: false },
+    ]
+    const { container } = render(<Invoices rows={invoices(4)} columns={own} layout={layout} />)
+    const marks = () => parts('match').map((e) => [e.closest<HTMLElement>('[data-row]')?.dataset.row, e.localName, e.textContent])
+    expect(marks()).toEqual([])
+    await user.type(search(), 'cafe')
+    // The cell of the app, and the column that the search does not read, have no mark.
+    expect(marks()).toEqual([['INV-101', 'mark', 'Caf\u00e9']])
+    expect(document.querySelector('[data-row="INV-101"]')?.textContent).toContain('Caf\u00e9 Central')
+    // The identifier has a mark too, and its link keeps its name.
+    await user.clear(search())
+    await user.type(search(), 'inv-10')
+    expect(marks()).toHaveLength(4)
+    expect(screen.getByRole('link', { name: 'INV-102' })).toBeTruthy()
+    // The search finds the full query, thus one word of it has no mark.
+    await user.clear(search())
+    await user.type(search(), 'lake hotel')
+    expect(marks()).toEqual([['INV-103', 'mark', 'Lake Hotel']])
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('data-table/match-sign: with remote, the server finds the rows, and each word of the query has a mark', () => {
+    render(<Invoices rows={invoices(2)} remote={{ total: 2 }} defaultView={{ search: 'office 100' }} />)
+    expect(parts('match').map((e) => e.textContent)).toEqual(['100', 'Office'])
+  })
+
   it('data-table/first-page: a change of the search, the status, the sort, or the page size gives the first page', async () => {
     const user = userEvent.setup()
     render(<Invoices />)
@@ -500,6 +553,123 @@ describe('DataTable', () => {
     expect(headers()).toContain('Invoice')
   })
 
+  describe('in the tablet layout', () => {
+    /** The date is below the identifier, and the client has no place. */
+    const compact = columns.map((c) => ({ ...c, place: c.id === 'date' ? { tablet: 'below' } : c.id === 'client' ? { tablet: 'none' } : undefined }) as DataTableColumn<Invoice>)
+    const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent)
+    /** A window of this width. */
+    const windowOf = (width: number, print = false) =>
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === 'print' ? print : !(print && query.startsWith('screen')) && width < Number(/width < (\d+)px/.exec(query)?.[1] ?? 0),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+
+    it('data-table/tablet: from 768 px to 1023 px, a column goes below the identifier or away, and the default changes nothing', async () => {
+      const all = ['Invoice', 'Client', 'Date', 'Status', 'Items', 'Total']
+      for (const [width, list, expected] of [[1024, compact, all], [1023, compact, ['Invoice', 'Status', 'Items', 'Total']], [768, compact, ['Invoice', 'Status', 'Items', 'Total']], [900, columns, all]] as const) {
+        windowOf(width)
+        const { unmount } = render(<Invoices rows={invoices(2)} columns={list} />)
+        expect(headers(), `${width} px`).toEqual(expected)
+        expect(parts('below').map((e) => e.textContent), `${width} px`).toEqual(expected.length === 4 ? ['Date: 2 Jan', 'Date: 1 Jan'] : [])
+        unmount()
+      }
+      windowOf(900)
+      const { container } = render(<Invoices rows={invoices(2)} columns={compact} />)
+      // The line is in the cell of the identifier, and it is not a part of the link.
+      expect(part('below')?.closest('[data-part="identifier"]')).toBeTruthy()
+      expect(screen.getByRole('link', { name: 'INV-101' }).textContent).toBe('INV-101')
+      expect(await violations(container)).toEqual([])
+    })
+
+    it('data-table/tablet: the first column always has its column, a value that is not there shows a dash, and the list keeps its own places', () => {
+      const own = compact.map((c, i) => ({ ...c, place: i === 0 ? { tablet: 'none' } : c.id === 'date' ? { list: 'none', tablet: 'below' } : c.place }) as DataTableColumn<Invoice>)
+      const rows = [{ ...(invoices(1)[0] as Invoice), date: null }]
+      const { rerender } = render(<Invoices rows={rows} columns={own} layout="tablet" />)
+      expect(headers()[0]).toBe('Invoice')
+      expect(part('below')?.textContent).toBe('Date: \u2013No value')
+      rerender(<Invoices rows={invoices(1)} columns={own} layout="list" />)
+      const item = screen.getByRole('listitem').textContent
+      expect([item?.includes('Date'), item?.includes('Client: Harbor Office')]).toEqual([false, true])
+      // On paper, and with the layout "table", all the columns show.
+      rerender(<Invoices rows={invoices(1)} columns={own} layout="table" />)
+      expect(headers()).toHaveLength(6)
+      windowOf(900, true)
+      rerender(<Invoices rows={invoices(1)} columns={own} />)
+      expect(headers()).toHaveLength(6)
+      // Also when the app gives the tablet layout.
+      rerender(<Invoices rows={invoices(1)} columns={own} layout="tablet" key="paper" />)
+      expect(headers()).toHaveLength(6)
+    })
+
+    it('data-table/tablet: the identifier is the only link of a row, and the short name of the row', () => {
+      const linked = compact.map((c) => (c.id === 'client' ? { ...c, href: () => '#client', place: { tablet: 'below' } } : c) as DataTableColumn<Invoice>)
+      const { rerender } = render(<Invoices rows={invoices(1)} columns={linked} layout="tablet" />)
+      const row = () => screen.getByRole('rowheader') as HTMLTableCellElement
+      expect([row().textContent, row().abbr]).toEqual(['INV-100Client: Harbor Office \u00b7 Date: 1 Jan', 'INV-100'])
+      expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['INV-100'])
+      // With its own column, the client has its link, and the row header has no other text.
+      rerender(<Invoices rows={invoices(1)} columns={linked} layout="table" />)
+      expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['INV-100', 'Harbor Office'])
+      expect([row().textContent, row().abbr]).toEqual(['INV-100', ''])
+    })
+
+    it.each([
+      ['date', '1 Jan 2020'],
+      ['total', '\u2212\u20ac1,234.50'],
+      ['items', '\u22121,234'],
+      ['status', 'Paid'],
+    ])('data-table/tablet, data-table/role: the short name of the row and the names of its controls have the text of the identifier: %s', (id, text) => {
+      const own = [...compact.filter((c) => c.id === id), ...compact.filter((c) => c.id === 'client')].map((c) => (c.id === 'client' ? { ...c, place: { tablet: 'below' } } : c) as DataTableColumn<Invoice>)
+      const rows = [{ ...(invoices(1)[0] as Invoice), status: 'paid', date: '2020-01-01', items: -1234, total: { minor: -123450, currency: 'EUR' } }]
+      render(<Invoices rows={rows} columns={own} layout="tablet" selectable rowActions={() => ({ items: [{ label: 'Delete', onSelect: () => undefined }] })} />)
+      const row = screen.getByRole('rowheader') as HTMLTableCellElement
+      expect([row.textContent, row.abbr]).toEqual([`${text}Client: Harbor Office`, text])
+      expect(screen.getByRole('checkbox', { name: `Select ${text}` })).toBeTruthy()
+      expect(screen.getByRole('button', { name: `Actions for ${text}` })).toBeTruthy()
+    })
+
+    it('data-table/tablet: the Columns menu hides the line below the identifier, and it has no column that has no place', async () => {
+      const user = userEvent.setup()
+      const own = compact.map((c) => (c.id === 'items' ? { ...c, place: { tablet: 'none' } } : c) as DataTableColumn<Invoice>)
+      const { unmount } = render(<Invoices rows={invoices(2)} columns={own} layout="tablet" />)
+      await user.click(button('Columns'))
+      expect((await screen.findAllByRole('menuitemcheckbox')).map((i) => i.textContent)).toEqual(['Date'])
+      await user.click(screen.getByRole('menuitemcheckbox', { name: 'Date' }))
+      expect(parts('below')).toEqual([])
+      unmount()
+      const none = own.map((c) => (c.id === 'date' ? { ...c, place: { tablet: 'none' } } : c) as DataTableColumn<Invoice>)
+      render(<Invoices rows={invoices(2)} columns={none} layout="tablet" />)
+      expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull()
+    })
+
+    it('data-table/tablet: the skeleton of the identifier has two lines, as the rows have', () => {
+      const { rerender } = render(<Invoices state="loading" columns={compact} layout="tablet" />)
+      const shapes = () => part('skeleton')?.querySelector('td')?.querySelectorAll('[data-part="shape"]').length
+      expect(shapes()).toBe(2)
+      rerender(<Invoices state="loading" columns={columns} layout="tablet" />)
+      expect(shapes()).toBe(1)
+    })
+
+    it('data-table/tablet-sort: the Sort menu sorts by a column with no header, and the caption tells the sort', async () => {
+      const user = userEvent.setup()
+      const { unmount } = render(<Invoices rows={invoices(3)} columns={compact} layout="tablet" />)
+      expect(headers()).not.toContain('Date')
+      const sort = button('Sort')
+      expect(document.getElementById(sort.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Invoices. Sorted by Date, descending')
+      await user.click(sort)
+      expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Date, descending', 'Date, ascending', 'Total, descending', 'Total, ascending'])
+      await user.click(screen.getByRole('menuitem', { name: 'Date, ascending' }))
+      expect(keys()).toEqual(['INV-100', 'INV-101', 'INV-102'])
+      expect(document.querySelector('caption')?.textContent).toBe('Invoices. Sorted by Date, ascending')
+      expect(document.querySelectorAll('[aria-sort]')).toHaveLength(0)
+      unmount()
+      // Each of these columns has its header: the menu is not necessary.
+      render(<Invoices rows={invoices(3)} layout="tablet" />)
+      expect(screen.queryByRole('button', { name: 'Sort' })).toBeNull()
+    })
+  })
+
   it('data-table/values: the locale changes the format of an amount, not its currency or its decimals', () => {
     expect(formatAmount({ minor: 123450, currency: 'EUR' }, 'en-GB')).toBe('\u20ac1,234.50')
     expect(formatAmount({ minor: 123450, currency: 'EUR' }, 'de-DE').replace(/\s/g, ' ')).toBe('1.234,50 \u20ac')
@@ -512,6 +682,79 @@ describe('DataTable', () => {
     expect(formatDate('2026-10-28', 'en-GB')?.text).toBe('28 Oct 2026')
     render(<Invoices rows={[{ ...(invoices(1)[0] as Invoice), total: null }]} />)
     expect(column(5)).toEqual(['\u2013No value'])
+  })
+
+  it('data-table/minus: a negative number and a negative amount have the true minus sign, in each locale', () => {
+    expect(formatAmount({ minor: -123450, currency: 'EUR' }, 'en-GB')).toBe('\u2212\u20ac1,234.50')
+    expect(formatAmount({ minor: -500, currency: 'EUR' }, 'he')).toContain('\u200e\u2212')
+    expect([formatNumber(-5, 'en'), formatNumber(-0.12, 'de', { style: 'percent' })]).toEqual(['\u22125', '\u221212\u00a0%'])
+    render(<Invoices rows={[{ ...(invoices(1)[0] as Invoice), items: -3, total: { minor: -1950, currency: 'EUR' } }]} />)
+    expect([column(4), column(5)]).toEqual([['\u22123'], ['\u2212\u20ac19.50']])
+    // Zero has no sign, also when it comes from a rounded number.
+    expect([formatAmount({ minor: -0, currency: 'EUR' }, 'en-GB'), formatNumber(-0, 'sv'), formatNumber(-0.4, 'ar-EG', { maximumFractionDigits: 0 })]).toEqual(['\u20ac0.00', '0', '\u0660'])
+    // A small fall is not a rise, also when the app asks for a sign before each number.
+    expect([-0.004, 0.05, -0.05].map((value) => formatNumber(value, 'en', { style: 'percent', signDisplay: 'always' }))).toEqual(['0%', '+5%', '\u22125%'])
+  })
+
+  it('data-table/current-year: a date of the current year has no year, in the table and in the list, and a format of the app keeps it', () => {
+    const rows = ['2026-10-28', '2025-10-28', '2027-01-01'].map((date, i) => ({ ...(invoices(1)[0] as Invoice), id: `INV-${i}`, date }))
+    const dates = () => [...document.querySelectorAll('time')].map((e) => e.textContent)
+    const { rerender } = render(<Invoices rows={rows} defaultView={{}} />)
+    expect(dates()).toEqual(['28 Oct', '28 Oct 2025', '1 Jan 2027'])
+    rerender(<Invoices rows={rows} defaultView={{}} layout="list" />)
+    expect(dates()).toEqual(['28 Oct', '28 Oct 2025', '1 Jan 2027'])
+    // The machine and the paper have the full date.
+    const [first] = document.querySelectorAll('time')
+    expect([first?.dateTime, first?.querySelector('bdi')?.dataset.full]).toEqual(['2026-10-28', '28 Oct 2026'])
+    const long = columns.map((c) => (c.type === 'date' ? { ...c, format: { dateStyle: 'medium' } as const } : c))
+    rerender(<Invoices rows={rows} defaultView={{}} columns={long} />)
+    expect(dates()).toEqual(['28 Oct 2026', '28 Oct 2025', '1 Jan 2027'])
+  })
+
+  it('data-table/current-year: the calendar of the locale and the time zone of the table give the year', () => {
+    const show = (value: string | Date, locale: string, timeZone?: string) =>
+      formatDate(value, locale, undefined, { timeZone, year: yearOf(Date.now(), locale, timeZone) })?.text
+    // The Persian year 1405 starts on 21 March 2026.
+    expect(show('2026-03-21', 'fa-IR-u-nu-latn')).not.toContain('1405')
+    expect(show('2026-03-20', 'fa-IR-u-nu-latn')).toContain('1404')
+    // Year 8 of two eras of Japan.
+    expect(show('2026-01-08', 'ja-JP-u-ca-japanese')).not.toContain('\u5e74')
+    expect(show('1996-01-08', 'ja-JP-u-ca-japanese')).toContain('\u5e74')
+    // At this time, the new year is in Kiritimati, and the old year is in Accra.
+    vi.setSystemTime('2026-12-31T12:00:00Z')
+    const time = new Date('2026-12-31T12:00:00Z')
+    expect([show(time, 'en-GB', 'Pacific/Kiritimati'), show(time, 'en-GB', 'Africa/Accra')]).toEqual(['1 Jan', '31 Dec'])
+    expect([show('2026-12-31', 'en-GB', 'Pacific/Kiritimati'), show('2026-12-31', 'en-GB', 'Africa/Accra')]).toEqual(['31 Dec 2026', '31 Dec'])
+  })
+
+  it('data-table/current-year: the server and the browser write the same text, also in a different year and in a different time zone', async () => {
+    const row = { ...(invoices(1)[0] as Invoice), date: '2026-12-31T23:30:00Z' }
+    const text = (root: Element) => root.querySelector('time')?.textContent
+    /** The text of the server, the text of the hydration, and the text after it. The errors of the hydration must be none. */
+    const hydrate = async (props: Partial<DataTableProps<Invoice>>) => {
+      const app = <Invoices rows={[row]} timeZone="Africa/Accra" {...props} />
+      vi.setSystemTime('2026-12-31T23:59:00Z')
+      const root = document.createElement('div')
+      root.innerHTML = renderToString(app)
+      const server = text(root)
+      vi.setSystemTime('2027-01-01T00:01:00Z')
+      const errors: unknown[] = []
+      const mounted = await act(async () => hydrateRoot(root, app, { onRecoverableError: (error) => errors.push(error) }))
+      const after = text(root)
+      act(() => mounted.unmount())
+      return [server, after, errors.length]
+    }
+    // With no time of the server, the page can be from a different year. Thus each date has its year.
+    expect(await hydrate({})).toEqual(['31 Dec 2026', '31 Dec 2026', 0])
+    expect(await hydrate({ now: new Date('2026-12-31T23:59:00Z') })).toEqual(['31 Dec', '31 Dec 2026', 0])
+  })
+
+  it('data-table/current-year: a table that stays open gets the new year when the user comes back to the page', () => {
+    render(<Invoices rows={invoices(1)} />)
+    expect(document.querySelector('time')?.textContent).toBe('1 Jan')
+    vi.setSystemTime('2027-01-01T12:00:00Z')
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    expect(document.querySelector('time')?.textContent).toBe('1 Jan 2026')
   })
 
   it('data-table/values: the locale can be a list or a Locale object', () => {
