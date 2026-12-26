@@ -83,9 +83,10 @@ const text = [
 ].join(' ')
 export const texts = {
   // rich-text-editor/size: 480 px, or half of the screen on a touch device. Then the text scrolls. On paper, all of it shows.
+  // A box that does not scroll on paper keeps its place on the screen.
   field: [
     text,
-    'relative min-h-(--mono-rich-text-editor-text-min-height) max-h-(--rte-max) overflow-y-auto print:max-h-none',
+    'relative min-h-(--mono-rich-text-editor-text-min-height) max-h-(--rte-max) overflow-y-auto print:max-h-none print:overflow-visible',
     '[--rte-max:var(--mono-rich-text-editor-text-max-height)] pointer-coarse:[--rte-max:50dvh]',
   ].join(' '),
   screen: `${text} min-h-full`,
