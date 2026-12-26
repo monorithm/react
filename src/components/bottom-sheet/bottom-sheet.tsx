@@ -103,8 +103,15 @@ export interface BottomSheetModalProps extends CommonProps {
   closeLabel?: string
   /**
    * false: the sheet adds no history entry, thus the Back button does not close it (bottom-sheet/web-back). With an entry, a
-   * history.back() of the app also closes the open sheet first. The router does not get the step back that closes a sheet. In
-   * Chrome, this is true only if a component of this package loads before the router starts.
+   * history.back() of the app also closes the open sheet first.
+   *
+   * Use false for a sheet that asks the question of a guard, for example of useBlocker in React Router: "Leave the form?". The router
+   * is in the middle of a step then. A new entry stops this step, and it removes the page of the form from the history.
+   *
+   * The router does not get the step back that closes a sheet. In Chrome, this is true only if a component of this package loads
+   * before the router starts, for example FeedbackProvider around the app. If the router starts first, a guard asks the user one
+   * time more. In Next.js and React Router, a button that closes the sheet and opens a page then does not open the page if it loads
+   * for more than 500 ms. With `cacheComponents`, the router of Next.js always starts first.
    */
   history?: boolean
   /** The element of the portal. The default is the body. */
