@@ -83,8 +83,9 @@ export function useSystemInput(
     },
     onKeyDown: (event) => {
       typing.current = !event.altKey && /^(\p{Nd}|Arrow(Up|Down)|Backspace|Delete)$/u.test(event.key)
+      if (typing.current) textError.edit()
       // date-picker/not-permitted: Enter sends no form from an input that is in no form, thus the field shows its error here.
-      if (event.key === 'Enter' && wrong) textError.examine()
+      if (event.key === 'Enter') textError.examine()
     },
     onKeyUp: (event) => {
       // date-picker/not-permitted: the error goes away while the user corrects the date.
@@ -97,7 +98,7 @@ export function useSystemInput(
     },
     onBlur: () => {
       close()
-      if (wrong) textError.examine()
+      textError.examine()
     },
     className: `peer ${datePickerSystemInput}`,
   }

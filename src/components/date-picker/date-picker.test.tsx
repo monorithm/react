@@ -478,6 +478,82 @@ describe('Date picker', () => {
     expect([onSend.mock.calls.length, data(), part('error')]).toEqual([1, ['delivery=2026-10-27'], null])
   })
 
+  it.each([false, true])('date-picker/not-permitted: the error of the app does not come back at a key; it waits for the end of the edit (native: %s)', async (native) => {
+    const user = userEvent.setup()
+    const refused = 'We do not deliver on this date'
+    const page = (error?: string) => (
+      <>
+        <Delivery native={native} defaultValue="2026-10-27" error={error} />
+        <button type="button">Next</button>
+      </>
+    )
+    const { rerender } = render(page(refused))
+    const control = screen.getByLabelText<HTMLInputElement>('Delivery date')
+    const error = () => part('error')?.textContent
+    /** The keys of a keyboard on a native input: only the browser knows a part of a date. */
+    const write = async (text: string, iso: string) => {
+      if (!native) return type(user, text)
+      fireEvent.keyDown(control, { key: '2' })
+      Object.defineProperty(control, 'validity', { configurable: true, value: { badInput: iso === '' } })
+      fireEvent.change(control, { target: { value: iso } })
+      fireEvent.keyUp(control, { key: '2' })
+    }
+    expect(error()).toBe(refused)
+    await user.click(control)
+    await write('28 oc', '')
+    expect(error()).toBeUndefined()
+    await write('28 oct 2026', '2026-10-28')
+    expect([sent() ?? control.value, error()]).toEqual(['2026-10-28', undefined])
+    await user.click(screen.getByText('Next'))
+    await waitFor(() => expect(error()).toBe(refused))
+    // A new error of the app also waits.
+    rerender(page())
+    await user.click(control)
+    await write('29 oct 2026', '2026-10-29')
+    rerender(page(refused))
+    expect(error()).toBeUndefined()
+    await user.tab()
+    await waitFor(() => expect(error()).toBe(refused))
+  })
+
+  it.each([false, true])('date-picker/not-permitted: Enter ends the edit, and the error of the app shows (native: %s)', async (native) => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Delivery native={native} />)
+    const control = screen.getByLabelText<HTMLInputElement>('Delivery date')
+    await user.click(control)
+    if (native) {
+      fireEvent.keyDown(control, { key: '2' })
+      fireEvent.change(control, { target: { value: '2026-10-28' } })
+      fireEvent.keyUp(control, { key: '2' })
+    } else await type(user, '28 oct 2026')
+    rerender(<Delivery native={native} error="This day is full" />)
+    expect(part('error')).toBeNull()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(part('error')?.textContent).toBe('This day is full'))
+  })
+
+  it.each([false, true])('date-picker/not-permitted: the error of the app shows when the user moves away while the app saves the date (native: %s)', async (native) => {
+    const user = userEvent.setup()
+    const page = (props: Partial<DatePickerProps>) => (
+      <>
+        <Delivery native={native} {...props} />
+        <button type="button">Next</button>
+      </>
+    )
+    const { rerender } = render(page({}))
+    const control = screen.getByLabelText<HTMLInputElement>('Delivery date')
+    await user.click(control)
+    if (native) {
+      fireEvent.keyDown(control, { key: '2' })
+      fireEvent.change(control, { target: { value: '2026-10-28' } })
+    } else await type(user, '28 oct 2026')
+    // date-picker/disabled-focus: the field keeps the focus while the app disables it.
+    rerender(page({ disabled: true }))
+    await user.click(screen.getByText('Next'))
+    rerender(page({ error: 'This day is full' }))
+    await waitFor(() => expect(part('error')?.textContent).toBe('This day is full'))
+  })
+
   it('date-picker/reset: a reset removes a part of a date from a native input, but no key and no render of the app does it', async () => {
     const sample = (label: string) => (
       <Form>
@@ -662,6 +738,12 @@ describe('Date picker', () => {
     expect(day('2026-10-05').parentElement).toBe(day('2026-10-05').closest('[role="row"]')?.firstElementChild)
   })
 
+  it.each([['KZ', 'Monday'], ['IN', 'Sunday'], ['EG', 'Saturday']])('date-picker/locale: the first day is of the region %s, also when the platform does not know the language', (region, first) => {
+    // No platform has this language: the names are of the usual language.
+    const { weekdays, lang } = dateFormats(`xx-${region}`)
+    expect([weekdays[0]?.long, lang]).toEqual([first, new Intl.DateTimeFormat().resolvedOptions().locale])
+  })
+
   it('date-picker/locale: in a browser that does not know the week of a locale, Monday is the first day', () => {
     const Locale = Intl.Locale
     class Old extends Locale {
@@ -721,6 +803,13 @@ describe('Date picker', () => {
     // With a sign between the numbers, the placeholder shows the sequence. With no year number, it shows the sequence of ISO 8601.
     const letters = { day: 'DD', month: 'MM', year: 'YYYY' }
     expect([dateFormats('en-US', 'chinese').pattern(letters), dateFormats('ja-JP', 'chinese').pattern(letters)]).toEqual(['MM/DD/YYYY', 'YYYY-MM-DD'])
+  })
+
+  it.each(['chinese', 'dangi'])('date-picker/locale, date-picker/format: a language with no month names in the calendar %s has the usual language', (calendar) => {
+    for (const locale of ['de', 'es', 'it', 'ru', 'ar-EG', 'hi', 'en', 'zh-CN', 'ko', 'fr', 'pt-BR']) {
+      const formats = dateFormats(locale, calendar)
+      expect([locale, `${formats.date('2026-10-27')} ${formats.month('2026-10-27')}`]).toEqual([locale, expect.not.stringMatching(/\bM\d\d/)])
+    }
   })
 
   it('date-picker/other-calendar, date-picker/format: with no month numbers, the user types the month as a word, and the placeholder shows it', async () => {

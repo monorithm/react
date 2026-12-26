@@ -11,6 +11,7 @@ import { composes, dataOf, hasFocus, useEarlyText, useFieldFocus, useOpenList } 
 import { useTextError } from '../combobox/combobox.error'
 import { type ComboboxFieldProps, ComboboxFrame } from '../combobox/combobox.field'
 import { axesOf, NO_AXES } from '../combobox/combobox.popup'
+import { useOwnAttributes } from '../combobox/combobox.text'
 import { useSystemPicker } from '../select/select.native'
 import { Tooltip } from '../tooltip/tooltip'
 import { Calendar, viewOf } from './date-picker.calendar'
@@ -88,17 +89,17 @@ export function DatePicker(props: DatePickerProps) {
   }
   // date-picker/not-permitted: the error shows after the user moves away, and when the form sends. A date from the picker of
   // the system is complete: its error shows immediately.
-  const textError = useTextError({ root: focus.root, input, wrong, form })
+  // The error of the app is about the date that it got. It is not about a text with no date.
+  const textError = useTextError({ root: focus.root, input, wrong, error: typed && wrong ? undefined : props.error, form })
   const shows = textError.shown || (native && isWhole(typed?.iso))
   const own = wrong && shows ? state.problem(typed ? typed.iso : selected) : undefined
-  // The error of the app is about the date that it got. It is not about a text with no date.
-  const error = disabled ? undefined : typed && wrong ? own : (props.error || own)
+  const error = disabled ? undefined : textError.given || own
   /** The user ends the typing: a date shows with the month as a word, and a wrong text stays with its error. */
   const settle = () => {
-    // A text that is not a date stays while the field is disabled.
-    if (disabled) return
-    if (wrong) textError.examine()
-    else state.settle()
+    // A text that is not a date stays while the field is disabled, for example while the app saves the date.
+    if (disabled) return textError.rest()
+    textError.examine()
+    if (!wrong) state.settle()
   }
 
   const [axes, setAxes] = useState(NO_AXES)
@@ -133,6 +134,8 @@ export function DatePicker(props: DatePickerProps) {
     if (complete && (native || !hasFocus(early))) state.select(iso)
     else state.write(native && isWhole(iso) ? formats.date(iso) : early.value, iso)
   })
+  // The date picker of the system uses the language of the device.
+  useOwnAttributes(input, native ? {} : { lang: formats.lang, dir: formats.dir, placeholder: state.placeholder })
   const textInput: ComponentProps<typeof Field.Control> = {
     type: 'text',
     placeholder: state.placeholder,
@@ -141,6 +144,7 @@ export function DatePicker(props: DatePickerProps) {
     value: typed ? (typed.text ?? '') : shown,
     onChange: (event) => {
       const text = event.currentTarget.value
+      textError.edit()
       textError.clear()
       // date-picker/value: the date is always the date of the text. A text that is not a date gives no date.
       state.write(text, formats.parse(text))
