@@ -1,6 +1,7 @@
 // The focus of a component that goes away while the focus is in it, for example a banner that the user closes. The focus
 // never goes to the body. See also use-kept-focus.ts: there, a part of the component goes away.
-import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { treeOf } from './use-form-reset'
 import { FOCUSABLE } from './use-kept-focus'
 
 /** Gives the focus to a control that shows in the window. false: the control cannot get it. */
@@ -11,7 +12,8 @@ function focusControl(control: HTMLElement): boolean {
   const { innerWidth, innerHeight } = page.defaultView ?? window
   if (bottom < 0 || top > innerHeight || right < 0 || left > innerWidth) return false
   control.focus()
-  return page.activeElement === control
+  // In a shadow root, the active element of the page is only the host.
+  return treeOf(control).activeElement === control
 }
 
 /**
@@ -29,10 +31,10 @@ export function focusBox(box: HTMLElement): boolean {
     box.style.outlineStyle = 'none'
   }
   box.focus({ preventScroll: true })
-  const hasFocus = page.activeElement === box
+  const hasFocus = treeOf(box).activeElement === box
   const clean = () => {
     // The user goes to a different window: the box is still the active element, and it gets the focus after that.
-    if (hasFocus && page.activeElement === box && !page.hasFocus()) return
+    if (hasFocus && treeOf(box).activeElement === box && !page.hasFocus()) return
     end.abort()
     box.removeAttribute('tabindex')
     box.style.outlineStyle = outlineStyle
@@ -65,7 +67,7 @@ interface Place {
 function placeOf(element: HTMLElement): Place {
   const page = element.ownerDocument
   // The main content comes before the bars of the app: the nearest control after it can be a link of the tab bar.
-  const area = element.closest('dialog, [role="dialog"], [role="alertdialog"], main') ?? page
+  const area = element.closest('dialog, [role="dialog"], [role="alertdialog"], main') ?? treeOf(element)
   const controls = [...area.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((control) => !element.contains(control) && !control.contains(element))
   const next = controls.filter((control) => element.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING)
   const previous = controls.slice(0, controls.length - next.length).reverse()
@@ -96,33 +98,48 @@ function focusNear({ controls, boxes }: Place, byKey: boolean): void {
  *   a key.
  */
 export function useFocusAfter(ref: RefObject<HTMLElement | null>, near?: (element: HTMLElement, byKey: boolean) => HTMLElement | null | undefined): void {
+  // The strict mode of React runs the effects two times for a new component. The component does not go away then. The second
+  // run comes after the passive effects, in a later task when no event of the user made the component. In a view transition,
+  // the passive effects come after the animation, and the component can go away before them.
+  const isNew = useRef(true)
+  useEffect(() => {
+    queueMicrotask(() => {
+      isNew.current = false
+    })
+    return () => {
+      isNew.current = true
+    }
+  }, [])
   useLayoutEffect(() => {
     const element = ref.current
     // A control that got the focus from a key keeps :focus-visible, also when the user then presses it with a pointer.
     let pressed = false
     const end = new AbortController()
     for (const type of ['pointerdown', 'keydown']) element?.addEventListener(type, () => (pressed = type === 'pointerdown'), { capture: true, signal: end.signal })
-    // The strict mode of React runs this effect two times for a new component. The component does not go away then.
-    let isNew = true
-    queueMicrotask(() => {
-      isNew = false
-    })
     return () => {
       end.abort()
-      if (isNew) return
       const page = element?.ownerDocument
-      const lost = page?.activeElement
+      const lost = treeOf(element).activeElement
       if (!page || !lost || !element.contains(lost)) return
       const byKey = !pressed && lost.matches(':focus-visible')
       const place = placeOf(element)
-      stopRepeats(page)
-      // Before the change of the document: a parent that keeps its own focus sees that the focus is not lost.
-      // After a press with a pointer, the page does not move. An area can start above the window.
-      near?.(element, byKey)?.focus({ preventScroll: !byKey })
+      const next = near?.(element, byKey)
+      const move = () => {
+        stopRepeats(page)
+        // After a press with a pointer, the page does not move. An area can start above the window.
+        next?.focus({ preventScroll: !byKey })
+      }
+      // Before the change of the document: a parent that keeps its own focus sees that the focus is not lost. A new component
+      // possibly stays.
+      const waits = isNew.current
+      if (!waits) move()
       // After the change: the near element, and each control and box, can go away at the same time.
       queueMicrotask(() => {
-        const { activeElement, body } = page
-        if (element.isConnected || (activeElement && activeElement !== body)) return
+        const { body } = page
+        const isFree = () => !page.activeElement || page.activeElement === body
+        if (element.isConnected || !isFree()) return
+        if (waits) move()
+        if (!isFree()) return
         // The app can show new content in the place of the element, for example a list. Its first control is the nearest one.
         const box = place.boxes.find((one) => one.isConnected)
         const added = [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((control) => !place.controls.includes(control))

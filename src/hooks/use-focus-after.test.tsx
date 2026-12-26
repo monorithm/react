@@ -1,7 +1,8 @@
 import { act, render, screen } from '@testing-library/react'
-import { StrictMode, useLayoutEffect, useRef } from 'react'
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRoot } from 'react-dom/client'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { useFocusAfter, useFocusReturn } from './use-focus-after'
 
 const previous = (element: HTMLElement) => element.previousElementSibling as HTMLElement | null
@@ -40,6 +41,24 @@ describe('useFocusAfter', () => {
     expect(await removed((notice) => page(notice, true))).toBe(button('After'))
     document.body.replaceChildren()
     expect(await removed((notice) => page(notice, false))).toBe(button('Before'))
+  })
+
+  it('in a shadow root, the focus goes to the next control of this root', async () => {
+    const host = document.body.appendChild(document.createElement('div'))
+    onTestFinished(() => host.remove())
+    const root = host.attachShadow({ mode: 'open' })
+    const box = root.appendChild(document.createElement('div'))
+    const page = (notice: boolean) => (
+      <>
+        <button type="button">Before</button>
+        {notice ? <Notice name="Notice" /> : null}
+        <button type="button">After</button>
+      </>
+    )
+    const { rerender } = render(page(true), { container: box, baseElement: box })
+    ;(root.querySelectorAll('button')[1] as HTMLButtonElement).focus()
+    await act(async () => rerender(page(false)))
+    expect(root.activeElement?.textContent).toBe('After')
   })
 
   it('the element of the component comes first; if it goes away too, the focus goes to the page', async () => {
@@ -84,6 +103,26 @@ describe('useFocusAfter', () => {
     // The next removal is a real one.
     await act(async () => rerender(page(false)))
     expect(document.activeElement).toBe(button('Before'))
+  })
+
+  it('a new component that goes away before the end of its first effects also gives the focus on', async () => {
+    // In a view transition, React runs the passive effects of a new component only after the animation.
+    const page = (notice: boolean, near?: typeof previous) => (
+      <>
+        <button type="button">Before</button>
+        {notice ? <Notice name="Notice" near={near} /> : null}
+        <button type="button">After</button>
+      </>
+    )
+    for (const [near, name] of [[undefined, 'After'], [previous, 'Before']] as const) {
+      const { rerender, unmount } = render(page(true, near))
+      button('Notice').focus()
+      // This is the same task as the first render.
+      rerender(page(false, near))
+      await act(async () => {})
+      expect(document.activeElement).toBe(button(name))
+      unmount()
+    }
   })
 
   it('new content in the place of the component comes first, also when the box around the component goes away', async () => {
@@ -286,6 +325,57 @@ describe('useFocusAfter', () => {
     key('keyup')
     // A new key operates, and it can repeat.
     expect([key('keydown'), key('keydown', true), pressed.mock.calls.length]).toEqual([false, false, 2])
+  })
+})
+
+describe('useFocusAfter in the strict mode', () => {
+  it('a new component with autoFocus keeps the focus, also when it comes with no event of the user', async () => {
+    let runs = 0
+    function Late() {
+      const ref = useRef<HTMLDivElement>(null)
+      useFocusAfter(ref, previous)
+      useEffect(() => void (runs += 1), [])
+      return (
+        <div ref={ref}>
+          <button type="button">First</button>
+          <button type="button" autoFocus>
+            Second
+          </button>
+        </div>
+      )
+    }
+    function Page() {
+      const [shows, setShows] = useState(false)
+      useEffect(() => {
+        const timer = setTimeout(() => setShows(true), 5)
+        return () => clearTimeout(timer)
+      }, [])
+      return (
+        <>
+          <button type="button">Before</button>
+          {shows ? <Late /> : null}
+        </>
+      )
+    }
+    // Out of act, React runs the passive effects in a later task, as in an app.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    const box = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(box)
+    onTestFinished(async () => {
+      root.unmount()
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      box.remove()
+      vi.unstubAllGlobals()
+    })
+    root.render(
+      <StrictMode>
+        <Page />
+      </StrictMode>,
+    )
+    // The strict mode runs the effects two times. The focus has its last place one task after the second run.
+    await vi.waitFor(() => expect(runs).toBe(2), 5000)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(document.activeElement?.textContent).toBe('Second')
   })
 })
 
