@@ -5,6 +5,7 @@
 import { Field } from '@base-ui/react/field'
 import { Input } from '@base-ui/react/input'
 import {
+  type ClipboardEvent,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -48,12 +49,15 @@ import {
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
 import { graphemes } from '@monorithm/react/lib/graphemes'
+import { languageDirection } from '@monorithm/react/lib/language'
 import { useAfterPress } from '@monorithm/react/hooks/use-after-press'
 import { useEarlyText } from '@monorithm/react/hooks/use-early-text'
+import { useMessageMoment } from '@monorithm/react/hooks/use-error-moment'
 import { useFormReset } from '@monorithm/react/hooks/use-form-reset'
 import { useHeldFocus } from '@monorithm/react/hooks/use-held-focus'
 import { useHydrating } from '@monorithm/react/hooks/use-hydrating'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
+import { useSteady } from '@monorithm/react/hooks/use-steady'
 
 export type TextFieldVariant = 'single-line' | 'multi-line'
 
@@ -120,6 +124,12 @@ interface CommonProps {
   autoComplete?: AutoComplete
   /** The capitals. The default comes from the type. */
   autoCapitalize?: AutoCapitalize
+  /**
+   * The language of the value, if it is not the language of the page: "ja" (text-field/language). It gives the value its voice,
+   * its font, and its direction. The placeholder also gets them, because it is a sample of the value. The label, the help text,
+   * and the messages keep the language of the page.
+   */
+  lang?: string
   /** The locale of the number format of the counter and of an amount, for example "en-GH". The default is the locale of the platform. */
   locale?: Intl.LocalesArgument
   onFocus?: (event: FocusEvent<HTMLElement>) => void
@@ -202,6 +212,8 @@ export interface TextFieldRules {
   onText?: (text: string, isTyping: boolean) => void
   /** Called after the user ends an edit: at the blur, at Enter, and when the form sends. */
   onEditEnd?: () => void
+  /** Called when the user copies or cuts a part of the text. */
+  onClipboard?: (event: ClipboardEvent<HTMLElement>) => void
   /** false: a reset of the form does not change the text, because the other field does it. */
   resets?: boolean
   /** The hidden input that sends the value. It is in the root, thus a form finds the field of its name. */
@@ -211,7 +223,7 @@ export interface TextFieldRules {
 const asText = (text: string): unknown => text
 
 /** The Text field for the other fields of the language. An app uses TextField or MoneyField. */
-export function TextFieldBase({ current: fieldValue, toValue = asText, onText, onEditEnd, resets = true, hidden, ...props }: TextFieldProps & TextFieldRules) {
+export function TextFieldBase({ current: fieldValue, toValue = asText, onText, onEditEnd, onClipboard, resets = true, hidden, ...props }: TextFieldProps & TextFieldRules) {
   const {
     label,
     optional,
@@ -263,6 +275,13 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
   // The message on the screen. At the mount, it is the message of the app.
   const [shown, setShown] = useState<Shown>(() => visible({ error, warning }, {}))
   const shownRef = useRef(shown)
+  // text-field/press: a message that the app changes at the blur waits for the end of the press.
+  const steady = useSteady(shown)
+  // text-field/moment-error and text-field/moment-warning: in the frame in which the message shows, not at a new text of
+  // the same message. A disabled or a read-only field emits no moment (text-field/moment-disabled).
+  useMessageMoment((moment) => {
+    if (!disabled && !readOnly) emit(moment)
+  }, steady?.kind ?? null)
   // text-field/counter-count: during a composition, the counter keeps the count of the text before it.
   const [frozen, setFrozen] = useState<string | null>(null)
   const counted = frozen ?? text
@@ -293,9 +312,6 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
     if (same(n, prev)) return
     shownRef.current = n
     setShown(n)
-    // text-field/moment-error and text-field/moment-warning: in the frame in which the message shows, not at a new text of
-    // the same message. A disabled or a read-only field emits no moment (text-field/moment-disabled).
-    if (n && n.kind !== prev?.kind && !disabled && !readOnly) emit(n.kind)
   }
 
   /** The message now: from the app, else from the last validation. */
@@ -452,7 +468,7 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
   // text-field/counter: the counter shows only when the limit is near.
   const showCounter = limit !== undefined && count >= (multi && props.counterFrom !== undefined ? props.counterFrom : Math.ceil(limit * 0.9))
 
-  const message = disabled ? null : shown
+  const message = disabled ? null : steady
   const helpText = disabled && disabledReason ? disabledReason : help
   const invalid = message?.kind === 'error'
 
@@ -486,9 +502,12 @@ export function TextFieldBase({ current: fieldValue, toValue = asText, onText, o
     autoCapitalize: props.autoCapitalize ?? spec.autoCapitalize,
     autoCorrect: spec.plain ? 'off' : undefined,
     spellCheck: spec.plain ? false : undefined,
+    lang: props.lang,
     // text-field/direction-end: digits, phone numbers, and codes keep their left-to-right order.
-    dir: spec.ltr ? 'ltr' : undefined,
+    dir: spec.ltr ? 'ltr' : languageDirection(props.lang),
     onValueChange: change,
+    onCopy: onClipboard,
+    onCut: onClipboard,
     onFocus: (event: FocusEvent<HTMLElement>) => {
       follow(event)
       focused.current = true
