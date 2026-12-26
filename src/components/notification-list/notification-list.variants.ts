@@ -63,6 +63,8 @@ export const groupLabel = [
   'text-mono-caption font-mono-regular text-mono-fg-muted',
 ].join(' ')
 export const items = 'm-0 list-none p-0'
+/** A group and a notification. While the room opens or closes, it cuts the content, also a text for assistive technology only (notification-list/arrival-motion). */
+export const room = 'relative overflow-clip'
 
 /** The layout of a notification and of its shape while the list loads (notification-list/look). */
 export const rowLayout = [

@@ -12,9 +12,12 @@ export interface NotificationListItem {
   title: string
   /** The details, in a short text. */
   text?: string
-  /** The time for the reader, for example "10:24" or "Yesterday" (notification-list/time). */
+  /**
+   * The time for the reader, for example "10:24" or "Yesterday" (notification-list/time). For a recent time, use the result of
+   * `formatRecentTime(dateTime)` (notification-list/recent-time).
+   */
   time: string
-  /** The machine value of the time, for example "2026-11-15T10:24Z". */
+  /** The machine value of the time, for example "2026-11-15T10:24Z". With only a day, `formatRecentTime` gives no hours. */
   dateTime: string
   /** The user did not read it. The app changes it. */
   unread?: boolean

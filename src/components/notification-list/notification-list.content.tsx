@@ -11,6 +11,7 @@ import { EmptyState } from '../empty-state/empty-state'
 import { Skeleton, SkeletonShape } from '../progress/progress.skeleton'
 import { SegmentedControl } from '../segmented-control/segmented-control'
 import { type NotificationListData, shownGroups } from './notification-list.data'
+import { NotificationArea } from './notification-list.motion'
 import { NotificationRow, NotificationTarget } from './notification-list.row'
 import type { NotificationListContentProps, NotificationListFilter, NotificationListItem, NotificationListSeeAll } from './notification-list.types'
 import * as look from './notification-list.variants'
@@ -130,8 +131,8 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
           block={phone}
         />
       </div>
-      {/* The key: a new filter starts at the top of its list. */}
-      <div key={filter} data-part="scroll" className={look.scroll}>
+      {/* The key: a new filter starts at the top of its list. The first list and the empty state show with no motion. */}
+      <NotificationArea key={shown?.length ? filter : `${filter}-none`} ids={(shown ?? []).flatMap(({ items }) => items.map(({ id }) => id))} className={look.scroll}>
         {!shown ? (
           <Skeleton label={messages.loading} loading shapes={<Shapes />} />
         ) : shown.length === 0 ? (
@@ -145,14 +146,14 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
           )
         ) : (
           shown.map((group, index) => (
-            <div key={group.label} data-part="group">
+            <div key={group.label} data-part="group" className={look.room}>
               <Label id={`${id}-${index}`} data-part="group-label" className={look.groupLabel}>
                 {group.label}
               </Label>
               {/* The role: a list with no markers loses its role in one browser. */}
               <ul role="list" aria-labelledby={`${id}-${index}`} className={look.items}>
                 {group.items.map((item) => (
-                  <li key={item.id}>
+                  <li key={item.id} className={look.room}>
                     <NotificationRow item={item} unread={messages.unread} onOpen={open} />
                   </li>
                 ))}
@@ -160,7 +161,7 @@ export function NotificationContent({ data, title, level, phone, seeAll, close, 
             </div>
           ))
         )}
-      </div>
+      </NotificationArea>
       {seeAll ? (
         <div data-part="footer" className={look.footer}>
           <NotificationTarget

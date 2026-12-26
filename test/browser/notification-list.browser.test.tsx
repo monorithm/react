@@ -3,6 +3,7 @@
 // of a clause of the contract.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { transitionTime } from '@monorithm/react/lib/timing'
 import { type Client, openClient } from './bundle'
 import { box, entrance, style } from './harness'
 
@@ -22,6 +23,15 @@ beforeAll(async () => {
       touch: at(440, 80, 'data-density="touch"', 'width:400px'),
       page: at(20, 900, 'data-density="pointer"', 'width:300px;height:320px'),
       rtlList: at(860, 80, 'data-density="pointer" dir="rtl"', 'width:400px'),
+      moves: at(20, 20, 'data-density="pointer"', 'width:400px'),
+      still: at(440, 20, 'data-density="pointer" data-motion="reduced"', 'width:400px'),
+      low: at(860, 20, 'data-density="pointer"', 'width:400px'),
+      lowStill: at(20, 20, 'data-density="pointer" data-motion="reduced"', 'width:400px'),
+      high: 'data-density="pointer" style="width:400px;padding-top:300px"',
+      movingBell: at(700, 20),
+      below: 'data-density="pointer" style="width:400px"',
+      card: 'data-density="pointer" style="width:400px"',
+      beside: 'data-density="pointer"',
     },
     `
 import { useState } from 'react'
@@ -41,7 +51,72 @@ function Bell({ groups: first = many, ...props }) {
   return <NotificationBell groups={all} onItemOpen={({ id }) => read((i) => i.id === id)} onMarkAllRead={() => read(() => true)} seeAll={{ href: '#all' }} {...props} />
 }
 const list = (props) => <NotificationList groups={groups} onItemOpen={() => {}} onMarkAllRead={() => {}} {...props} />
+// The lists for the tests of the motion. change() gives a list the names of its notifications in each group, for example
+// { Today: 'a b' }. A name with a minus sign is a read one. change() stops each motion in the same task, and look() sets its
+// time. Thus a slow computer changes nothing.
+const lists = {}
+const stopped = new Set()
+const toItem = (name) => ({ id: name[0], title: name[0], time: '10:24', dateTime: '2026-11-15T10:24Z', unread: !name.endsWith('-') })
+const toGroups = (names) => names && Object.entries(names).map(([label, items]) => ({ label, items: items.split(' ').map(toItem) }))
+const areaOf = (id) => document.querySelector(id === 'movingBell' ? '[role="dialog"] [data-part="scroll"]' : '#' + id + ' [data-part="scroll"]')
+window.change = (id, names) => {
+  flushSync(() => lists[id](toGroups(names)))
+  const motions = areaOf(id).getAnimations({ subtree: true }).filter((motion) => !stopped.has(motion))
+  for (const motion of motions) {
+    motion.pause()
+    stopped.add(motion)
+  }
+  return motions.length
+}
+// Each notification from the top to the bottom, also the picture of one that went away.
+window.look = (id, time) => {
+  for (const motion of stopped) motion.currentTime = time
+  return [...areaOf(id).querySelectorAll('li')].map((row) => {
+    const styles = [row, row.parentElement.closest('[data-part="group"], [data-leaving]')].map((box) => getComputedStyle(box))
+    const shift = Math.max(...styles.map(({ translate }) => Number.parseFloat(translate.split(' ')[1] ?? 0)))
+    const { top, height } = row.getBoundingClientRect()
+    return { name: row.querySelector('bdi').textContent, gone: row.closest('[inert]') !== null, top: Math.round(top - shift), height: Math.round(height), opacity: styles[0].opacity * styles[1].opacity, shift }
+  })
+}
+// The clock of the browser goes on. The motion ends by itself.
+window.play = () => {
+  for (const motion of stopped) motion.play()
+  stopped.clear()
+}
+window.end = async () => {
+  await Promise.all([...stopped].map((motion) => (motion.finish(), motion.finished)))
+  stopped.clear()
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+}
+function Moving({ id, first, as: Shown = NotificationList, ...props }) {
+  const [groups, setGroups] = useState(() => toGroups(first))
+  lists[id] = setGroups
+  return <Shown groups={groups} onItemOpen={(item) => (window.opened = item.title)} onMarkAllRead={() => {}} {...props} />
+}
+const groupNames = { Today: 'a b', Earlier: 'c', Older: 'd' }
+const eight = { Today: 'a b c d e f g h' }
+const moving = {
+  moves: <Moving id="moves" first={groupNames} />,
+  still: <Moving id="still" first={groupNames} />,
+  low: <div style={{ height: 400 }}><Moving id="low" first={eight} /></div>,
+  lowStill: <div style={{ height: 400 }}><Moving id="lowStill" first={eight} /></div>,
+  high: <Moving id="high" first={{ ...eight, Earlier: 'i j k l m o p q' }} />,
+  movingBell: <Moving id="movingBell" as={NotificationBell} first={groupNames} />,
+  // A list below the content that the user reads.
+  below: <div style={{ padding: '2000px 0 1000px' }}><Moving id="below" first={groupNames} /></div>,
+  // The list scrolls in a card, and the page scrolls around the card.
+  card: <div style={{ height: 600, padding: '200px 0 2000px', boxSizing: 'content-box' }}><Moving id="card" className="h-full" first={{ Today: 'a b c d e f g h i j k l m o p q' }} /></div>,
+  // The list is next to the content that the user reads.
+  beside: (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', alignItems: 'start' }}>
+      <div>{Array.from({ length: 60 }, (_, n) => <p key={n} style={{ height: 40, margin: 0 }}>Line {n}</p>)}</div>
+      <Moving id="beside" first={eight} />
+    </div>
+  ),
+}
 const cells = {
+  // These lists cover the other cells. Thus they show only in a page that asks for them.
+  ...(window.only && moving),
   bell: <Bell />, long: <Bell messages={{ markAllRead: 'Marquer toutes les notifications comme lues' }} />, light: <Bell groups={groups} />, rtl: <Bell groups={groups} />, reduced: <Bell />,
   list: list(), touch: list(), rtlList: list({ unreadCount: 12, messages: { unreadFilter: (count) => '\\u062c\\u062f\\u064a\\u062f ' + count } }), page: list({ groups: many, className: 'h-full' }),
 }
@@ -79,6 +154,73 @@ function contrast(one: string, two: string): number {
   }
   const [high = 0, low = 0] = [light(one), light(two)].sort((a, b) => b - a)
   return (high + 0.05) / (low + 0.05)
+}
+
+/** A notification in a list that has a motion. */
+interface Look {
+  name: string
+  /** It went away, and only its picture shows. */
+  gone: boolean
+  /** The top edge of its place, and its height. */
+  top: number
+  height: number
+  opacity: number
+  /** The distance below its place. */
+  shift: number
+}
+type Names = Record<string, string>
+interface MotionPage {
+  change: (id: string, names: Names | undefined) => number
+  look: (id: string, time: number) => Look[]
+  end: () => Promise<void>
+  play: () => void
+  opened?: string
+}
+/** The controls of a list that has a motion: see the client code. */
+const motionOf = (page: Page, id: string) => ({
+  /** Changes the list, and gives the number of its new animations. */
+  change: (names?: Names) => page.evaluate(([to, next]) => (window as unknown as MotionPage).change(to, next), [id, names] as const),
+  look: (time = 0) => page.evaluate(([of, at]) => (window as unknown as MotionPage).look(of, at), [id, time] as const),
+  /** Goes to the end of each motion. Then no picture, no animation, and no style is in the list. */
+  end: async () => {
+    await page.evaluate(() => (window as unknown as MotionPage).end())
+    const rest = () => {
+      const areas = [...document.querySelectorAll('[data-part="scroll"]')]
+      return areas.map((area) => [area.getAnimations({ subtree: true }).length, area.querySelectorAll('[style], [inert], [data-leaving]').length])
+    }
+    expect(new Set((await page.evaluate(rest)).flat())).toEqual(new Set([0]))
+  },
+})
+/** The places of the notifications that did not go away. */
+const places = (rows: Look[]) => Object.fromEntries(rows.filter((row) => !row.gone).map((row) => [row.name, row.top]))
+const only = (rows: Look[], name: string) => rows.find((row) => row.name === name) as Look
+const frames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+/** Opens a page with one cell. An empty cell can be the content that the browser keeps in its place. */
+async function openOne(id: string, height = 720) {
+  const page = await client.open({ only: [id], height })
+  await page.addStyleTag({ content: 'body > :empty { display: none }' })
+  return page
+}
+
+/**
+ * Examines the changes above the visible part of a list that is scrolled. The others stay in their place. With the names
+ * `both`, the notification n arrives above the visible part, and x arrives in it.
+ */
+async function expectPlaces(page: Page, list: ReturnType<typeof motionOf>, rest: Names, both: Names) {
+  await frames(page)
+  const start = places(await list.look())
+  expect(await list.change({ Today: 'n a b c d e f g h', ...rest })).toBe(0)
+  await frames(page)
+  expect(places(await list.look())).toMatchObject(start)
+  expect(await list.change({ Today: 'b c d e f g h', ...rest })).toBe(0)
+  await frames(page)
+  const { a: _, ...others } = start
+  expect(places(await list.look())).toEqual(others)
+  expect(await list.change(both)).toBe(2)
+  await frames(page)
+  expect(places(await list.look(0))).toMatchObject(others)
+  await list.end()
 }
 
 // Each test has its own page. Thus the tests run at the same time.
@@ -311,6 +453,567 @@ describe.concurrent('NotificationList and NotificationBell in Chrome', () => {
     await page.evaluate(() => document.querySelector<HTMLElement>('#rtl button')?.click())
     await page.waitForSelector(SCREEN)
     expect((await box(page, `${SCREEN} [aria-label="Close"]`)).x).toBeCloseTo(12, 0)
+  })
+
+  it('notification-list/arrival-motion: the room of a new notification opens over T(h), then the notification comes in from below', async () => {
+    const page = await client.open({ only: ['moves'] })
+    const list = motionOf(page, 'moves')
+    const start = await list.look()
+    const { height, top } = only(start, 'a')
+    const time = transitionTime(height)
+    await list.change({ Today: 'n a b', Earlier: 'c', Older: 'd' })
+    /** The distance of the other notifications from their old places. */
+    const pushed = (rows: Look[]) => ['a', 'b', 'c', 'd'].map((name) => only(rows, name).top - only(start, name).top)
+    const first = await list.look(0)
+    expect(only(first, 'n')).toEqual({ name: 'n', gone: false, top, height: 0, opacity: 0, shift: 16 })
+    expect(pushed(first)).toEqual([0, 0, 0, 0])
+    // With ease-in-out, half of the time is half of the travel.
+    const half = await list.look(time / 2)
+    expect(half.slice(0, 2).map(({ opacity }) => opacity)).toEqual([0, 1])
+    for (const distance of pushed(half)) expect(Math.abs(distance - height / 2)).toBeLessThanOrEqual(1)
+    const open = await list.look(time)
+    expect(only(open, 'n')).toMatchObject({ height, opacity: 0, shift: 16 })
+    expect(pushed(open)).toEqual([height, height, height, height])
+    // With ease-out, half of the time is more than half of the change.
+    const late = only(await list.look(time + 100), 'n')
+    expect([late.opacity > 0.5, late.opacity < 1, late.shift < 8, late.shift > 0]).toEqual([true, true, true, true])
+    expect(only(await list.look(time + 200), 'n')).toMatchObject({ height, opacity: 1, shift: 0 })
+    await list.end()
+    // A new group comes in with its name.
+    const before = await list.look()
+    await list.change({ Now: 'm', Today: 'n a b', Earlier: 'c', Older: 'd' })
+    expect(places(await list.look(0))).toMatchObject(places(before))
+    expect(await page.locator('#moves h3').first().textContent()).toBe('Now')
+    const group = await page.locator('#moves [data-part="group"]').first().evaluate((el) => el.scrollHeight)
+    expect(group).toBeGreaterThan(height)
+    expect(only(await list.look(transitionTime(group)), 'n').top - only(before, 'n').top).toBe(group)
+    await list.end()
+  })
+
+  it('notification-list/arrival-motion: a notification that goes away fades out, then its room closes over T(h), and the last one of a group takes the name of the group', async () => {
+    const page = await client.open({ only: ['moves'] })
+    const list = motionOf(page, 'moves')
+    const start = await list.look()
+    const { height, top } = only(start, 'a')
+    await list.change({ Today: 'b', Earlier: 'c', Older: 'd' })
+    const { a: _, ...others } = places(start)
+    for (const [time, opacity] of [[0, 1], [100, 0]] as const) {
+      const rows = await list.look(time)
+      expect(only(rows, 'a')).toEqual({ name: 'a', gone: true, top, height, opacity, shift: 0 })
+      expect(places(rows)).toEqual(others)
+    }
+    // With ease-in, half of the time is less than half of the change.
+    expect(only(await list.look(50), 'a').opacity).toBeGreaterThan(0.5)
+    const half = await list.look(100 + transitionTime(height) / 2)
+    for (const name of ['b', 'c', 'd']) expect(Math.abs(only(start, name).top - only(half, name).top - height / 2)).toBeLessThanOrEqual(1)
+    const closed = await list.look(100 + transitionTime(height))
+    expect(['b', 'c', 'd'].map((name) => only(start, name).top - only(closed, name).top)).toEqual([height, height, height])
+    await list.end()
+    expect((await list.look()).map(({ name }) => name)).toEqual(['b', 'c', 'd'])
+
+    const before = await list.look()
+    await list.change({ Today: 'b', Older: 'd' })
+    // The picture has the name of the group, and the list does not.
+    expect(await page.locator('#moves [data-leaving]').allTextContents()).toEqual([expect.stringMatching(/^Earlier.*c/)])
+    const names = () => [...document.querySelectorAll('#moves [data-part="group"] ul')].map((ul) => document.getElementById(ul.getAttribute('aria-labelledby') ?? '')?.textContent)
+    expect(await page.evaluate(names)).toEqual(['Today', 'Older'])
+    const group = await page.locator('#moves [data-leaving]').evaluate((el) => (el as HTMLElement).offsetHeight)
+    expect(group).toBeGreaterThan(height)
+    expect(places(await list.look(100)).d).toBe(only(before, 'd').top)
+    expect(places(await list.look(100 + transitionTime(group))).d).toBe(only(before, 'd').top - group)
+    await list.end()
+    // The room of the last one cuts its content. Thus no scroll bar shows.
+    await list.change({ Today: 'b' })
+    await list.look(100 + transitionTime(group) / 2)
+    expect(await page.locator('#moves [data-part="scroll"]').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    await list.end()
+  })
+
+  it('notification-list/arrival-motion: at the top edge of the list, a notification that shows fades out, and only the part of its room that shows closes', async () => {
+    const page = await client.open({ only: ['low', 'lowStill'] })
+    // The second list has reduced motion.
+    await page.addStyleTag({ content: '* { overflow-anchor: none }' })
+    for (const id of ['low', 'lowStill']) {
+      const list = motionOf(page, id)
+      const scroll = page.locator(`#${id} [data-part="scroll"]`)
+      const eight = 'a b c d e f g h'
+      // The edge cuts the name of a group, and its one notification shows fully. Then the edge cuts a notification.
+      for (const [first, top, name, next] of [
+        [{ New: 'n', Today: eight }, 20, 'n', { Today: eight }],
+        [{ Today: eight }, 100, 'b', { Today: 'a c d e f g h' }],
+      ] as const) {
+        await list.change(first)
+        await list.end()
+        await scroll.evaluate((el, to) => (el.scrollTop = to), top)
+        await frames(page)
+        const before = await list.look()
+        const group = await page.locator(`#${id} [data-part="group"]`).first().evaluate((el) => (el as HTMLElement).offsetHeight)
+        const edge = await scroll.evaluate((el) => el.getBoundingClientRect().top + el.clientTop)
+        const gone = only(before, name)
+        const { [name]: _, ...others } = places(before)
+        const seen = Object.keys(others).filter((other) => Number(others[other]) > gone.top)
+        expect(await list.change(next)).toBe(id === 'low' ? 2 : 1)
+        await frames(page)
+        const start = await list.look(0)
+        expect(only(start, name)).toEqual({ ...gone, gone: true })
+        expect(places(start)).toMatchObject(Object.fromEntries(seen.map((other) => [other, others[other]])))
+        await list.end()
+        // The room of the group is from its top edge to the next group. The part above the edge of the list did not move the others.
+        const shown = name === 'n' ? group - top : gone.top + gone.height - edge
+        const end = places(await list.look())
+        for (const other of seen) expect(Math.abs(Number(others[other]) - Number(end[other]) - shown)).toBeLessThanOrEqual(1)
+      }
+    }
+  })
+
+  it('notification-list/arrival-motion: T(h) is the time of the full room, and at the top edge of a scrolled list only of the part that shows', async () => {
+    // 20 px of a notification show: at the bottom edge of the list, at its top edge, and at the top edge of the window.
+    for (const [id, name, isTop, isFull] of [['low', 'g', false, true], ['low', 'b', true, false], ['high', 'b', true, true]] as const) {
+      const page = await openOne(id)
+      const list = motionOf(page, id)
+      const { height } = only(await list.look(), name)
+      await page.evaluate(([cell, item, top]) => {
+        const area = document.querySelector(`#${cell} [data-part="scroll"]`) as HTMLElement
+        const row = (area.querySelector(`[data-id="${item}"]`)?.closest('li') as HTMLElement).getBoundingClientRect()
+        const view = area.getBoundingClientRect()
+        if (cell === 'high') window.scrollBy(0, row.bottom - 20)
+        else area.scrollBy(0, top ? row.bottom - 20 - view.top - area.clientTop : row.top + 20 - view.bottom)
+      }, [id, name, isTop] as const)
+      await frames(page)
+      expect(await list.change({ Today: 'a b c d e f g h'.replace(`${name} `, ''), ...(id === 'high' ? { Earlier: 'i j k l m o p q' } : {}) })).toBe(2)
+      const times = await page.locator(`#${id} [data-part="scroll"]`).evaluate((area) => area.getAnimations({ subtree: true }).map((motion) => Number(motion.effect?.getTiming().duration)))
+      expect(Math.abs(Math.max(...times) - transitionTime(isFull ? height : 20)), `${id} ${name} ${times}`).toBeLessThanOrEqual(1)
+      await list.end()
+    }
+  })
+
+  it('notification-list/arrival-together: the rooms open and close together, and the new notifications come in one after the other', async () => {
+    const page = await client.open({ only: ['moves'] })
+    const list = motionOf(page, 'moves')
+    const start = await list.look()
+    const { height } = only(start, 'a')
+    const rooms = (rows: Look[]) => rows.map((row) => [row.name, row.height, row.opacity])
+    await list.change({ Today: 'n m a', Earlier: 'c', Older: 'd' })
+    const fades = await list.look(100)
+    expect(rooms(fades)).toEqual([['n', 0, 0], ['m', 0, 0], ['a', height, 1], ['b', height, 0], ['c', height, 1], ['d', height, 1]])
+    expect(places(fades)).toMatchObject({ a: only(start, 'a').top, c: only(start, 'c').top })
+    // The largest movement of an edge is the height of the two new notifications.
+    const time = transitionTime(2 * height)
+    const half = await list.look(100 + time / 2)
+    for (const name of ['n', 'm', 'b']) expect(Math.abs(only(half, name).height - height / 2)).toBeLessThanOrEqual(1)
+    expect(rooms(await list.look(100 + time))).toEqual([['n', height, 0], ['m', height, 0], ['a', height, 1], ['b', 0, 0], ['c', height, 1], ['d', height, 1]])
+    // The second one starts 25 ms after the first one.
+    const second = await list.look(100 + time + 25)
+    expect([only(second, 'n').opacity > 0, only(second, 'm').opacity]).toEqual([true, 0])
+    const [n, m] = [only(second, 'n'), only(await list.look(100 + time + 50), 'm')]
+    expect(m.opacity).toBeCloseTo(n.opacity, 3)
+    expect(places(await list.look(100 + time + 225)).c).toBe(only(start, 'c').top + height)
+    await list.end()
+    // Neighbors at the end of a group, and the groups after it, go away together. The pictures keep the sequence of the list.
+    const before = await list.look()
+    await list.change({ Today: 'n' })
+    expect(await list.look(0)).toEqual(before.map((row) => ({ ...row, gone: row.name !== 'n' })))
+    await list.end()
+
+    // With 20 new notifications, the time has its maximum, and the last one starts 100 ms after the first one.
+    const many = 'ABCDEFGHIJKLMNOPQRST'
+    await list.change({ Today: `${[...many].join(' ')} n` })
+    const open = await list.look(400)
+    expect(rooms(open)).toEqual([...many, 'n'].map((name) => [name, height, name === 'n' ? 1 : 0]))
+    const last = await list.look(500)
+    expect([...many].map((name) => only(last, name).opacity > 0)).toEqual([...many].map((_name, index) => index < 4))
+    expect((await list.look(700)).every((row) => row.opacity === 1)).toBe(true)
+    await list.end()
+  })
+
+  it('notification-list/arrival-place: a change above the visible part has no motion, and the notifications that the user reads stay in their place', async () => {
+    const page = await client.open({ only: ['low'] })
+    const list = motionOf(page, 'low')
+    await page.locator('#low [data-part="scroll"]').evaluate((el) => (el.scrollTop = 200))
+    await expectPlaces(page, list, {}, { Today: 'n b c d e f x g h' })
+  })
+
+  it('notification-list/arrival-place: when the page scrolls around the list, the browser keeps the place of the notifications', async () => {
+    const page = await openOne('high', 600)
+    // WebKit does not keep the place at the end of the page.
+    await page.addStyleTag({ content: '#high { padding-bottom: 1000px }' })
+    const list = motionOf(page, 'high')
+    const rest = { Earlier: 'i j k l m o p q' }
+    // At the top of the page, the second group is below the visible part.
+    expect(await list.change({ Today: 'a b c d e f g h', Earlier: 'i j x k l m o p q' })).toBe(0)
+    await list.change({ Today: 'a b c d e f g h', ...rest })
+    await page.evaluate(() => window.scrollTo(0, 700))
+    await expectPlaces(page, list, rest, { Today: 'n b c d e f g h', Earlier: 'i j x k l m o p q' })
+  })
+
+  it('notification-list/arrival-place: the list scrolls no page, also when the body scrolls, or the window in place of the body', async () => {
+    for (const [scroller, css] of [['html', ''], ['body', 'html { overflow: hidden } body { overflow: auto }'], ['html', 'body { overflow-x: hidden }']] as const) {
+      const page = await openOne('high', 600)
+      // A browser that does not keep the place of the content.
+      await page.addStyleTag({ content: `${css} html, body { height: 100%; margin: 0 } * { overflow-anchor: none }` })
+      const scrolled = () => page.locator(scroller).evaluate((el) => el.scrollTop)
+      await page.locator(scroller).evaluate((el) => (el.scrollTop = 700))
+      const list = motionOf(page, 'high')
+      const start = await list.look()
+      const { height } = only(start, 'a')
+      expect(await list.change({ Today: 'n a b c d e f g h', Earlier: 'i j k l m o p q' })).toBe(0)
+      expect(places(await list.look())).toMatchObject(Object.fromEntries(start.map(({ name, top }) => [name, top + height])))
+      // Only the new one in the visible part has a motion.
+      expect(await list.change({ Today: 'b c d e f g h', Earlier: 'i j x k l m o p q' })).toBe(2)
+      expect(await scrolled()).toBe(700)
+      await list.end()
+      expect(await scrolled()).toBe(700)
+    }
+  })
+
+  it('notification-list/arrival-place: the content next to the list stays in its place', async () => {
+    const page = await openOne('beside')
+    const list = motionOf(page, 'beside')
+    // A browser that keeps the place of the content, and one that does not.
+    for (const css of ['* { overflow-anchor: auto }', '* { overflow-anchor: none }']) {
+      await page.addStyleTag({ content: css })
+      await list.change({ Today: 'a b c d e f g h' })
+      await list.end()
+      // The top edge of the window cuts the notification d.
+      await page.evaluate(() => window.scrollBy(0, (document.querySelector('#beside [data-id="d"]') as HTMLElement).getBoundingClientRect().top + 20))
+      await frames(page)
+      const line = () => page.locator('#beside p', { hasText: /^Line 12$/ }).evaluate((el) => el.getBoundingClientRect().top)
+      const start = await line()
+      for (const Today of ['n a b c d e f g h', 'm n a b c d e f g h', 'a b c d e f g h', 'a b c e f g h', 'e a b c f g h']) {
+        await list.change({ Today })
+        await frames(page)
+        expect(await line(), `${css} ${Today}`).toBe(start)
+        await list.end()
+        expect(await line(), `${css} ${Today}`).toBe(start)
+      }
+    }
+  })
+
+  it('notification-list/arrival-place: a list that scrolls in a card, at its start, in a page that is scrolled', async () => {
+    const page = await openOne('card')
+    // A browser that keeps the place of the content, and one that does not.
+    for (const css of ['* { overflow-anchor: auto }', '* { overflow-anchor: none }']) {
+      await page.addStyleTag({ content: css })
+      const list = motionOf(page, 'card')
+      await list.change({ Today: 'a b c d e f g h i j k l m o p q' })
+      await page.evaluate(() => {
+        const area = document.querySelector('#card [data-part="scroll"]') as HTMLElement
+        area.scrollTop = 0
+        // Three notifications are above the window.
+        window.scrollBy(0, area.getBoundingClientRect().top + 200)
+      })
+      await frames(page)
+      const { a, b, c, ...seen } = places(await list.look())
+      expect([a, b, c].map((top) => Number(top) < 0)).toEqual([true, true, true])
+      const names = ['n a b c d e f g h i j k l m o p q', 'a b c d e f g h i j k l m o p q']
+      // At its start, the list cannot scroll for one that goes away. The page then keeps the place.
+      if (css.includes('auto')) names.push('b c d e f g h i j k l m o p q', 'c d e f g h i j k l m o p q')
+      for (const Today of names) {
+        expect(await list.change({ Today })).toBe(0)
+        await frames(page)
+        expect(places(await list.look())).toMatchObject(seen)
+      }
+    }
+  })
+
+  it('notification-list/arrival-place: the page does not scroll for a list out of view, in a hidden window, or in a popover', async () => {
+    const scrolled = (page: Page) => page.evaluate(() => Math.round(window.scrollY))
+    const below = await client.open({ only: ['below'] })
+    await below.evaluate(() => window.scrollTo(0, 500))
+    const list = motionOf(below, 'below')
+    for (const Today of ['n a b', 'm n a b', 'a b']) {
+      expect(await list.change({ Today, Earlier: 'c', Older: 'd' })).toBe(0)
+      await frames(below)
+      expect(await scrolled(below)).toBe(500)
+    }
+    // The first notification is at the top edge of the window, and the name of its group is above it.
+    const edge = await below.evaluate(() => {
+      window.scrollBy(0, (document.querySelector('#below li') as HTMLElement).getBoundingClientRect().top - 4)
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      return Math.round(window.scrollY)
+    })
+    await below.addStyleTag({ content: '* { overflow-anchor: none }' })
+    expect(await list.change({ Today: 'n a b', Earlier: 'c', Older: 'd' })).toBe(0)
+    await frames(below)
+    expect(await scrolled(below)).toBe(edge)
+
+    const page = await client.open({ only: ['movingBell'] })
+    await page.evaluate(() => {
+      document.body.style.height = '3000px'
+      ;(document.querySelector('#movingBell') as HTMLElement).style.position = 'fixed'
+      window.scrollTo(0, 500)
+    })
+    await show(page, 'movingBell')
+    const bell = motionOf(page, 'movingBell')
+    // A notification goes to a different group while a new one arrives. Then more of them arrive, and the list scrolls.
+    await bell.change({ Today: 'n b', Earlier: 'a c', Older: 'd' })
+    await bell.end()
+    await bell.change({ Today: 'n b e f g h i j k l', Earlier: 'a c', Older: 'd' })
+    await bell.end()
+    await page.locator('[role="dialog"] [data-part="scroll"]').evaluate((el) => (el.scrollTop = 90))
+    await frames(page)
+    await bell.change({ Today: 'e f g h i j k l', Earlier: 'a c b', Older: 'd' })
+    await bell.end()
+    expect(await scrolled(page)).toBe(500)
+    // The bell scrolls with the page, and the top edge of the window cuts the list in the popover, below its first notification.
+    const cut = await openOne('movingBell')
+    await cut.evaluate(() => {
+      document.body.style.height = '3000px'
+      ;(document.querySelector('#movingBell') as HTMLElement).style.top = '300px'
+    })
+    await show(cut, 'movingBell')
+    const bottomOf = (id: string) => (document.querySelector(`[role="dialog"] [data-id="${id}"]`) as HTMLElement).getBoundingClientRect().bottom
+    await cut.evaluate(`window.scrollBy(0, (${bottomOf})('a') + 5)`)
+    await cut.waitForFunction(`(${bottomOf})('a') < 0 && (${bottomOf})('b') > 0`)
+    const before = await scrolled(cut)
+    const open = motionOf(cut, 'movingBell')
+    for (const Today of ['n a b', 'm n a b', 'a b', 'b']) {
+      await open.change({ Today, Earlier: 'c', Older: 'd' })
+      await open.end()
+      expect(await scrolled(cut), Today).toBe(before)
+    }
+  })
+
+  it('notification-list/arrival-place: a notification that goes to a different place does not take the list with it', async () => {
+    const page = await client.open({ only: ['low', 'high'] })
+    // Without the help of the browser.
+    await page.addStyleTag({ content: '* { overflow-anchor: none }' })
+    // The list is fully in the window. The first notification goes to the second group while a new one arrives.
+    const long = motionOf(page, 'high')
+    await page.evaluate(() => window.scrollTo(0, 100))
+    await long.change({ Today: 'n b c d e f g h', Earlier: 'i j a k l m o p q' })
+    expect(await page.evaluate(() => window.scrollY)).toBe(100)
+    // With a change above the visible part, the others stay. The first one of the visible part goes to a different group.
+    const list = motionOf(page, 'low')
+    const scroll = page.locator('#low [data-part="scroll"]')
+    await scroll.evaluate((el) => (el.scrollTop = 200))
+    await frames(page)
+    const { f, g, h } = places(await list.look())
+    expect(await list.change({ Today: 'n m a b c d f g h', Earlier: 'e' })).toBe(0)
+    await frames(page)
+    expect(places(await list.look())).toMatchObject({ f, g, h })
+    // With no change above the visible part, the list does not scroll. The new one takes the place of the first one.
+    await list.change({ Today: 'a b c d e f g h', Yesterday: 'i j' })
+    await scroll.evaluate((el) => (el.scrollTop = 27))
+    await frames(page)
+    const { a, ...others } = places(await list.look())
+    expect(await list.change({ Today: 'n b c d e f g h', Yesterday: 'a i j' })).toBe(2)
+    await list.end()
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(27)
+    expect(places(await list.look())).toMatchObject({ n: a, b: others.b, h: others.h })
+    // On a new day, each notification goes to a different group. All of them stay.
+    await list.change({ Today: 'a b c d e f g h', Yesterday: 'i j' })
+    await scroll.evaluate((el) => (el.scrollTop = 200))
+    await frames(page)
+    const { a: _a, b: _b, c: _c, ...day } = places(await list.look())
+    expect(await list.change({ Today: 'n', Yesterday: 'a b c d e f g h', Earlier: 'i j' })).toBe(0)
+    await frames(page)
+    expect(places(await list.look())).toMatchObject({ d: day.d, e: day.e, f: day.f, g: day.g, h: day.h })
+  })
+
+  it('notification-list/arrival-place: a notification that goes back to the start of the list does not take the list with it', async () => {
+    const page = await openOne('card', 900)
+    const list = motionOf(page, 'card')
+    const scroll = page.locator('#card [data-part="scroll"]')
+    const [above, below] = ['a b c d e f g h', 'k l m o p q r s t u v w x y z']
+    // A browser that keeps the place of the content, and one that does not.
+    for (const css of ['* { overflow-anchor: auto }', '* { overflow-anchor: none }']) {
+      await page.addStyleTag({ content: css })
+      // The first visible one goes to the start, also with its neighbor, and while a new one arrives.
+      for (const [first, next] of [
+        [{ Today: `${above} i j ${below}` }, { Today: `i ${above} j ${below}` }],
+        [{ Today: `${above} i j ${below}` }, { Today: `n i ${above} j ${below}` }],
+        [{ Today: `${above} i j ${below}` }, { Today: `n i j ${above} ${below}` }],
+        [{ Today: 'a b c', Earlier: `d e f g h i j ${below}` }, { Today: 'n i a b c', Earlier: `d e f g h j ${below}` }],
+      ]) {
+        await list.change(first)
+        await list.end()
+        await scroll.evaluate((el) => (el.scrollTop = 28 + (el.querySelector('[data-id="i"]') as HTMLElement).getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 57))
+        await frames(page)
+        const { k, l, m, o } = places(await list.look())
+        expect(await list.change(next)).toBe(0)
+        await frames(page)
+        expect(places(await list.look()), `${css} ${next?.Today}`).toMatchObject({ k, l, m, o })
+      }
+    }
+  })
+
+  it('notification-list/arrival-place: at the end of the scroll, the notification with the focus goes away, and the others do not jump', async () => {
+    const page = await client.open({ only: ['low'] })
+    const list = motionOf(page, 'low')
+    await page.focus('#low [data-id="g"]')
+    await page.locator('#low [data-part="scroll"]').evaluate((el) => (el.scrollTop = el.scrollHeight))
+    const { g: _, ...others } = places(await list.look())
+    expect(await list.change({ Today: 'a b c d e f h' })).toBe(2)
+    expect(places(await list.look(100))).toEqual(others)
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.id)).toBe('h')
+    await list.end()
+    expect(places(await list.look()).h).toBe(others.h)
+  })
+
+  it('notification-list/arrival-immediate: a notification that goes away gets no focus and no press, and a new one gets a press when its room is open', async () => {
+    const page = await client.open({ only: ['moves'] })
+    const list = motionOf(page, 'moves')
+    const { height } = only(await list.look(), 'a')
+    const active = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.id)
+    const opened = () => page.evaluate(() => (window as unknown as MotionPage).opened)
+    const press = (row: Look) => page.mouse.click(100, row.top + row.height / 2)
+    await page.focus('#moves [data-id="a"]')
+    await list.change({ Today: 'n b', Earlier: 'c', Older: 'd' })
+    expect(await active()).toBe('b')
+    // The picture is not in the list of a screen reader, and the filter has the new number.
+    expect(await page.getByRole('list', { name: 'Today' }).getByRole('button').count()).toBe(2)
+    expect(await page.textContent('#moves [data-part="filter"]')).toContain('Unread 4')
+    // At the start of the motion, the picture has its full height. Its place and the room of the new one take no press.
+    await press(only(await list.look(0), 'a'))
+    await press(only(await list.look(100 + transitionTime(height) - 20), 'n'))
+    expect([await opened(), await active()]).toEqual([undefined, undefined])
+    await press(only(await list.look(100 + transitionTime(height) + 1), 'n'))
+    expect(await opened()).toBe('n')
+    // The picture is between the new one and the next one. The keyboard goes past it.
+    await page.focus('#moves [data-id="n"]')
+    await page.keyboard.press('Tab')
+    expect(await active()).toBe('b')
+    await list.end()
+    expect(await active()).toBe('b')
+  })
+
+  it('notification-list/arrival-immediate: older notifications, the first list, a filter, an empty list, a different group, and a read notification have no motion', async () => {
+    const page = await client.open({ only: ['moves'] })
+    const list = motionOf(page, 'moves')
+    const pictures = () => page.locator('#moves [data-leaving]').count()
+    const motions = () => page.evaluate(() => document.querySelector('#moves [data-part="scroll"]')?.getAnimations({ subtree: true }).length)
+    expect(await motions()).toBe(0)
+    expect(await list.change({ Today: 'a b', Earlier: 'c', Older: 'd e', Last: 'f' })).toBe(0)
+    // The notification b moves to a different group, and a is read.
+    expect(await list.change({ Today: 'a-', Earlier: 'b c', Older: 'd e', Last: 'f' })).toBe(0)
+    // In the filter Unread, a does not show.
+    for (const [filter, count] of [['Unread 5', 5], ['All', 6]] as const) {
+      await page.click(`#moves [role="radio"]:has-text("${filter}")`)
+      expect([await page.locator('#moves [data-part="item"]').count(), await motions(), await pictures()]).toEqual([count, 0, 0])
+    }
+    // The empty state shows immediately, also during a motion. The next list also does.
+    await list.change({ Today: 'a', Older: 'd' })
+    expect(await pictures()).toBeGreaterThan(0)
+    expect(await list.change({})).toBe(0)
+    expect([await page.locator('#moves [data-mono="empty-state"]').count(), await pictures()]).toEqual([1, 0])
+    expect(await list.change({ Today: 'a b' })).toBe(0)
+    await list.change()
+    expect(await page.locator('#moves [data-part="item"]').count()).toBe(0)
+    expect(await list.change({ Today: 'a b' })).toBe(0)
+    // All the notifications change at the same time.
+    expect(await list.change({ Today: 'x y' })).toBe(0)
+    expect((await list.look()).map(({ name }) => name)).toEqual(['x', 'y'])
+    await list.change({ Today: 'a b' })
+    // The page hides the list, for example because a different tab shows.
+    await page.evaluate(() => ((document.querySelector('#moves') as HTMLElement).hidden = true))
+    expect([await list.change({ Today: 'n b' }), await pictures()]).toEqual([0, 0])
+  })
+
+  it('notification-list/arrival-immediate: a change during a motion continues from the look of that time, and it leaves nothing', async () => {
+    const page = await client.open({ only: ['moves'] })
+    const list = motionOf(page, 'moves')
+    const start = await list.look()
+    const { height } = only(start, 'a')
+    const marked = (rows: Look[]) => rows.map(({ name, gone }) => name + (gone ? '*' : ''))
+    // The new one goes away before the user sees it: its room closes from the height of that time, and it never shows.
+    await list.change({ Today: 'n a b', Earlier: 'c', Older: 'd' })
+    const half = await list.look(transitionTime(height) / 2)
+    await list.change({ Today: 'a b', Earlier: 'c', Older: 'd' })
+    const next = await list.look(0)
+    expect(marked(next)).toEqual(['n*', 'a', 'b', 'c', 'd'])
+    expect(only(next, 'n')).toMatchObject({ height: only(half, 'n').height, opacity: 0 })
+    expect(only(next, 'a').top).toBe(only(half, 'a').top)
+    await list.end()
+    expect(await list.look()).toEqual(start)
+    // The pictures stay in their sequence, and a notification can come back.
+    await list.change({ Today: 'a', Earlier: 'c', Older: 'd' })
+    await list.look(150)
+    await list.change({ Earlier: 'c', Older: 'd' })
+    expect(marked(await list.look(150))).toEqual(['a*', 'c', 'd'])
+    await list.change({ Today: 'b', Earlier: 'c' })
+    expect(marked(await list.look(150))).toEqual(['a*', 'b', 'c', 'd*'])
+    await list.change({ Today: 'a b', Earlier: 'c', Older: 'd' })
+    await list.end()
+    expect(await list.look()).toEqual(start)
+  })
+
+  it('notification-list/arrival-motion: in the popover, the surface moves with the rooms', async () => {
+    const page = await client.open({ only: ['movingBell'] })
+    await show(page, 'movingBell')
+    const list = motionOf(page, 'movingBell')
+    const { height, top } = only(await list.look(), 'a')
+    const shell = await box(page, POPUP)
+    await list.change({ Today: 'n b', Earlier: 'c', Older: 'd' })
+    const rows = await list.look(100 + transitionTime(height) / 2)
+    expect(rows.map((row) => row.name + (row.gone ? '*' : ''))).toEqual(['n', 'a*', 'b', 'c', 'd'])
+    // One room opens while the other one closes. Thus the surface keeps its size.
+    expect(only(rows, 'n').top).toBe(top)
+    expect(Math.abs((await box(page, POPUP)).height - shell.height)).toBeLessThanOrEqual(1)
+    await list.end()
+    expect(places(await list.look())).toMatchObject({ n: top, b: top + height })
+    // The room of a new one makes the popover higher. Its top edge stays at the bell.
+    await list.change({ Today: 'n m b', Earlier: 'c', Older: 'd' })
+    await list.look(transitionTime(height) / 2)
+    const grown = await box(page, POPUP)
+    // Firefox rounds the place of an open popover in two ways.
+    expect(Math.abs(grown.y - shell.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(grown.height - shell.height - height / 2)).toBeLessThanOrEqual(1)
+    await list.end()
+    // With no help from the test, the picture goes away at the end of its motion.
+    await list.change({ Today: 'm b', Earlier: 'c', Older: 'd' })
+    expect(await page.locator('[data-leaving]').count()).toBe(1)
+    await page.evaluate(() => (window as unknown as MotionPage).play())
+    await page.waitForSelector('[data-leaving]', { state: 'detached' })
+    expect(places(await list.look())).toMatchObject({ m: top, b: top + height })
+  })
+
+  it('notification-list/arrival-motion: in the full screen, the list moves below its header', async () => {
+    const page = await client.open({ only: ['movingBell'], width: 390 })
+    await show(page, 'movingBell', SCREEN)
+    const list = motionOf(page, 'movingBell')
+    const { height, top } = only(await list.look(), 'a')
+    const edges = () => Promise.all([SCREEN, `${SCREEN} [data-part="header"]`].map((selector) => box(page, selector)))
+    const before = await edges()
+    await list.change({ Today: 'n a b', Earlier: 'c', Older: 'd' })
+    const half = await list.look(transitionTime(height) / 2)
+    expect(only(half, 'n').top).toBe(top)
+    expect(Math.abs(only(half, 'a').top - top - height / 2)).toBeLessThanOrEqual(1)
+    expect(await edges()).toEqual(before)
+    await list.end()
+  })
+
+  it('notification-list/motion-reduced: a room opens and closes in one step, and a notification only fades, with the option of the system and with the attribute', async () => {
+    for (const [id, reducedMotion] of [['still', 'no-preference'], ['moves', 'reduce']] as const) {
+      const page = await client.open({ only: [id], reducedMotion })
+      const list = motionOf(page, id)
+      const { height, top } = only(await list.look(), 'a')
+      await list.change({ Today: 'n b', Earlier: 'c', Older: 'd' })
+      const looks = [await list.look(0), await list.look(50), await list.look(100), await list.look(149), await list.look(150)]
+      expect(looks.map((rows) => only(rows, 'a').opacity > 0)).toEqual([true, true, false, false, false])
+      expect(looks.map((rows) => only(rows, 'n').opacity < 1)).toEqual([true, true, true, true, false])
+      // No height and no place changes over the time. The two rooms are fully open.
+      for (const rows of looks) {
+        expect(rows.slice(0, 3).map((row) => [row.name, row.top - top, row.height, row.shift])).toEqual([['n', 0, height, 0], ['a', height, height, 0], ['b', 2 * height, height, 0]])
+      }
+      await list.end()
+      expect(only(await list.look(), 'b').top).toBe(top + height)
+    }
+  })
+
+  it('notification-list/motion-reduced and notification-list/arrival-place: only a new notification in the visible part moves the others', async () => {
+    const page = await client.open({ only: ['lowStill'] })
+    const list = motionOf(page, 'lowStill')
+    // With a scroll of 10 px, the place of the first notification is in the visible part. With 200 px, it is above.
+    for (const [scroll, names, moved] of [[10, 'n a b c d e f g h', 'abcdefgh'], [200, 'm n a b c d e x f g h', 'fgh']] as const) {
+      await page.locator('#lowStill [data-part="scroll"]').evaluate((el, top) => (el.scrollTop = top), scroll)
+      await frames(page)
+      const start = await list.look()
+      expect(await list.change({ Today: names })).toBe(1)
+      await frames(page)
+      expect(places(await list.look(0))).toMatchObject(Object.fromEntries(start.map(({ name, top, height }) => [name, top + (moved.includes(name) ? height : 0)])))
+      await list.end()
+    }
   })
 
   it('notification-list/motion and notification-list/motion-reduced: the full screen only fades, 150 ms in and 100 ms out', async () => {
