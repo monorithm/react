@@ -98,6 +98,80 @@ export function useScrolls(box: RefObject<HTMLElement | null>, enabled: boolean)
 }
 
 /**
+ * In the list layout, the bulk bar stays below the app bar of an app shell (--app-shell-cover). In a box in the content of the shell,
+ * the bar stays at the top of the box. Such a box scrolls or cuts its content, or it has a fixed place. When a box around the shell
+ * scrolls, the scroll padding of the document does nothing, and the rows also keep the space of the app bar (--dt-above).
+ *
+ * A box can change while the bar shows. The app changes its attributes, or the window its width. A section of an Accordion cuts its
+ * content only while no control in it shows the focus. In Chrome, a key shows the focus of a control that the user pressed, with no
+ * event of the focus. The values change in the event. With a change in the next render, a button of the bar can move during a press.
+ */
+export function useCover(bar: RefObject<HTMLElement | null>, enabled: boolean): void {
+  // The effects of the bar run before those of the table. Thus the events also come when the table moves the focus out of its toolbar.
+  useLayoutEffect(() => {
+    const element = bar.current
+    const table = element?.parentElement
+    const content = element?.closest('[data-mono="app-shell"] > * > main')
+    if (!enabled || !element || !table || !content) return
+    const { body, documentElement: root, defaultView: view } = element.ownerDocument
+    const holds = (box: Element) => {
+      const { overflowY, position } = getComputedStyle(box)
+      return position === 'fixed' || /auto|scroll|hidden/.test(overflowY)
+    }
+    const boxes: HTMLElement[] = []
+    for (let box: HTMLElement | null = table; box && box !== root; box = box.parentElement) boxes.push(box)
+    const look = () => {
+      // The window takes the overflow of the body when the root element has none.
+      const box = boxes.find((one) => holds(one) && (one !== body || getComputedStyle(root).overflow !== 'visible'))
+      const inside = box !== undefined && content.contains(box)
+      // An empty value removes the property. In a long list, a new value on the table takes time: it calculates the style of each row.
+      element.style.setProperty('--app-shell-cover', inside ? '0px' : '')
+      table.style.setProperty('--dt-above', box && !inside ? 'var(--app-shell-cover)' : '')
+    }
+    look()
+    const end = new AbortController()
+    for (const type of ['focusin', 'focusout', 'keydown', 'resize']) view?.addEventListener(type, look, { capture: true, signal: end.signal })
+    const observer = new MutationObserver(look)
+    for (const box of [root, ...boxes]) observer.observe(box, { attributes: true })
+    return () => {
+      end.abort()
+      observer.disconnect()
+    }
+  }, [bar, enabled])
+}
+
+/**
+ * --dt-bar, on the table: the height of a bulk bar with more than one row. With a very large text, the label of an action goes to more
+ * lines. A control that gets the focus is not under the bar (data-table/focus). The rows always keep the space of a bar with one row
+ * (data-table.variants.ts). It is a control and 28 px: 24 px, and 4 px for the focus ring.
+ *
+ * The bar can also show, or become higher, on the control that shows the focus, or on its focus ring. Then the page scrolls to this
+ * control. When the bar shows, the page also scrolls to the checkbox that the user pressed. In all other cases, the rows do not move
+ * (data-table/bulk): for example when only the width of the bar changes, or when the user reads a part of the page below the table.
+ */
+export function useBarHeight(bar: RefObject<HTMLElement | null>, enabled: boolean): void {
+  useLayoutEffect(() => {
+    const element = bar.current
+    const table = element?.parentElement
+    if (!enabled || !element || !table || typeof ResizeObserver === 'undefined') return
+    let last = 0
+    const observer = new ResizeObserver(() => {
+      const height = element.offsetHeight
+      const control = (element.lastElementChild as HTMLElement).offsetHeight
+      table.style.setProperty('--dt-bar', height > control + 24 ? `${height}px` : '')
+      const focused = height > last && table.querySelector(`[data-row] :focus-visible${last ? '' : ', [data-row] [role="checkbox"]:focus'}`)
+      last = height
+      if (!focused) return
+      const own = focused.getBoundingClientRect()
+      const over = element.getBoundingClientRect()
+      if (over.bottom > 0 && own.top - 4 < over.bottom && own.bottom > over.top) focused.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [bar, enabled])
+}
+
+/**
  * The number of the first items of a row that have space in it. The others go into a menu at the end of the row
  * (data-table/bulk). The items are the first children of the row. An item with no space stays in the row, but it is not
  * visible and takes no space. Thus each item always has its width: a new text, density, or font needs no other render.

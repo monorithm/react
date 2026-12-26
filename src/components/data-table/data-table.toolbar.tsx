@@ -8,7 +8,7 @@ import { ChipGroup } from '../chip/chip.group'
 import { IconButton } from '../icon-button/icon-button'
 import { Menu } from '../menu/menu'
 import { fieldBox, textFieldGroup, textFieldIcon, textFieldInput, textFieldInputEnd, textFieldInputStart, textFieldVars } from '../text-field/text-field.variants'
-import { useFitting } from './data-table.hooks'
+import { useBarHeight, useCover, useFitting } from './data-table.hooks'
 import type { DataTableMessages } from './data-table.messages'
 import type { DataTableBulkAction, DataTableStatus } from './data-table.types'
 import { bulkAction, bulkActions, bulkBar, bulkCount, chipCount, chipSet, search } from './data-table.variants'
@@ -99,6 +99,9 @@ interface BulkBarProps {
 
 /** The bulk bar: the count, the actions, and Clear selection. The announcer of the table tells the count. */
 export function BulkBar({ text, selected, actions, onClear, layout }: BulkBarProps): ReactNode {
+  const bar = useRef<HTMLDivElement>(null)
+  useCover(bar, layout === 'list')
+  useBarHeight(bar, layout === 'list')
   const row = useRef<HTMLDivElement>(null)
   const fit = useFitting(row, actions.length)
   const rest = actions.slice(fit)
@@ -115,7 +118,7 @@ export function BulkBar({ text, selected, actions, onClear, layout }: BulkBarPro
   const removes = rest.length > 1 ? rest.findLast((action) => action.destructive) : undefined
   const item = ({ label, icon, onSelect }: DataTableBulkAction) => ({ label, icon, onSelect: () => onSelect(selected) })
   return (
-    <div role="region" aria-label={text.bulkActions} data-part="bulk-bar" className={bulkBar[layout]}>
+    <div ref={bar} role="region" aria-label={text.bulkActions} data-part="bulk-bar" className={bulkBar[layout]}>
       <bdi className={bulkCount}>{text.selected(selected.length)}</bdi>
       <div
         ref={row}

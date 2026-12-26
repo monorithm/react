@@ -123,7 +123,7 @@ const [selected, setSelected] = useState<readonly string[]>([]) // the keys from
 />
 ```
 
-On a phone, a bar with the count and the actions stays at the top of the window while rows are selected. When your app also has a bar there, give its height as `topInset`: the bar with the count then stays below it.
+On a phone, a bar with the count and the actions stays at the top of the window while rows are selected. In an `AppShell`, it stays below the app bar. When your app has a different bar there, give its height as `topInset`: the bar with the count then stays below it. In a box that scrolls, the bar stays at the top of the box. In a box that only cuts its content, for example a section of an `Accordion`, the bar goes away with the first rows.
 
 The axes of the language: `data-theme` (`dark`, `light`) and `data-density` (`pointer`, `touch`) on an element apply to the elements in it. With no attribute, the system setting applies. `data-motion="reduced"` stops the motion, as the reduced-motion setting of the system does.
 
