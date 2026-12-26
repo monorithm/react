@@ -2,9 +2,8 @@
 // (data-table/list, data-table/long-press).
 import { Fragment, type ReactNode } from 'react'
 import { cx } from '@monorithm/react/lib/cx'
-import { Badge } from '../badge'
 import { SkeletonShape } from '../progress/progress.skeleton'
-import { CellValue } from './data-table.cell'
+import { CellValue, inLine, NamedValue, SkeletonBadge } from './data-table.cell'
 import { useLongPress } from './data-table.hooks'
 import type { RowsProps } from './data-table.rows'
 import { RangeSelect, RowMenu } from './data-table.table'
@@ -16,7 +15,8 @@ export function placesOf<Row>(columns: readonly DataTableColumn<Row>[]): (readon
   const value = columns.find((c, i) => i > 0 && c.type === 'amount')
   return columns.map((column, i) => [
     column,
-    column.place ?? (i === 0 ? 'title' : column.type === 'status' ? 'status' : column === value ? 'value' : 'detail'),
+    (typeof column.place === 'object' ? column.place.list : column.place) ??
+      (i === 0 ? 'title' : column.type === 'status' ? 'status' : column === value ? 'value' : 'detail'),
   ])
 }
 
@@ -27,7 +27,7 @@ interface ListProps<Row> extends RowsProps<Row> {
 }
 
 export function ListRows<Row>(props: ListProps<Row>) {
-  const { label, columns, rows, rowId, rowName, locale, text, skeletons, selectable, isSelected, onSelect, rowActions, onRowOpen, choosing } = props
+  const { label, columns, rows, rowId, rowName, context, text, skeletons, selectable, isSelected, onSelect, rowActions, onRowOpen, choosing } = props
   const press = useLongPress(props.onLongPress, selectable, choosing)
   const places = placesOf(columns)
   const at = (place: DataTablePlace) => places.filter(([, p]) => p === place).map(([column]) => column)
@@ -37,7 +37,7 @@ export function ListRows<Row>(props: ListProps<Row>) {
     <CellValue
       column={column}
       row={record}
-      locale={locale}
+      context={context}
       noValue={text.noValue}
       first={column === columns[0]}
       onOpen={onRowOpen}
@@ -45,25 +45,16 @@ export function ListRows<Row>(props: ListProps<Row>) {
       linkClass={column === columns[0] ? itemLink : undefined}
     />
   )
-  /**
-   * A value with its name. Only a number shows the name, because the number alone has no meaning on the screen. The
-   * element bdi gives each value its own text direction (data-table/direction).
-   */
   const named = (column: DataTableColumn<Row>, record: Row): ReactNode => (
-    <bdi>
-      <span className={column.type === 'number' ? undefined : 'sr-only'}>
-        {column.header}
-        {text.separator}
-      </span>
+    <NamedValue column={column} separator={text.separator}>
       {value(column, record, column !== columns[0])}
-    </bdi>
+    </NamedValue>
   )
   return (
     <ul aria-label={label} className={list} {...press}>
       {rows.map((record) => {
         const id = rowId(record)
         const on = isSelected(id)
-        const details = at('detail')
         return (
           <li key={id} data-part="item" data-row={id} data-selected={on ? '' : undefined} tabIndex={-1} className={cx(item, selectable && itemPress)}>
             {choosing ? (
@@ -84,14 +75,7 @@ export function ListRows<Row>(props: ListProps<Row>) {
               </div>
               {hasDetails ? (
                 <div className={itemLine}>
-                  <span className={itemDetails}>
-                    {details.map((column, i) => (
-                      <Fragment key={column.id}>
-                        {i > 0 ? <span aria-hidden="true">{' \u00b7 '}</span> : null}
-                        {named(column, record)}
-                      </Fragment>
-                    ))}
-                  </span>
+                  <span className={itemDetails}>{inLine(at('detail'), (column) => named(column, record))}</span>
                   {at('value').map((column) => (
                     <span key={column.id} className="shrink-0">
                       {named(column, record)}
@@ -113,12 +97,7 @@ export function ListRows<Row>(props: ListProps<Row>) {
           <div className={itemText}>
             <div className={itemLine}>
               <SkeletonShape className={skeleton.start} />
-              {/* data-table/states: a line with a status is higher than its text. The skeleton has the same height. */}
-              {at('status').some((column) => column.type === 'status') ? (
-                <span className="invisible shrink-0">
-                  <Badge dot>{'\u00a0'}</Badge>
-                </span>
-              ) : null}
+              {at('status').some((column) => column.type === 'status') ? <SkeletonBadge /> : null}
             </div>
             {hasDetails ? <SkeletonShape className={cx(skeleton.end, at('value').length === 0 && skeletonDetails)} /> : null}
           </div>

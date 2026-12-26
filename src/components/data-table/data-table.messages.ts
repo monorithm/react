@@ -9,7 +9,7 @@ export interface DataTableMessages {
   all: string
   /** The Columns menu. */
   columns: string
-  /** The Sort menu of the list layout. */
+  /** The Sort menu of the list layout. The tablet layout has it when a column that can sort has no header. */
   sort: string
   /** An action of the Sort menu, and the caption of the table. */
   sortOption: (column: string, direction: DataTableDirection) => string

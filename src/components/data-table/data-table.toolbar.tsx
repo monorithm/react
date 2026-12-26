@@ -13,14 +13,20 @@ import type { DataTableMessages } from './data-table.messages'
 import type { DataTableBulkAction, DataTableStatus } from './data-table.types'
 import { bulkAction, bulkActions, bulkBar, bulkCount, chipCount, chipSet, search } from './data-table.variants'
 
-export type DataTableLayout = 'table' | 'list'
+/**
+ * list: one item for each row. tablet: the table with the most important columns, from the `place` of each column. table: the
+ * table with all its columns. On paper, the tablet layout is the table.
+ */
+export type DataTableLayout = 'table' | 'tablet' | 'list'
+/** The tablet layout has the toolbar, the header, and the footer of the table. */
+export type DataTableForm = Exclude<DataTableLayout, 'tablet'>
 
 interface SearchProps {
   label: string
   placeholder?: string
   value: string
   onChange: (value: string) => void
-  layout: DataTableLayout
+  layout: DataTableForm
 }
 
 /**
@@ -59,7 +65,7 @@ interface StatusFilterProps {
   /** The counts, or undefined when the table does not know them (data-table/stale). */
   counts?: Readonly<Record<string, number>>
   format: (value: number) => string
-  layout: DataTableLayout
+  layout: DataTableForm
 }
 
 /** The chips of the statuses. One status applies at a time, and All removes it (data-table/filter). */
@@ -88,7 +94,7 @@ interface BulkBarProps {
   selected: readonly string[]
   actions: readonly DataTableBulkAction[]
   onClear: () => void
-  layout: DataTableLayout
+  layout: DataTableForm
 }
 
 /** The bulk bar: the count, the actions, and Clear selection. The announcer of the table tells the count. */

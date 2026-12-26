@@ -226,6 +226,17 @@ export const actionsCell = 'w-(--mono-data-table-actions-width) min-w-(--mono-da
 export const identifier = 'font-mono-strong text-mono-fg-strong tabular-nums'
 /** A code: the font of the code and the regular weight, also in the first column (data-table/values). */
 export const codeLook = 'font-mono-code text-mono-caption font-mono-regular'
+/**
+ * The part of a text that the search finds (data-table/match-sign). It has no other weight: the identifier has the strong
+ * weight in each row, and the columns keep their width. The line shows the mark on a selected row, which has the same fill.
+ * With forced colors, the browser removes the shadow, and the colors of the system for a mark show.
+ */
+export const matchLook = [
+  'bg-mono-accent-soft text-inherit shadow-[inset_0_calc(var(--mono-data-table-match-line)*-1)_0_var(--mono-color-role-accent)]',
+  'forced-colors:bg-[Mark] forced-colors:text-[MarkText]',
+].join(' ')
+/** A date with no year has its year on paper (data-table/current-year). */
+export const onPaper = { full: 'print:before:content-[attr(data-full)]', short: 'print:hidden' } as const
 export const link = cx('rounded-mono-sm underline-offset-2 hover:underline', FOCUS)
 /** A link in the table layout. In the list layout, the target is the full item (itemLink). */
 export const cellLink = target
@@ -244,12 +255,28 @@ const sized =
   "before:invisible before:block before:h-0 before:max-w-(--dt-most) before:overflow-hidden before:whitespace-nowrap before:content-[attr(data-text)]"
 /** The content that the app gives can have a picture: 40 px and this padding have the height of a row. It always has the limit. */
 const limited = 'w-max max-w-(--dt-most)'
+// The line below the identifier takes the padding away, and its box has one padding for the two lines (stack).
+const padding = { text: 'py-[var(--dt-name-padding,var(--mono-space-2))]', cell: 'py-[var(--dt-name-padding,var(--mono-space-0-5))]' } as const
 export const wrap = {
-  text: cx(wraps, sized, 'py-(--mono-space-2)'),
-  code: cx(wraps, sized, 'before:font-mono-code before:text-mono-caption before:font-mono-regular py-(--mono-space-2)'),
-  value: cx(wraps, limited, 'py-(--mono-space-2)'),
-  cell: cx(wraps, limited, 'py-(--mono-space-0-5)'),
+  text: cx(wraps, sized, padding.text),
+  code: cx(wraps, sized, 'before:font-mono-code before:text-mono-caption before:font-mono-regular', padding.text),
+  value: cx(wraps, limited, padding.text),
+  cell: cx(wraps, limited, padding.cell),
 } as const
+/**
+ * The identifier with a line below it, in the tablet layout (data-table/tablet). The two lines, their gap, and the padding have
+ * the height of a row. With this gap, the focus ring of the link does not touch the text below it.
+ */
+export const stack = [
+  'flex flex-col items-start gap-(--mono-data-table-below-gap) [--dt-name-padding:0px]',
+  'pt-(--mono-data-table-below-padding-top) pb-(--mono-data-table-below-padding-bottom)',
+].join(' ')
+/** The target of the link starts at the top of the row. Thus the minimum target of touch is the full height of the row. */
+export const stackLink = [
+  "relative after:absolute after:start-0 after:-top-(--mono-data-table-below-padding-top) after:size-full after:content-['']",
+  'after:min-h-(--mono-size-target-min) after:min-w-(--mono-size-target-min)',
+].join(' ')
+export const belowLine = cx(wraps, limited, 'text-mono-caption text-mono-fg-2')
 /** The header of the identifier wraps too, or its text makes the column wider. The arrow of the sort has its own space. */
 export const wrapHeader = cx(
   wraps,
@@ -271,6 +298,8 @@ export const valueLook = {
 export const skeleton = { start: 'w-3/4 min-w-8', end: 'ms-auto w-1/2 min-w-8' } as const
 /** The second line of an item with no amount: its text is small (itemDetails). */
 export const skeletonDetails = 'text-mono-small'
+/** The second line of the skeleton of an identifier (stack): a full line of small text, and a shape with a space above it. */
+export const skeletonBelow = { line: 'flex min-h-[1lh] w-full items-end text-mono-caption', shape: 'w-1/2 min-w-8 leading-none' } as const
 /** The place of the menu of an item: with one line of text, the menu gives the item its height. */
 export const skeletonActions = 'size-(--mono-size-control-md) shrink-0'
 
