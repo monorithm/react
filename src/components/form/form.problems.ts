@@ -1,6 +1,7 @@
 // The errors of a form, from the page. A field can find its own error, and then the form does not know it. Thus the form
 // reads what assistive technology gets: aria-invalid, aria-errormessage, aria-describedby, and the accessible name.
-import { fieldByName, fieldOf, formOf, isOff, isOfLanguage, labelOf, refsOf, textOf } from './form.fields'
+import { treeOf } from '@monorithm/react/hooks/use-form-reset'
+import { fieldByName, fieldOf, formOf, isOff, isOfLanguage, labelOf, refsOf, textOf, UNHEARD } from './form.fields'
 
 /** The errors by the name of the field. A name with no text has no error. */
 export type FormErrors = Readonly<Record<string, string | undefined>>
@@ -44,7 +45,8 @@ export function problemsOf(form: HTMLFormElement, errors: FormErrors): FormProbl
   // One error can have more than one control, for example the boxes of a code.
   const texts = new Set<Element>()
   // A field with the property form can be in a different place of the page.
-  for (const control of form.ownerDocument.querySelectorAll('[aria-invalid="true"]:not([aria-hidden="true"])')) {
+  for (const control of treeOf(form).querySelectorAll('[aria-invalid="true"]')) {
+    if (control.matches(UNHEARD)) continue
     const field = fieldOf(control, form)
     if (!field || found.has(field) || formOf(field) !== form || isOff(control)) continue
     // The app can give the text by name, and show it with no connection to its control.

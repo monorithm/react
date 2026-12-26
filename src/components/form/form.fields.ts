@@ -1,6 +1,7 @@
 // The fields of a form, from the page: the root of a field, its form, its controls, and its label. The form does not know its
 // fields in React, because a field can be in a component of the app.
 import { flushSync } from 'react-dom'
+import { treeOf } from '@monorithm/react/hooks/use-form-reset'
 
 /**
  * The fields of the language. A component that only contains fields is not in the list, for example a Card. An address is a
@@ -31,11 +32,16 @@ const FIELD = [
   .concat('[data-mono="address-field"][data-part="location"]')
   .join()
 const GROUP = '[role="group"], [role="radiogroup"], fieldset'
-const HIDDEN = '[hidden], [inert], [aria-hidden="true"]'
+/**
+ * An element that its component or the app hides from assistive technology. While a list or a dialog is open, Base UI hides the
+ * rest of the page too, and it gives a mark to it. The fields in this rest are in view, thus they do not count as hidden.
+ */
+export const UNHEARD = '[aria-hidden="true"]:not([data-base-ui-inert], [data-base-ui-inert] *)'
+const HIDDEN = `[hidden], [inert], ${UNHEARD}`
 
 /** The elements of the attributes that hold ids, for example aria-labelledby. */
 export const refsOf = (element: Element, attribute: string): Element[] =>
-  (element.getAttribute(attribute) ?? '').split(/\s+/).flatMap((id) => (id && element.ownerDocument.getElementById(id)) || [])
+  (element.getAttribute(attribute) ?? '').split(/\s+/).flatMap((id) => (id && treeOf(element).getElementById(id)) || [])
 
 /** The text of an element on one line, with no hidden part and no word "optional". A label can contain its control. */
 export function textOf(element: Element): string {
@@ -94,7 +100,7 @@ export const isOfLanguage = (field: Element): boolean => field.matches(FIELD)
 /** The form that sends a field: the form with the id of its property form, else the form around it. */
 export function formOf(field: Element): Element | null {
   const named = field.matches('[form]') ? field : field.querySelector('[form]')
-  return named ? field.ownerDocument.getElementById(named.getAttribute('form') ?? '') : field.closest('form')
+  return named ? treeOf(field).getElementById(named.getAttribute('form') ?? '') : field.closest('form')
 }
 
 /**
@@ -175,7 +181,7 @@ export function focusField(field: Element): void {
   openSections(field)
   const control = controlsOf(field).find((one) => {
     one.focus({ preventScroll: true })
-    return field.contains(field.ownerDocument.activeElement)
+    return field.contains(treeOf(field).activeElement)
   })
   goTo(field, 'center')
   if (!control) return
