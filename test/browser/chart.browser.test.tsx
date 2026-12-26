@@ -20,7 +20,7 @@ const hundred: ChartProps = {
 
 const code = `
 import { useState } from 'react'
-import { Chart, ChartShare } from '@monorithm/react/components/chart'
+import { Chart, ChartShare, ChartSparkline } from '@monorithm/react/components/chart'
 /**
  * Waits until a new size is in the page. The browser measures it in a frame, and React renders the result after that. On a
  * slow computer, two frames can come before this render, but the page is idle only after it. The new layout can change the
@@ -55,6 +55,40 @@ function State() {
   Object.assign(window, { setStatus })
   return <Chart {...base} state={status} action={<button type="button" onClick={() => setStatus('loading')}>Try again</button>} />
 }
+/** A chart with one series, a projection, and a goal, with new values after each call. */
+function Texts() {
+  const [{ values, goal }, setTexts] = useState({ values: [10, 20, 30], goal: 20 })
+  Object.assign(window, { setTexts })
+  return <Chart {...base} variant="area" categories={months(values.length)} series={[{ label: 'Bus', values }]} projectedFrom={7} goal={{ label: 'Goal', value: goal }} />
+}
+function Both() {
+  const [props, setBoth] = useState({})
+  Object.assign(window, { setBoth })
+  return <Chart {...base} view="both" {...props} />
+}
+/** Stacked bars with a new value of the second part, or a different variant, after each call. The first value is missing. */
+function Parts() {
+  const [{ train, variant }, set] = useState({ train: null, variant: 'stacked-bar' })
+  Object.assign(window, { setParts: (next) => set((now) => ({ ...now, ...next })) })
+  const series = [{ label: 'Bus', values: [30, 30, 30] }, { label: 'Train', values: [10, 10, train] }, { label: 'Tram', values: [20, 20, 20] }]
+  return <Chart {...base} variant={variant} categories={months(3)} series={series} />
+}
+/** Two charts with their tables below them, next to an element with a height that the test sets. */
+function Beside() {
+  const [height, setHeight] = useState(1500)
+  Object.assign(window, { setHeight })
+  const chart = (count) => <Chart {...base} view="both" className="flex-[1_1_0]" categories={months(count)} series={[{ label: 'Bus', values: months(count).map((_, i) => i) }]} />
+  return <>{chart(6)}{chart(14)}<div style={{ height, width: 20 }} /></>
+}
+const small = [500, 0.5, 0.5, 0.5, 300].map((value, i) => ({ label: 'Part ' + (i + 1), values: [value, value] }))
+const stack = [
+  { label: 'Bus', values: [10, 20, 30, 40, 20] },
+  { label: 'Train', values: [20, 0.05, 0, 10, null] },
+  { label: 'Tram', values: [10, 20, 10, 0.5, 20] },
+  { label: 'Refunds', values: [-10, -5, null, -10, -10] },
+]
+const full = stack.map((s, i) => ({ ...s, values: Array.from({ length: 5 }, () => [50, 30, 20, -100][i]!) }))
+const visits = [610, 640, 600, 700, 690, 820]
 const three = ['A', 'B', 'C'].map((label, i) => ({ label, values: days.slice(0, 30).map((_, k) => 10 + i + k) }))
 const numbered = (name, count) => Array.from({ length: count }, (_, i) => name + ' ' + (i + 1))
 const types = ['Photos', 'Videos', 'Documents and spreadsheets', 'Music', 'Telecommunications', 'Files that the departments share with each other']
@@ -73,6 +107,7 @@ const cells = {
   'scroll-bars': <Chart {...base} variant="bar" categories={days} series={['A', 'B', 'C'].map((label, i) => ({ label, values: days.map((_, k) => 10 + i + k) }))} />,
   future: <Chart {...base} variant="bar" categories={days} projectedFrom={30} goal={{ label: 'Goal of the year', value: 60 }} series={['A', 'B', 'C'].map((label, i) => ({ label, values: days.map((_, k) => 10 + i + k) }))} />,
   zero: <Chart {...base} variant="bar" categories={['A', 'B', 'C', 'D', 'E']} series={['Bus', 'Train'].map((label) => ({ label, values: [0, 0.2, 100, -0.2, -100] }))} />,
+  copy: <Chart {...base} defaultView="table" series={[{ label: 'Change', values: [-4, 0, 1234.5, -1234.5] }]} categories={['A', 'B', 'C', 'D']} />,
   total: <Chart {...base} categories={Array.from({ length: 730 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)))} series={[{ label: 'Bus', values: Array.from({ length: 730 }, (_, i) => i * 20) }]} />,
   hundred: <Chart {...${JSON.stringify(hundred)}} />,
   days: <Chart {...base} categories={days} series={[{ label: 'Bus', values: days.map((_, i) => i) }]} />,
@@ -84,6 +119,20 @@ const cells = {
   'goal-rtl': <Chart {...base} summary={undefined} locale="en-GB" variant="area" series={base.series.slice(0, 1)} projectedFrom={7} goal={{ label: 'Goal', value: 70000 }} />,
   row: <><Chart {...base} className="flex-[2_1_0]" projectedFrom={7} /><Chart {...base} className="flex-[1_1_0]" variant="bar" categories={months(3)} series={base.series.slice(0, 1)} /></>,
   share: <ChartShare label="Sales by type" locale="en-US" parts={[{ label: 'Bus', value: 50 }, { label: 'Train', value: 30 }, { label: 'Tram', value: 20 }, { label: 'Walk', value: 0.01 }]} />,
+  stack: <Chart {...base} variant="stacked-bar" categories={months(5)} series={stack} selected={{ series: 'Train', index: 3 }} />,
+  'stack-full': <Chart {...base} variant="stacked-bar" categories={months(5)} series={full} />,
+  'stack-full-rtl': <Chart {...base} variant="stacked-bar" categories={months(5)} series={full} />,
+  'stack-many': <Chart {...base} variant="stacked-bar" categories={days} series={three.map((s) => ({ ...s, values: days.map((_, k) => 10 + k) }))} />,
+  'stack-small': <Chart {...base} variant="stacked-bar" categories={['A', 'B']} series={small} />,
+  'live-parts': <Parts />,
+  both: <Both />,
+  'both-row': <Beside />,
+  'both-long': <Chart {...base} view="both" categories={days} series={[{ label: 'Bus', values: days.map((_, i) => i) }]} />,
+  'both-six': <Chart {...base} view="both" series={six} />,
+  texts: <Texts />,
+  spark: <><ChartSparkline label="Default" values={visits} /><ChartSparkline label="Large" values={visits} className="h-12 w-80" /></>,
+  'spark-narrow': <ChartSparkline label="Narrow" values={visits} />,
+  'spark-rtl': <ChartSparkline label="Right" values={visits} />,
   arabic: <Chart {...base} locale="ar-EG" categories={months(90)} series={[{ label: 'Bus', values: months(90).map((_, i) => i) }]} />,
   names: <Chart {...base} variant="bar" categories={types} series={[{ label: 'Files', values: [48, 96, 12, 22, 7, 3] }]} />,
   stages: <Chart {...base} categories={types} series={[{ label: 'Files', values: [48, 96, 12, 22, 7, 3] }]} />,
@@ -113,6 +162,7 @@ const cells = {
   zero: size(700),
   total: size(359),
   hundred: size(359),
+  copy: size(420),
   days: size(420),
   live: size(700),
   'live-bars': size(700),
@@ -122,6 +172,20 @@ const cells = {
   'goal-rtl': `dir="rtl" data-theme="light" ${size(700)}`,
   row: 'style="width:900px;padding:8px;display:flex;gap:16px"',
   share: size(420),
+  stack: size(700),
+  'stack-full': size(700),
+  'stack-full-rtl': `dir="rtl" ${size(700)}`,
+  'stack-many': size(359),
+  'stack-small': `data-theme="light" ${size(500)}`,
+  'live-parts': size(500),
+  both: size(900),
+  'both-row': 'style="width:860px;padding:8px;display:flex;gap:16px"',
+  'both-long': size(900),
+  'both-six': size(900),
+  texts: `data-density="touch" ${size(700)}`,
+  spark: size(700),
+  'spark-narrow': 'style="width:24px"',
+  'spark-rtl': `dir="rtl" data-theme="light" ${size(700)}`,
   arabic: `data-density="touch" ${size(390)}`,
   names: `data-density="touch" ${size(374)}`,
   stages: `data-density="touch" ${size(374)}`,
@@ -312,8 +376,19 @@ describe.concurrent('Chart in Chrome', () => {
     expect(dashes).toEqual([180, expect.stringMatching(/^\d+px, \d+px$/)])
   })
 
+  it('chart/not-color: a part of less than 4 px has its color with no pattern, also with forced colors', async () => {
+    const page = await still({ only: ['stack'] })
+    const paint = (series: number, index: number) => page.locator(`${point('stack', series, index)} [data-part=fill] rect`).getAttribute('fill')
+    // 0.5 of 80 is less than 2 px. The first part is solid.
+    expect([await paint(2, 3), await paint(1, 1), await paint(0, 0)]).toEqual(['currentColor', 'currentColor', 'currentColor'])
+    for (const [series, index] of [[1, 0], [2, 0], [3, 0]] as const) expect(await paint(series, index)).toMatch(/^url\(#/)
+    const own = await color(page, 'stack', '--mono-color-chart-c2')
+    await forceColors(page)
+    for (const index of [0, 1]) expect(await style(page, `${point('stack', 1, index)} [data-part=fill] svg`, 'color')).toBe(own)
+  })
+
   it('chart/forced-colors: the marks keep their colors, and system colors show the lines, the selected parts, and the load', async () => {
-    const page = await still({ only: ['dark', 'bars', 'goal', 'share', 'state'] })
+    const page = await still({ only: ['dark', 'bars', 'goal', 'share', 'state', 'near'] })
     const colors = await Promise.all(['c1', 'c2'].map((name) => color(page, 'dark', `--mono-color-chart-${name}`)))
     const system = await forceColors(page)
     for (const [i, own] of colors.entries()) {
@@ -322,6 +397,8 @@ describe.concurrent('Chart in Chrome', () => {
       expect(await style(page, `#share [data-part=share-bar] > :nth-child(${i + 1})`, 'background-color')).toBe(own)
     }
     for (const line of ['#dark [data-zero]', '#goal [data-part=goal]']) expect(await style(page, line, 'background-color'), line).toBe(system.CanvasText)
+    expect(await style(page, '#dark [data-part=grid] > :not([data-zero])', 'background-color')).toBe(system.GrayText)
+    expect(await style(page, '#near [data-part=leader] line', 'stroke')).toBe(system.CanvasText)
     // The ring between a marker and its line has the color of the page, and not the color of the dark theme.
     const canvas = await page.evaluate(() => {
       const probe = document.body.appendChild(document.createElement('i'))
@@ -447,7 +524,8 @@ describe.concurrent('Chart in Chrome', () => {
         expect(b.y, name).toBeGreaterThanOrEqual(frame.y)
         expect(b.y + b.height, name).toBeLessThanOrEqual(frame.y + frame.height)
         await page.mouse.move(0, 0)
-        expect(await page.locator(`#${id} [data-part=value-label]`).count(), name).toBe(0)
+        // Safari sends the end of the hover with the next frame.
+        await page.locator(`#${id} [data-part=value-label]`).waitFor({ state: 'detached' })
         await page.locator(point(id, series, index)).focus()
         expect(await page.locator(`#${id} [data-part=value-label]`).textContent(), name).toBe(text)
         await page.evaluate(() => (document.activeElement as HTMLElement).blur())
@@ -638,6 +716,62 @@ describe.concurrent('Chart in Chrome', () => {
     }
   })
 
+  it('chart/minus: a copy of the table has a hyphen as the sign of each number, as a text and as cells, and the screen keeps its sign', async () => {
+    const page = await client.open({ only: ['copy'] })
+    await page.evaluate(() => {
+      const sink = document.body.appendChild(document.createElement('textarea'))
+      sink.id = 'sink'
+      sink.addEventListener('paste', ({ clipboardData }) => {
+        const cells = new DOMParser().parseFromString(clipboardData?.getData('text/html') ?? '', 'text/html').querySelectorAll('tbody td')
+        Object.assign(window, { pasted: [clipboardData?.getData('text/plain') ?? '', [...cells].map((cell) => cell.textContent)] })
+      })
+    })
+    const texts = () => page.locator('#copy tbody td').allTextContents()
+    const shown = ['\u22124', '0', '1,234.5', '\u22121,234.5']
+    expect(await texts()).toEqual(shown)
+    // From the first text to the last one, as a person selects it.
+    await page.evaluate(() => {
+      const [first, last] = [document.querySelector('#copy tbody th'), [...document.querySelectorAll('#copy tbody bdi')].at(-1)].map((cell) => cell?.firstChild as Text)
+      getSelection()?.setBaseAndExtent(first as Text, 0, last as Text, (last as Text).length)
+    })
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(texts, SLOW).toEqual(shown)
+    await page.locator('#sink').click()
+    await page.keyboard.press('ControlOrMeta+v')
+    const [text, cells] = await page.evaluate(() => (window as unknown as { pasted: [string, string[]] }).pasted)
+    expect(cells).toEqual(shown.map((value) => value.replace('\u2212', '-')))
+    expect(text).toContain('-1,234.5')
+    expect(text).not.toContain('\u2212')
+    // The selection can start before the table.
+    await page.evaluate(() => {
+      document.querySelector('#copy')?.insertAdjacentHTML('beforebegin', '<h2 id="title">Changes</h2>')
+      const last = [...document.querySelectorAll('#copy tbody bdi')].at(-1)?.firstChild as Text
+      ;(document.activeElement as HTMLElement).blur()
+      getSelection()?.setBaseAndExtent(document.querySelector('#title')?.firstChild as Text, 0, last, last.length)
+    })
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(texts, SLOW).toEqual(shown)
+    await page.locator('#sink').click()
+    await page.keyboard.press('ControlOrMeta+v')
+    const [more, same] = await page.evaluate(() => (window as unknown as { pasted: [string, string[]] }).pasted)
+    expect([more.includes('Changes'), more.includes('\u2212'), same]).toEqual([true, false, cells])
+  })
+
+  it('chart/table: at two times the text size, the text of the view switch keeps a space above and below', async () => {
+    const page = await still({ only: ['dark', 'touch'] })
+    const space = (id: string) =>
+      page.locator(`#${id} button[aria-pressed=true]`).evaluate((button) => {
+        const text = document.createRange()
+        text.selectNodeContents(button)
+        const [own, line] = [button.getBoundingClientRect(), text.getBoundingClientRect()]
+        return [own.height, Math.min(line.top - own.top, own.bottom - line.bottom)]
+      })
+    const usual = await Promise.all(['dark', 'touch'].map(space))
+    expect(usual.map(([height]) => height)).toEqual([32, 44])
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    for (const id of ['dark', 'touch']) expect((await space(id))[1], id).toBeGreaterThanOrEqual(4)
+  })
+
   it('chart/names: at two times the text size, no name ends with an ellipsis, and names with a number have fewer labels', async ({ expect }) => {
     const page = await still({ only: ['hundred', 'names'] })
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
@@ -719,6 +853,33 @@ describe.concurrent('Chart in Chrome', () => {
     expect((await box(page, '#dark [data-part="plot"]')).height).toBe(300)
   })
 
+  it('chart/height: when the table is below the plot, the plot uses the remaining height, and it becomes smaller again', async ({ expect }) => {
+    const page = await still({ height: 1700, only: ['both-row'] })
+    /** The height of each plot, the space between the plot and its table, and the space below the table. */
+    const read = (height: number) =>
+      page.locator('#both-row').evaluate(async (cell, next) => {
+        const { setHeight, settled } = window as unknown as Settled & { setHeight: (height: number) => void }
+        setHeight(next)
+        await settled()
+        return [...cell.querySelectorAll<HTMLElement>('[data-mono=chart]')].map((chart) => {
+          const [frame, plot, axis, table] = ['frame', 'plot', 'category-axis', 'table'].map((part) => chart.querySelector(`[data-part=${part}]`)!.getBoundingClientRect())
+          return { plot: Math.round(plot!.height), between: Math.round(table!.top - axis!.bottom), below: Math.round(frame!.bottom - table!.bottom) }
+        })
+      }, height)
+    const high = await read(1500)
+    for (const { plot, between, below } of high) {
+      expect(plot).toBeGreaterThan(600)
+      // The gap of 16 px, and the padding of 16 px with the border of 1 px.
+      expect([between, below]).toEqual([16, 17])
+    }
+    // The two frames have the same height, and the second table has eight more rows.
+    expect(high[0]!.plot - high[1]!.plot).toBeGreaterThan(300)
+    // The higher neighbor goes away: the chart with the long table gives the height of the row.
+    const low = await read(100)
+    expect(low[1]!.plot).toBe(300)
+    expect(low.map(({ between, below }) => [between, below])).toEqual([[16, 17], [16, 17]])
+  })
+
   it('chart/share: the bar is 6 px high, its parts are 2 px apart, and their widths are their shares', async () => {
     const page = await client.open({ only: ['share'] })
     const parts = await page.locator('#share [data-part="mark"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map(({ left, right, width, height }) => ({ left, right, width, height })))
@@ -728,6 +889,257 @@ describe.concurrent('Chart in Chrome', () => {
     // A very small part is as wide as it is high.
     expect(parts[3]!.width).toBe(6)
     expect((await box(page, '#share li')).height).toBe(32)
+  })
+
+  it('chart/stacked: 2 px of the surface are between two parts, a very small part shows, and only the ends are round', async () => {
+    const page = await still({ only: ['stack', 'stack-many'] })
+    const fill = (series: number, index: number) => box(page, `${point('stack', series, index)} [data-part=fill]`)
+    const zero = (await box(page, '#stack [data-zero]')).y
+    const [bus, train, tram, refunds] = [await fill(0, 0), await fill(1, 0), await fill(2, 0), await fill(3, 0)]
+    // From zero up: Bus, Train, and Tram. Refunds goes down.
+    expect(bus.y + bus.height).toBeCloseTo(zero, 0)
+    expect(bus.y - (train.y + train.height)).toBeCloseTo(2, 1)
+    expect(train.y - (tram.y + tram.height)).toBeCloseTo(2, 1)
+    expect(refunds.y).toBeCloseTo(zero, 0)
+    expect([bus.width, new Set([bus.x, train.x, tram.x, refunds.x]).size]).toEqual([36, 1])
+    // The end of the bar is at its sum: 40 of the axis from -20 to 60.
+    const plot = await box(page, '#stack [data-part=plot]')
+    expect(tram.y - plot.y).toBeCloseTo(plot.height / 4, 0)
+    // 0.05 of 80 is less than half a pixel.
+    expect((await fill(1, 1)).height).toBeGreaterThanOrEqual(1)
+    const radius = (series: number, side: string) => style(page, `${point('stack', series, 0)} [data-part=mark]`, `border-${side}-left-radius`)
+    expect([await radius(0, 'top'), await radius(1, 'top'), await radius(2, 'bottom'), await radius(3, 'top')]).toEqual(['0px', '0px', '0px', '0px'])
+    expect([Number.parseFloat(await radius(2, 'top')), Number.parseFloat(await radius(3, 'bottom'))].every((r) => r > 0)).toBe(true)
+    // With 90 bars, each bar is 2 px wide or more. The parts need no more width than one bar.
+    const many = await page.locator('#stack-many').evaluate((cell) => ({
+      least: Math.min(...[...cell.querySelectorAll<HTMLElement>('[data-part=fill]')].map((e) => e.offsetWidth)),
+      slot: cell.querySelector<HTMLElement>('[data-part=plot]')!.offsetWidth / 90,
+    }))
+    expect(many.least).toBeGreaterThanOrEqual(2)
+    expect(many.slot).toBeCloseTo(4, 0)
+  })
+
+  it('chart/stacked: very small parts next to each other can share one pixel, and the keyboard and the value label give each one', async () => {
+    const page = await still({ only: ['stack-small'] })
+    const part = (series: number) => box(page, `${point('stack-small', series, 0)} [data-part=fill]`)
+    const small = [await part(1), await part(2), await part(3)]
+    for (const { height } of small) expect(height).toBeCloseTo(1, 1)
+    // 0.5 of 1000 is less than one pixel, thus the three parts are not 3 px high together.
+    expect(small[0]!.y + 1 - small[2]!.y).toBeLessThan(2)
+    await page.locator(point('stack-small', 0, 0)).focus()
+    for (const name of ['Part 2', 'Part 3', 'Part 4', 'Part 5']) {
+      await page.keyboard.press('ArrowUp')
+      expect(await page.locator('#stack-small [data-part=value-label]').textContent()).toMatch(new RegExp(`^${name} `))
+      // The active part is over the others, and it is larger.
+      expect((await box(page, '#stack-small [data-active] [data-part=fill]')).height).toBeGreaterThanOrEqual(5)
+    }
+  })
+
+  it('chart/target: in stacked bars, the pointer selects the part below it, and a very small part does not take its neighbor', async () => {
+    const page = await still({ height: 2000, only: ['stack'] })
+    const part = (series: number, index: number) => box(page, point('stack', series, index))
+    const active = () => page.locator('#stack [data-active]').getAttribute('data-point')
+    const [bus, tram] = [await part(0, 1), await part(2, 1)]
+    const x = bus.x + bus.width / 2
+    const plot = await box(page, '#stack [data-part=plot]')
+    const places = [[bus.y + 4, '0-1'], [bus.y + bus.height - 2, '0-1'], [tram.y + tram.height - 4, '2-1'], [tram.y - 20, '2-1'], [plot.y + plot.height - 1, '3-1']] as const
+    for (const [y, expected] of places) {
+      await page.mouse.move(x, y)
+      expect(await active(), `${y}`).toBe(expected)
+    }
+    // A press beside the bar selects the part at the same height.
+    await page.mouse.click(x + 40, bus.y + bus.height / 2)
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-point'))).toBe('0-1')
+  })
+
+  it('chart/selected: in stacked bars, the surface color is around the selected part and around the focus ring', async () => {
+    const page = await still({ only: ['stack'] })
+    const surface = await color(page, 'stack', '--mono-color-role-surface')
+    const halo = async (series: number, index: number) => {
+      const mark = `${point('stack', series, index)} [data-part=mark]`
+      return [await style(page, mark, 'background-color', '::before'), await style(page, mark, 'top', '::before')]
+    }
+    expect(await halo(1, 3)).toEqual([surface, '-4px'])
+    expect(await page.locator('#stack [data-part=selected-ring]').count()).toBe(1)
+    await page.locator('#stack').getByRole('button', { name: 'Table' }).focus()
+    await page.keyboard.press('Tab')
+    // The Tab stop is the selected part. The arrow key goes to the part below it.
+    await page.keyboard.press('ArrowDown')
+    const mark = `${point('stack', 0, 3)} [data-part=mark]`
+    expect([await style(page, mark, 'outline-style'), await style(page, mark, 'outline-width'), await style(page, mark, 'outline-offset')]).toEqual(['solid', '2px', '4px'])
+    // 4 px to the ring, 2 px of the ring, and 2 px of the surface.
+    expect(await halo(0, 3)).toEqual([surface, '-8px'])
+    expect(await page.locator('#stack [data-part=value-label]').textContent()).toContain('Total 40.5 trips')
+  })
+
+  it('chart/value-label: the label of a part of a stacked bar hides no part of this bar, and it stays inside the frame', async () => {
+    const page = await still({ height: 2000, only: ['stack', 'stack-full', 'stack-full-rtl'] })
+    // The bars of the second and the third chart have the full height of the plot: the label is next to the bar.
+    for (const id of ['stack', 'stack-full', 'stack-full-rtl']) {
+      const frame = await box(page, `#${id} [data-part=frame]`)
+      for (const at of ['0-0', '3-0', '0-1', '2-2', '0-3', '3-4']) {
+        const target = page.locator(`#${id} [data-point="${at}"]`)
+        if (!(await target.count())) continue
+        await target.focus()
+        const label = await box(page, `#${id} [data-part=value-label]`)
+        const hidden = await page.locator(`#${id} [data-part=fill]`).evaluateAll(
+          (all, [index, b]) =>
+            all.filter((e) => {
+              const { left, right, top, bottom } = e.getBoundingClientRect()
+              const isSameBar = e.closest<HTMLElement>('[data-point]')?.dataset.point?.endsWith(`-${index}`)
+              return isSameBar && left < b.x + b.width && right > b.x && top < b.y + b.height && bottom > b.y
+            }).length,
+          [at.slice(2), label] as const,
+        )
+        expect(hidden, `${id} ${at}`).toBe(0)
+        const isInside = [label.x >= frame.x, label.x + label.width <= frame.x + frame.width, label.y >= frame.y - 0.5, label.y + label.height <= frame.y + frame.height]
+        expect(isInside, `${id} ${at}`).toEqual([true, true, true, true])
+      }
+    }
+  })
+
+  it('chart/both: the table is next to the chart when the two have the space, and below it in a small width or with a large text', async ({ expect }) => {
+    const page = await still({ only: ['both', 'both-long', 'both-six'] })
+    const read = (id: string, change: { width?: number; dir?: string; text?: string } = {}) =>
+      page.locator(`#${id}`).evaluate(async (cell, { width, dir, text }) => {
+        if (width) cell.style.width = `${width}px`
+        if (dir) cell.setAttribute('dir', dir)
+        if (text) document.documentElement.style.fontSize = text
+        await (window as unknown as Settled).settled()
+        const [frame, plot, axis, table] = ['frame', 'plot', 'category-axis', 'table'].map((part) => cell.querySelector(`[data-part=${part}]`)!.getBoundingClientRect())
+        const place = table!.top >= axis!.bottom ? 'below' : table!.left >= plot!.right ? 'right' : table!.right <= plot!.left ? 'left' : 'over'
+        return { place, inFrame: table!.right <= frame!.right && table!.left >= frame!.left, plot: Math.round(plot!.height), gap: Math.round(table!.bottom - axis!.bottom) }
+      }, change)
+    // Ten months are higher than 300 px: the plot uses the height of the table.
+    const wide = await read('both')
+    expect(wide).toMatchObject({ place: 'right', inFrame: true })
+    expect(wide.plot).toBeGreaterThan(400)
+    expect(Math.abs(wide.gap)).toBeLessThanOrEqual(1)
+    expect(await read('both', { dir: 'rtl' })).toMatchObject({ place: 'left', inFrame: true })
+    expect(await read('both', { dir: 'ltr', width: 390 })).toMatchObject({ place: 'below', inFrame: true, plot: 300 })
+    // A table with many columns goes below in the same width. Next to a long table, the plot keeps its height.
+    expect(await read('both', { width: 720 })).toMatchObject({ place: 'right' })
+    expect(await read('both-six', { width: 720 })).toMatchObject({ place: 'below', plot: 300 })
+    expect(await read('both-long')).toMatchObject({ place: 'right', plot: 300 })
+    expect(await read('both', { width: 900, text: '200%' })).toMatchObject({ place: 'below', inFrame: true })
+    // In a very small width, the table scrolls in its own box, and the page does not.
+    await read('both', { width: 320 })
+    expect(await page.locator('#both').evaluate((cell) => [cell.scrollWidth <= cell.clientWidth, cell.querySelector('[role=region]') !== null])).toEqual([true, true])
+  })
+
+  it('chart/states: the frame of the chart and its table keeps its height during a load', async ({ expect }) => {
+    const page = await still({ only: ['both'] })
+    const height = async () => (await box(page, '#both [data-part=frame]')).height
+    const set = (props: object) => page.evaluate((p) => (window as unknown as { setBoth: (p: object) => void }).setBoth(p), props)
+    await page.evaluate(() => (window as unknown as Settled).settled())
+    const ready = await height()
+    expect(ready).toBeGreaterThan(450)
+    await set({ state: 'loading' })
+    await page.waitForSelector('#both [data-part=loading]')
+    expect(await height()).toBe(ready)
+    await set({ state: 'ready' })
+    await page.waitForSelector('#both [data-part=table]')
+    await expect.poll(height, SLOW).toBe(ready)
+  })
+
+  it('chart/sparkline: it has 104 x 32 px or the size of the app, a line of 2 px, and a point of 8 px in its box', async () => {
+    const page = await client.open({ only: ['spark', 'spark-narrow', 'spark-rtl'] })
+    const read = (id: string, n = 1) =>
+      page.locator(`#${id} > :nth-child(${n})`).evaluate((root) => {
+        const [mark, last] = ['mark', 'last'].map((part) => getComputedStyle(root.querySelector(`[data-part=${part}]`)!))
+        const outer = root.getBoundingClientRect()
+        const inner = root.firstElementChild!.getBoundingClientRect()
+        return {
+          size: [outer.width, outer.height],
+          room: [inner.left - outer.left, inner.top - outer.top, outer.right - inner.right, outer.bottom - inner.bottom],
+          line: [mark!.strokeWidth, mark!.vectorEffect],
+          dot: [last!.strokeWidth, last!.strokeLinecap, last!.vectorEffect],
+          motion: root.getAnimations({ subtree: true }).length,
+        }
+      })
+    const look = { room: [4, 4, 4, 4], line: ['2px', 'non-scaling-stroke'], dot: ['8px', 'round', 'non-scaling-stroke'], motion: 0 }
+    expect(await read('spark')).toEqual({ size: [104, 32], ...look })
+    expect(await read('spark', 2)).toEqual({ size: [320, 48], ...look })
+    expect(await read('spark-narrow')).toEqual({ size: [24, 32], ...look })
+    // chart/direction: the time goes from right to left, thus the last value is at the left side.
+    const last = (id: string) =>
+      page.locator(`#${id} [role=img]`).first().evaluate((root) => {
+        const [box, dot] = [root.getBoundingClientRect(), root.querySelector('[data-part=last]')!.getBoundingClientRect()]
+        return (dot.left + dot.width / 2 - box.left) / box.width
+      })
+    expect(await last('spark')).toBeGreaterThan(0.9)
+    expect(await last('spark-rtl')).toBeLessThan(0.1)
+    for (const id of ['spark', 'spark-rtl']) expect(await style(page, `#${id} [data-part=mark]`, 'stroke'), id).toBe(await color(page, id, '--mono-color-chart-c1'))
+    const system = await forceColors(page)
+    expect([await style(page, '#spark [data-part=mark]', 'stroke'), await style(page, '#spark [data-part=last]', 'stroke')]).toEqual([system.CanvasText, system.CanvasText])
+  })
+
+  it('chart/text-space: no text of the plot is on top of a different one, for each place of the goal and at two times the text size', async () => {
+    const page = await still({ only: ['texts'] })
+    const shapes = {
+      rise: [21, 43, 61, 89, 112, 141, 184, 201, 216, 232],
+      valley: [200, 180, 150, 120, 90, 70, 60, 90, 130, 190],
+      flat: [100, 100, 100, 100, 100, 100, 100, 100, 100, 100],
+      low: [5, 4, 6, 5, 4, 6, 5, 180, 190, 200],
+    }
+    for (const [text, width] of [['100%', 320], ['200%', 320], ['200%', 700]] as const) {
+      const wrong = await page.locator('#texts').evaluate(async (cell, [fontSize, w, all]) => {
+        document.documentElement.style.fontSize = fontSize as string
+        cell.style.width = `${w}px`
+        const { setTexts, settled } = window as unknown as Settled & { setTexts: (props: { values: number[]; goal: number }) => void }
+        const found: string[] = []
+        for (const [shape, values] of Object.entries(all as Record<string, number[]>)) {
+          // The goal is above, at, and a little below the last actual value.
+          for (const move of [-20, -6, 0, 6, 20]) {
+            setTexts({ values, goal: Math.max(values[6]! + move, 0) })
+            await settled()
+            const plot = cell.querySelector('[data-part=plot]')!.getBoundingClientRect()
+            const nodes = cell.querySelectorAll<HTMLElement>(
+              '[data-part=goal-label], [data-part=last-value], [data-part=projected], [data-part=axis-title], [data-part=value-axis] > span, [data-part=category-axis] > div > span, [data-part=names][data-shown] > span, [data-part=legend] li',
+            )
+            const texts = [...nodes].map((node) => ({ node, name: node.dataset.part ?? node.textContent, box: node.getBoundingClientRect() }))
+            for (const [i, a] of texts.entries()) {
+              for (const b of texts.slice(i + 1)) {
+                const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left)
+                const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top)
+                if (across > 0.5 && down > 0.5) found.push(`${shape} ${move}: ${a.name} and ${b.name}`)
+              }
+              const { left, right, top, bottom } = a.box
+              const isInside = left >= plot.left - 0.5 && right <= plot.right + 0.5 && top >= plot.top - 0.5 && bottom <= plot.bottom + 0.5
+              if (['goal-label', 'last-value'].includes(a.name!) && !isInside) found.push(`${shape} ${move}: ${a.name} is out of the plot`)
+            }
+            if (!cell.querySelector('[data-part=goal-label]') || !cell.querySelector('[data-part=last-value]')) found.push(`${shape} ${move}: a text is missing`)
+          }
+        }
+        return found
+      }, [text, width, shapes] as const)
+      expect(wrong, `${text} ${width}`).toEqual([])
+    }
+    // With no projection, the title of the axis or the legend is directly above the highest label of the axis.
+    const near = await still({ only: ['dark', 'touch', 'bars'] })
+    for (const text of ['100%', '200%']) {
+      const spaces = await near.evaluate(async (fontSize) => {
+        document.documentElement.style.fontSize = fontSize
+        await (window as unknown as Settled).settled()
+        return [...document.querySelectorAll('[data-mono=chart]')].map((chart) => {
+          const [above, labels] = ['top', 'value-axis'].map((part) => chart.querySelector(`[data-part=${part}]`)!)
+          // The end of the last line of the texts. The box of an inline text has a different height in each browser.
+          const end = above!.getBoundingClientRect().bottom - Number.parseFloat(getComputedStyle(above!).paddingBottom)
+          return labels!.lastElementChild!.getBoundingClientRect().top - end
+        })
+      }, text)
+      expect(spaces).toHaveLength(3)
+      expect(Math.min(...spaces), text).toBeGreaterThanOrEqual(-0.5)
+    }
+    // While a different point is active, the last value does not show, and the text of the goal does not move.
+    const goal = async () => {
+      const [text, plot] = [await box(page, '#texts [data-part=goal-label]'), await box(page, '#texts [data-part=plot]')]
+      return [text.x - plot.x, text.y - plot.y]
+    }
+    const before = await goal()
+    await page.locator(point('texts', 0, 1)).focus()
+    expect(await page.locator('#texts [data-part=last-value]').count()).toBe(0)
+    expect(await goal()).toEqual(before)
   })
 
   it('chart/direction: in right-to-left, the time goes to the left and the value axis is at the right side', async () => {
@@ -833,6 +1245,66 @@ describe.concurrent('Chart in Chrome', () => {
     expect(heights.filter((height) => height > 0 && height < high).length, heights.join(' ')).toBeGreaterThan(1)
   })
 
+  it('chart/motion: when a part of a stacked bar gets its first value, goes to zero, goes away, or changes its sign, the other parts move with it', async ({ expect }) => {
+    const page = await client.open({ only: ['live-parts'] })
+    /** Gives the second part a new value, and reads the first part and the third part in each frame. It ends 10 frames after the last change. */
+    const change = async (value: number | null) => {
+      // The motion of the marks shows only when the last change is more than one second ago.
+      await page.waitForTimeout(1100)
+      return page.evaluate(async (next) => {
+        const read = () => {
+          const [bus, train, tram] = [0, 1, 2].map((series) => document.querySelector(`#live-parts [data-point="${series}-2"]`)?.getBoundingClientRect())
+          const hidden = Math.max(tram!.bottom - bus!.top, train && next! > 0 ? train.bottom - bus!.top : 0, 0)
+          return { height: tram!.height, train: train?.height ?? 0, room: bus!.top - tram!.bottom, hidden }
+        }
+        const frames = [read()]
+        ;(window as unknown as { setParts: (next: object) => void }).setParts({ train: next })
+        const start = performance.now()
+        const still = () => new Set(frames.slice(-10).map((f) => `${f.height} ${f.train} ${f.room}`)).size === 1
+        while ((frames.length < 12 || new Set(frames.map((f) => f.train)).size < 2 || !still()) && performance.now() - start < 10_000) {
+          await new Promise((done) => requestAnimationFrame(done))
+          frames.push(read())
+        }
+        return frames
+      }, value)
+    }
+    for (const value of [10, 0, 8, null, -8]) {
+      const frames = await change(value)
+      // A part with no value does not show. The room between its neighbors closes.
+      expect(new Set(frames.map((f) => (value === null ? f.room : f.train))).size, `${value}`).toBeGreaterThan(3)
+      if (!value) expect(frames.at(-1)!.room).toBeCloseTo(0, 0)
+      // The third part keeps its height, or goes to its height on the new axis in one direction. It hides no part.
+      const [first, last] = [frames[0]!.height, frames.at(-1)!.height]
+      expect(Math.max(...frames.map((f) => f.height)), `${value}`).toBeLessThanOrEqual(Math.max(first, last) + 0.5)
+      expect(Math.max(...frames.map((f) => f.hidden)), `${value}`).toBeLessThanOrEqual(0.5)
+    }
+  })
+
+  it('chart/motion: when a chart changes to stacked bars, or from stacked bars, the marks show at their values', async ({ expect }) => {
+    const page = await client.open({ only: ['live-parts'] })
+    for (const variant of ['bar', 'stacked-bar', 'line', 'stacked-bar']) {
+      // The motion of the marks shows only when the last change is more than one second ago.
+      await page.waitForTimeout(1100)
+      /** The marks in 12 frames, from the first frame with the new variant. */
+      const frames = await page.evaluate(async (next) => {
+        const read = () => {
+          const { top } = document.querySelector('#live-parts [data-part=plot]')!.getBoundingClientRect()
+          // The target of a single bar has the height of the plot. Its mark has the height of the value.
+          const marks = [...document.querySelectorAll('#live-parts :is([data-point], [data-part=mark])')].map((mark) => mark.getBoundingClientRect())
+          return marks.map((mark) => `${Math.round(mark.top - top)}-${Math.round(mark.bottom - top)}`).join(' ')
+        }
+        const [first, all, start] = [read(), [] as string[], performance.now()]
+        ;(window as unknown as { setParts: (next: object) => void }).setParts({ variant: next })
+        while (all.length < 12 && performance.now() - start < 10_000) {
+          await new Promise((done) => requestAnimationFrame(done))
+          if (all.length > 0 || read() !== first) all.push(read())
+        }
+        return all
+      }, variant)
+      expect(new Set(frames).size, `${variant}: ${frames[0]}, then ${frames.at(-1)}`).toBe(1)
+    }
+  })
+
   it('chart/motion-reduced: with reduced motion, and with frequent data, the marks show at their values', async () => {
     const page = await client.open({ only: ['live', 'reduced'] })
     expect(new Set(await record(page, 'reduced', 'showReduced', [40, 20, 30, 10]))).toEqual(new Set([0]))
@@ -854,6 +1326,16 @@ describe.concurrent('Chart in Chrome', () => {
     await set('loading')
     await page.waitForSelector('#state [data-state=loading]')
     expect(Math.abs((await height()) - ready)).toBeLessThanOrEqual(1)
+    // The same with a larger text.
+    const textSize = (value: string) => page.evaluate((v) => void (document.documentElement.style.fontSize = v), value)
+    await textSize('200%')
+    const large = await height()
+    await set('ready')
+    await page.waitForSelector('#state [data-part=plot]')
+    expect(Math.abs((await height()) - large)).toBeLessThanOrEqual(1)
+    await textSize('')
+    await set('loading')
+    await page.waitForSelector('#state [data-state=loading]')
     expect((await entrance(page, '#state [data-part=message]', () => set('error'))).opacity).toBe('0')
     expect(Math.abs((await height()) - ready)).toBeLessThanOrEqual(1)
     expect(await style(page, '#state [data-part=message]', 'transition-duration')).toBe('0.15s')
