@@ -10,10 +10,12 @@ import { Avatar } from '@monorithm/react/components/avatar'
 import { Breadcrumb } from '@monorithm/react/components/breadcrumb'
 import { IconButton } from '@monorithm/react/components/icon-button'
 import { Text } from '@monorithm/react/components/text'
+import { TextField } from '@monorithm/react/components/text-field'
 import { IconMore, IconSearch, IconSidebar } from '@monorithm/react/icons'
+import { misfits } from './fits'
 import { box, openPage, style } from './harness'
 import { forceColors } from './navigation'
-import { startShows } from './text'
+import { startShows, withLargeText } from './text'
 
 let browser: Browser
 let page: Page
@@ -42,6 +44,7 @@ const mark = (
     </Text>
   </>
 )
+const plain = <AppBar end={<TextField label="Search" type="search" hint="Ctrl K" />}>Orders <span style={{ fontSize: 12 }}>today</span></AppBar>
 const at = (id: string, attrs: string, width: number, node: ReactNode) => `<div id="${id}" ${attrs} style="width:${width}px">${renderToStaticMarkup(node)}</div>`
 
 beforeAll(async () => {
@@ -64,6 +67,12 @@ beforeAll(async () => {
       at('long-brand', 'data-density="pointer"', 600, longBrand('A long name '.repeat(8))),
       at('long-brand-rtl', 'data-density="touch" dir="rtl"', 600, longBrand('A long name '.repeat(8))),
       at('long-mark', 'data-density="pointer"', 600, longBrand(mark)),
+      // The page has the class of the body text, as the README tells.
+      at('plain', 'data-density="pointer" class="text-mono-body"', 900, plain),
+      at('plain-ja', 'data-density="touch" lang="ja" class="text-mono-body"', 900, plain),
+      // The app has a line height of its own between the page and the bar: a multiple of each text, or a length.
+      at('own-multiple', 'data-density="pointer" class="text-mono-body"', 900, <div style={{ lineHeight: 1.5 }}>{plain}</div>),
+      at('own-length', 'data-density="pointer" class="text-mono-body"', 900, <div style={{ lineHeight: '20px' }}>{plain}</div>),
     ].join(''),
   ))
 }, 60_000)
@@ -168,6 +177,53 @@ describe('App bar in Chrome', () => {
       expect([id, await name.evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight), (await name.boundingBox())!.height < 28]).toEqual([id, true, true])
     }
     expect(await startShows(page, `${part('long-brand-rtl', 'brand')} bdi`)).toBe(true)
+  })
+
+  it('app-bar/text-size: with a text of 200 %, each text of the bar stops at 130 %, and the bar keeps its height', async () => {
+    // Safari gives a size with a small difference, for example 18.200001px.
+    const size = async (selector: string) => Math.round(Number.parseFloat(await style(page, selector, 'font-size')) * 100) / 100
+    const all = () => Promise.all([size(part('primary', 'title')), size(part('detail', 'title')), size(part('account', 'switcher-name')), size('#header [data-mono="breadcrumb"] a'), size(`${part('long-brand', 'brand')} bdi`)])
+    expect(await all()).toEqual([22, 17, 16, 14, 16])
+    await withLargeText(page, async () => {
+      expect(await all()).toEqual([28.6, 22.1, 20.8, 18.2, 20.8])
+      expect(Number.parseFloat(await style(page, part('primary', 'title'), 'line-height'))).toBeCloseTo(36.4, 2)
+      for (const [id, height] of [['header', 56], ['header-light', 56], ['primary', 52], ['detail', 52], ['account', 52]] as const) {
+        expect([id, (await box(page, bar(id))).height, await misfits(page, `#${id}`)]).toEqual([id, height, []])
+      }
+      // app-bar/long-title: assistive technology reads the full title.
+      expect(await page.locator('#long').getByRole('heading', { name: 'A long title '.repeat(8).trim(), exact: true }).count()).toBe(1)
+    })
+  })
+
+  it('app-bar/text-size: a text of the app stops at 130 %, and the key name of a search field stops too', async () => {
+    const look = async (id: string) => {
+      const all = await Promise.all(['content', 'hint'].map((name) => style(page, part(id, name), 'font-size')))
+      return all.map((size) => Math.round(Number.parseFloat(size) * 100) / 100)
+    }
+    const usual = { plain: [14, 11], 'plain-ja': [16, 11] }
+    for (const [id, sizes] of Object.entries(usual)) {
+      expect([id, await look(id)]).toEqual([id, sizes])
+      for (const [size, growth] of [['115%', 1.15], ['130%', 1.3], ['200%', 1.3], ['400%', 1.3]] as const) {
+        await page.evaluate((value) => void (document.documentElement.style.fontSize = value), size)
+        const [, hint] = await look(id)
+        expect([id, size, await look(id)]).toEqual([id, size, sizes.map((value) => expect.closeTo(value * growth, 1))])
+        expect(hint).toBeLessThan(15)
+      }
+      await page.evaluate(() => void (document.documentElement.style.fontSize = ''))
+    }
+  })
+
+  it('app-bar/text-size: the bar does not change a line height that the app sets', async () => {
+    const look = () => Promise.all(['own-multiple', 'own-length'].map((id) => style(page, `${part(id, 'content')} span`, 'line-height')))
+    const all = [await look()]
+    await withLargeText(page, async () => void all.push(await look()))
+    expect(all).toEqual([['18px', '20px'], ['18px', '20px']])
+  })
+
+  it('app-bar/forced-colors: the line next to the control of the sidebar has the color of the system', async () => {
+    const { CanvasText } = await forceColors(page)
+    expect(await style(page, part('header', 'separator'), 'background-color')).toBe(CanvasText)
+    await page.emulateMedia({ forcedColors: 'none' })
   })
 
   it('app-bar/direction: in right-to-left, the start is at the right, and the icon of Back mirrors', async () => {
