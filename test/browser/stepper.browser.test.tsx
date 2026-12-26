@@ -4,6 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, openClient } from './bundle'
+import { AT_BLUR, atBlurCells, expectOnePress } from './error-at-blur'
 import { box, style } from './harness'
 
 let client: Client
@@ -27,9 +28,12 @@ beforeAll(async () => {
       nights: at(840, 100),
       nightstouch: at(840, 180, 'data-density="touch"'),
       hours: at(840, 280),
+      ...atBlurCells('stepper', at(840, 360)),
     },
     `
+import { useState } from 'react'
 import { Stepper } from '@monorithm/react/components/stepper/stepper'
+${AT_BLUR}
 const one = (props) => <Stepper label="Quantity" min={1} max={9} locale="en" defaultValue={3} {...props} />
 const nights = (n) => (n === 1 ? '1 night' : n + ' nights')
 const cells = {
@@ -43,6 +47,7 @@ const cells = {
   nightstouch: one({ label: 'Nights', max: 14, defaultValue: 11, format: nights }),
   hours: one({ label: 'Hours', min: 0, max: 10, step: 0.5, defaultValue: 10 }),
   form: <form><a href="#quantity">Go</a>{one({ name: 'quantity' })}<button type="reset">Reset</button></form>,
+  ...atBlur('stepper', { of: Stepper, defaultValue: 3 }),
 }
 `,
   )
@@ -229,6 +234,10 @@ describe('Stepper in Chrome', () => {
     const text = await box(page, `${part('error', 'error')} > span:last-child`)
     const row = await box(page, control('error'))
     expect([icon.width, icon.height, text.x - (icon.x + icon.width), text.y - (row.y + row.height)]).toEqual([14, 14, 6, 6])
+  })
+
+  it('stepper/error: an error that comes or goes away at the blur does not move a control during the press', async () => {
+    await expectOnePress(client, 'stepper', 'button >> nth=0')
   })
 
   it('stepper/disabled: the buttons, the number, and the line have the disabled opacity one time', async () => {
