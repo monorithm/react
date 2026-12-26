@@ -22,37 +22,54 @@ function pointOf(target: EventTarget | null): PointAt | null {
   return { series: series!, index: index! }
 }
 
-/** The point that is nearest to the pointer: first along the axis, then at the value (chart/target). */
-function nearest(plot: HTMLElement, event: { clientX: number; clientY: number; target: EventTarget | null }): PointAt | null {
+/**
+ * The point that is nearest to the pointer: first along the axis, then at the value (chart/target). In a stacked bar, the
+ * distance is the one from the edge of a part. Thus a point in a high part never selects its low neighbor.
+ */
+function nearest(plot: HTMLElement, event: { clientX: number; clientY: number; target: EventTarget | null }, stacked: boolean): PointAt | null {
   // With no layout, there is no distance. The point of the element is then the result.
   if (!plot.offsetWidth) return pointOf(event.target)
   const points = [...plot.querySelectorAll('[data-point]')].map((node) => {
     const box = node.getBoundingClientRect()
-    return { node, x: Math.abs(box.left + box.width / 2 - event.clientX), y: Math.abs(box.top + box.height / 2 - event.clientY) }
+    const y = Math.abs(box.top + box.height / 2 - event.clientY)
+    return { node, x: Math.abs(box.left + box.width / 2 - event.clientX), y: stacked ? Math.max(y - box.height / 2, 0) : y, height: box.height }
   })
   // The points of one category have the same place along the axis. The difference is less than half a pixel.
   const least = lowest(points.map((point) => point.x)) + 0.5
   const near = points.filter((point) => point.x <= least)
   const y = lowest(near.map((point) => point.y))
-  return pointOf(near.find((point) => point.y === y)?.node ?? null)
+  // A part with the value zero has no height. At an edge, the part with the largest height is the result.
+  const best = near.filter((point) => point.y <= y + (stacked ? 0.5 : 0))
+  return pointOf((stacked ? best.toSorted((a, b) => b.height - a.height) : best)[0]?.node ?? null)
+}
+
+/**
+ * The series of one category, from the first to the last for the arrow keys up and down. The first part of a stacked bar is at
+ * the baseline: the parts from zero up have the reverse order, and the parts below zero come after them (chart/keyboard).
+ */
+function orderOf(series: readonly PlotSeries[], index: number, stacked: boolean): number[] {
+  const all = series.map((_, s) => s)
+  if (!stacked) return all
+  const isDown = (s: number) => (series[s]!.values[index] ?? 0) < 0
+  return [...all.filter((s) => !isDown(s)).reverse(), ...all.filter(isDown)]
 }
 
 /** The next point with a value in one direction. A missing value has no point (chart/missing). */
-function next(series: readonly PlotSeries[], from: PointAt, key: string, forward: string): PointAt | null {
-  const present = (at: PointAt) => series[at.series]?.values[at.index] != null
-  const values = series[from.series]?.values ?? []
-  const search = (start: PointAt, ds: number, di: number): PointAt | null => {
-    for (let at = start; series[at.series] && at.index >= 0 && at.index < values.length; at = { series: at.series + ds, index: at.index + di }) {
-      if (present(at)) return at
-    }
+function next(series: readonly PlotSeries[], from: PointAt, key: string, forward: string, stacked: boolean): PointAt | null {
+  const { series: s, index } = from
+  const values = series[s]?.values ?? []
+  const search = (start: number, step: 1 | -1): PointAt | null => {
+    for (let i = start; i >= 0 && i < values.length; i += step) if (values[i] != null) return { series: s, index: i }
     return null
   }
-  const { series: s, index } = from
-  if (key === 'ArrowLeft' || key === 'ArrowRight') return search({ series: s, index: index + (key === forward ? 1 : -1) }, 0, key === forward ? 1 : -1)
-  if (key === 'ArrowUp') return search({ series: s - 1, index }, -1, 0)
-  if (key === 'ArrowDown') return search({ series: s + 1, index }, 1, 0)
-  if (key === 'Home') return search({ series: s, index: 0 }, 0, 1)
-  return search({ series: s, index: values.length - 1 }, 0, -1)
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const column = orderOf(series, index, stacked).filter((other) => series[other]!.values[index] != null)
+    const to = column[column.indexOf(s) + (key === 'ArrowUp' ? -1 : 1)]
+    return to === undefined ? null : { series: to, index }
+  }
+  if (key === 'Home') return search(0, 1)
+  if (key === 'End') return search(values.length - 1, -1)
+  return key === forward ? search(index + 1, 1) : search(index - 1, -1)
 }
 
 const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
@@ -75,11 +92,13 @@ interface Options {
   plot: RefObject<HTMLElement | null>
   /** The plot scrolls along the axis. A touch then moves the plot, and it is not a scrub. */
   scrolls: boolean
+  /** The points of a category are the parts of one bar. */
+  stacked: boolean
   emit: (moment: Moment) => void
   onSelect: (point: PointAt) => void
 }
 
-export function usePoints({ series, selected, memory, plot, scrolls, emit, onSelect }: Options) {
+export function usePoints({ series, selected, memory, plot, scrolls, stacked, emit, onSelect }: Options) {
   const [focused, setFocused] = useState<PointAt | null>(null)
   const [hovered, setHovered] = useState<PointAt | null>(null)
   const [last, setLast] = useState(memory.current)
@@ -146,7 +165,7 @@ export function usePoints({ series, selected, memory, plot, scrolls, emit, onSel
       event.preventDefault()
       // chart/direction: the arrow keys follow the direction on the screen.
       const forward = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
-      const to = next(series, from, event.key, forward)
+      const to = next(series, from, event.key, forward, stacked)
       // The keyboard is now the input. A pointer that rests on the plot does not keep its value label.
       setHovered(null)
       if (!to || samePoint(to, from)) return
@@ -157,7 +176,7 @@ export function usePoints({ series, selected, memory, plot, scrolls, emit, onSel
     onMouseDown: (event: MouseEvent) => event.preventDefault(),
     onClick: (event: MouseEvent<HTMLElement>) => {
       // A click with no pointer comes from Enter, Space, or assistive technology. It is for its own point.
-      const at = event.detail === 0 ? pointOf(event.target) : nearest(event.currentTarget, event)
+      const at = event.detail === 0 ? pointOf(event.target) : nearest(event.currentTarget, event, stacked)
       if (!at) return
       // The user sees the point below the pointer: the plot and the page do not move.
       focus(at, event.detail !== 0)
@@ -169,12 +188,12 @@ export function usePoints({ series, selected, memory, plot, scrolls, emit, onSel
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       if (event.pointerType !== 'touch') {
-        hover(nearest(event.currentTarget, event))
+        hover(nearest(event.currentTarget, event, stacked))
         return
       }
       const start = touch.current
       if (!start || (!start.scrub && Math.abs(event.clientX - start.x) <= Math.abs(event.clientY - start.y))) return
-      const at = nearest(event.currentTarget, event)
+      const at = nearest(event.currentTarget, event, stacked)
       if (at && !samePoint(at, start.scrub)) emit('select')
       start.scrub = at
       hover(at)

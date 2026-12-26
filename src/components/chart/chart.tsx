@@ -3,13 +3,16 @@
 // components.css). The chart needs no other component and no chart library.
 import { type ReactNode, type Ref, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ChartCategory, ChartGoal, ChartSeries } from './chart.data'
-import { useClient } from './chart.layout'
+import { useClient, useKeptHeight, useTableBelow } from './chart.layout'
 import { modelOf } from './chart.model'
 import { Plot } from './chart.plot'
 import type { PointAt } from './chart.points'
 import { ChartTable } from './chart.table'
-import { type ChartMessages, chartMessages, summaryOf } from './chart.text'
+import { type ChartMessages, chartMessages, type ChartTexts, summaryOf } from './chart.text'
 import {
+  both,
+  bothPlot,
+  bothTable,
   type ChartVariant,
   frame,
   header,
@@ -34,6 +37,7 @@ import { cx } from '@monorithm/react/lib/cx'
 import { giveRef } from '@monorithm/react/lib/give-ref'
 import { withMessages } from '@monorithm/react/lib/with-messages'
 
+/** The two views of the view switch (chart/table). */
 export type ChartView = 'chart' | 'table'
 
 /** A point of the chart: its series, and the index of its category. */
@@ -48,8 +52,9 @@ export interface ChartPoint {
 
 export interface ChartProps {
   /**
-   * line: a change over time. bar: a comparison of categories. area: one total over time. For hundreds of categories, use a
-   * line or an area (chart/bar-count). The default is line.
+   * line: a change over time. bar: a comparison of categories. stacked-bar: the parts of a total in each category, the first
+   * series at the baseline (chart/stacked). area: one total over time. For hundreds of categories, use a line or an area
+   * (chart/bar-count). The default is line.
    */
   variant?: ChartVariant
   /** The name of the chart: what it shows, and the period (chart/role). */
@@ -57,8 +62,8 @@ export interface ChartProps {
   /** The level of the title in the page. The default is 2. */
   headingLevel?: 1 | 2 | 3 | 4 | 5 | 6
   /**
-   * One to three sentences: the trend, the highest value, and the lowest value (chart/summary). The default is an English
-   * text from the data. Give the text when the app has a different language.
+   * One to three sentences: the highest value, the lowest value, and for dates also the trend (chart/summary). The default
+   * is an English text from the data. Give the text when the app has a different language.
    */
   summary?: ReactNode
   /**
@@ -106,9 +111,12 @@ export interface ChartProps {
   axisStart?: 'zero' | 'data'
   /** The value of Other from the values of its series. The default is their sum. For a rate, give a different function. */
   otherValue?: (values: readonly number[]) => number
-  /** The view: the chart or the table (chart/table). With defaultView, the component keeps the view. */
-  view?: ChartView
-  defaultView?: ChartView
+  /**
+   * The view: the chart or the table (chart/table). With defaultView, the component keeps the view. both: the two at the same
+   * time, side by side or the table below the chart (chart/both). The view switch then does not show.
+   */
+  view?: ChartView | 'both'
+  defaultView?: ChartView | 'both'
   onViewChange?: (view: ChartView) => void
   /** The selected point (chart/selected). With defaultSelected, the component keeps the point. */
   selected?: ChartPoint | null
@@ -125,6 +133,9 @@ export interface ChartProps {
   'aria-describedby'?: string
   ref?: Ref<HTMLDivElement>
 }
+
+/** The largest number of rows of a short table: the months of one year (chart/both). */
+const SHORT = 12
 
 export function Chart({
   variant = 'line',
@@ -166,10 +177,11 @@ export function Chart({
   // The Mobile layout: a width of less than 768 px (chart/axis-labels).
   const mobile = useMediaQuery(media.belowTablet)
   const client = useClient()
-  const text = withMessages(chartMessages, messages)
+  const text = withMessages<ChartTexts>(chartMessages, messages)
   const [ownView, setOwnView] = useState(defaultView)
   const [ownSelected, setOwnSelected] = useState(defaultSelected)
   const view = viewProp ?? ownView
+  const isBoth = view === 'both'
   const selected = selectedProp === undefined ? ownSelected : selectedProp
 
   const model = modelOf({
@@ -207,6 +219,10 @@ export function Chart({
     [ref],
   )
   const frameRef = useRef<HTMLDivElement>(null)
+  // chart/states: the frame of the two views is higher than a plot. During a load, it keeps the height that it had.
+  const height = useKeptHeight(frameRef, isBoth && state === 'ready')
+  const bothRef = useRef<HTMLDivElement>(null)
+  useTableBelow(bothRef, isBoth && state === 'ready')
   const lastPoint = useRef<PointAt | null>(null)
   useKeptFocus(
     own,
@@ -244,6 +260,39 @@ export function Chart({
     onSelectedChange?.(next)
   }
 
+  const plot =
+    state === 'ready' && view !== 'table' ? (
+      <Plot
+        id={uid}
+        model={model}
+        text={text}
+        titleId={titleId}
+        summaryId={summaryId}
+        axisTitle={axisTitle}
+        mobile={mobile}
+        selected={selectedAt}
+        memory={lastPoint}
+        onSelect={select}
+        emit={emit}
+        entrance={client && !entered.current}
+        onEntrance={() => {
+          entered.current = true
+        }}
+      />
+    ) : null
+  const table =
+    state === 'ready' && view !== 'chart' ? (
+      <ChartTable
+        model={model}
+        text={text}
+        titleId={titleId}
+        summaryId={isBoth ? undefined : summaryId}
+        categoryLabel={categoryLabel}
+        axisTitle={axisTitle}
+        selected={selectedAt}
+      />
+    ) : null
+
   return (
     <div {...rest} ref={setRef} id={id} data-mono="chart" data-variant={variant} data-state={state} className={cx(root, className)}>
       <div data-part="header" className={header}>
@@ -259,7 +308,7 @@ export function Chart({
           ) : null}
           {state === 'loading' ? <span aria-hidden="true" className={summaryLoading} /> : null}
         </div>
-        {state === 'ready' || state === 'loading' ? (
+        {!isBoth && (state === 'ready' || state === 'loading') ? (
           <div role="group" aria-label={text.view} data-part="view-switch" className={viewSwitch}>
             {(['chart', 'table'] as const).map((option) => (
               <button key={option} type="button" tabIndex={0} aria-pressed={view === option} onClick={() => changeView(option)} className={viewButton}>
@@ -270,37 +319,15 @@ export function Chart({
         ) : null}
       </div>
 
-      <div ref={frameRef} data-part="frame" className={frame}>
-        {state === 'ready' && view === 'chart' ? (
-          <Plot
-            id={uid}
-            model={model}
-            text={text}
-            titleId={titleId}
-            summaryId={summaryId}
-            axisTitle={axisTitle}
-            mobile={mobile}
-            selected={selectedAt}
-            memory={lastPoint}
-            onSelect={select}
-            emit={emit}
-            entrance={client && !entered.current}
-            onEntrance={() => {
-              entered.current = true
-            }}
-          />
-        ) : null}
-        {state === 'ready' && view === 'table' ? (
-          <ChartTable
-            model={model}
-            text={text}
-            titleId={titleId}
-            summaryId={summaryId}
-            categoryLabel={categoryLabel}
-            axisTitle={axisTitle}
-            selected={selectedAt}
-          />
-        ) : null}
+      <div ref={frameRef} data-part="frame" style={isBoth && state === 'loading' ? { minHeight: height.current } : undefined} className={frame}>
+        {plot && table ? (
+          <div ref={bothRef} data-part="both" className={both}>
+            <div className={bothPlot[categories.length > SHORT ? 'long' : 'short']}>{plot}</div>
+            <div className={bothTable}>{table}</div>
+          </div>
+        ) : (
+          (plot ?? table)
+        )}
         {state === 'loading' ? <div {...group} aria-busy="true" data-part="loading" className={loadingBlock} /> : null}
         {state === 'empty' ? (
           <div {...group} data-part="message" className={message}>

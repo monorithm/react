@@ -1,13 +1,14 @@
 // The plot of the Chart (contract: ir/contracts/chart.json): the axes, the marks, the points, the names, and the value
 // label. Assistive technology reads the points only: each point is a button with its full name (chart/role).
-import { type CSSProperties, Fragment, type RefObject, useLayoutEffect, useRef, useState } from 'react'
-import { LABELS, LABELS_MOBILE, lowest, positionOf, spread } from './chart.data'
-import { fitLabels, type Layout, useLayout } from './chart.layout'
+import { type CSSProperties, Fragment, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { highest, LABELS, LABELS_MOBILE, lowest, positionOf, spread, stackOf } from './chart.data'
+import { fitLabels, type Layout, useLayout, useTextSizes } from './chart.layout'
 import { Fill, Lines, Marker, Patterns } from './chart.marks'
 import type { ChartModel } from './chart.model'
 import { type Positions, usePositions } from './chart.motion'
+import { type GoalPlace, type LastPlace, lastOf, lastPointOf, placesOf } from './chart.place'
 import { type PointAt, pointKey, samePoint, usePoints } from './chart.points'
-import type { ChartMessages } from './chart.text'
+import type { ChartTexts } from './chart.text'
 import * as look from './chart.variants'
 import type { Moment } from '@monorithm/react/lib/moments'
 
@@ -18,7 +19,7 @@ const vars = (values: { x?: number; y?: number; count?: number; series?: number;
 export interface PlotProps {
   id: string
   model: ChartModel
-  text: ChartMessages
+  text: ChartTexts
   titleId: string
   summaryId: string
   axisTitle?: string
@@ -34,27 +35,30 @@ export interface PlotProps {
 }
 
 export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, selected, memory, onSelect, emit, entrance, onEntrance }: PlotProps) {
-  const { categories, series, projectedFrom, variant, x } = model
+  const { categories, series, projectedFrom, variant, bars, stacked, x } = model
   const count = categories.length
+  /** The number of bars side by side in one category. */
+  const beside = stacked ? 1 : series.length
   const body = useRef<HTMLDivElement>(null)
   const along = useRef<HTMLDivElement>(null)
   const plot = useRef<HTMLDivElement>(null)
-  const bars = variant === 'bar'
   const time = count > 0 && categories.every((c) => c.time)
   // chart/names: dates, and names with a number, are a sequence. The user knows the names between two labels.
   const sequence = !time && count > 0 && categories.every((c) => c.time || /\p{N}/u.test(c.axis))
   const named = bars && !time && !sequence ? count : 0
   // The texts that have an effect on the measured layout.
   const layout = useLayout(body, [variant, ...series.map((s) => s.label), ...categories.map((c) => c.axis)].join('\n'), { time, sequence, named })
-  const positions = usePositions(model.positions, plot, entrance)
+  const positions = usePositions(model.positions, plot, entrance, stacked)
   useLayoutEffect(onEntrance, [])
+  const sizes = useTextSizes(plot)
+  const places = useMemo(() => placesOf(model, layout, sizes), [model, layout, sizes])
   // chart/target: each bar is 2 px wide or more. When the frame has no space for all of them, the plot scrolls along the
   // axis. Before the first measurement, its box can also scroll: a page from the server is then not wider than the window.
   // The names of the bars can also need more space than the frame has (chart/names).
   const isMeasured = layout.width > 0
-  const canScroll = bars && (!isMeasured || layout.slot > 0 || layout.space < count * series.length * layout.bar)
+  const canScroll = bars && (!isMeasured || layout.slot > 0 || layout.space < count * beside * layout.bar)
   const scrolls = canScroll && isMeasured
-  const { active, stop, handlers, leave } = usePoints({ series, selected, memory, plot, scrolls, emit, onSelect })
+  const { active, stop, handlers, leave } = usePoints({ series, selected, memory, plot, scrolls, stacked, emit, onSelect })
   // chart/focus: when the width changes, the bar with the focus stays in the part that shows. The page does not move.
   useLayoutEffect(() => {
     const node = along.current
@@ -98,8 +102,8 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
       tabIndex: samePoint(at, stop) ? 0 : -1,
       'aria-label': model.name(at.series, at.index),
       'aria-pressed': samePoint(at, selected),
-      // The value label tells the change. It is the description of the active point.
-      'aria-describedby': isActive && model.change(at.series, at.index) ? `${id}-change` : undefined,
+      // The value label tells the change and the total. They are the description of the active point.
+      'aria-describedby': (isActive && [model.change(at.series, at.index) && `${id}-change`, stacked && `${id}-total`].filter(Boolean).join(' ')) || undefined,
     }
   }
 
@@ -138,7 +142,7 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
           leave()
           follow()
         }}
-        style={bars ? vars({ count, series: series.length }) : undefined}
+        style={bars ? vars({ count, series: beside }) : undefined}
         className={look.along[canScroll ? 'scrolls' : bars ? 'bars' : 'line']}
       >
       {projectedFrom < count ? <Projected model={model} label={text.projected} /> : null}
@@ -151,15 +155,19 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
         {model.goal ? (
           <>
             <span aria-hidden="true" data-part="goal" style={vars({ y: model.goal.y })} className={look.gridLine.goal} />
-            {bars ? null : <GoalText goal={model.goal} model={model} />}
+            {bars ? null : <GoalText goal={model.goal} place={places.goal} />}
           </>
         ) : null}
         {shown ? <Leaders model={model} positions={positions} layout={layout} /> : null}
         <div className={look.plotTrack}>
           {bars ? (
             <>
-              <Bars id={id} model={model} positions={positions} layout={layout} button={button} active={active} selected={selected} />
-              {model.goal ? <GoalText goal={model.goal} model={model} /> : null}
+              {stacked ? (
+                <Stacks id={id} model={model} positions={positions} layout={layout} button={button} active={active} selected={selected} />
+              ) : (
+                <Bars id={id} model={model} positions={positions} layout={layout} button={button} active={active} selected={selected} />
+              )}
+              {model.goal ? <GoalText goal={model.goal} place={places.goal} bars /> : null}
             </>
           ) : (
             <>
@@ -172,7 +180,7 @@ export function Plot({ id, model, text, titleId, summaryId, axisTitle, mobile, s
               <Points model={model} positions={positions} layout={layout} button={button} active={active} selected={selected} />
             </>
           )}
-          {active ? <ValueLabel id={`${id}-change`} model={model} at={active} edge={scrolls ? 'along' : 'frame'} /> : bars ? null : <LastValue model={model} />}
+          {active ? <ValueLabel id={id} model={model} total={text.total} at={active} edge={scrolls ? 'along' : 'frame'} /> : <LastValue model={model} place={places.last} />}
         </div>
       </div>
       <CategoryAxis model={model} layout={layout} time={time} all={named > 0} mobile={mobile} share={scrolls ? layout.space / layout.width : 1} />
@@ -231,11 +239,63 @@ function Bars({ id, model, positions, layout, button, active, selected }: LinePr
   ))
 }
 
+/**
+ * The stacked bars: one bar for each category, with its parts from the baseline up (chart/stacked). A negative value goes down
+ * from the baseline (chart/stacked-negative). A part starts at the end of the part before it, on its side of the baseline: the
+ * places come from the heights in this frame (chart/motion).
+ */
+function Stacks({ id, model, positions, layout, button, active, selected }: LineProps & PointProps & { id: string }) {
+  const { series, categories, projectedFrom, x } = model
+  const count = categories.length
+  const places = stackOf(positions)
+  return categories.map((_, index) => {
+    // The height of each part, with a minus sign below the baseline. A missing value and a zero have no height.
+    const heights = places.map((parts) => parts[index]!.from - parts[index]!.to)
+    return (
+      <div key={index} style={vars({ x: x(index), count, series: 1 })} className={look.barSlot}>
+        <div className={look.stack}>
+          {series.map((s, j) => {
+            if (s.values[index] == null) return null
+            const at = { series: j, index }
+            const { from, to } = places[j]![index]!
+            const down = heights[j]! < 0
+            const isFirst = from === positions.base
+            const isLast = !heights.some((height, k) => k > j && height !== 0 && (height < 0) === down)
+            const isSelected = samePoint(at, selected)
+            const isActive = samePoint(at, active)
+            const grown = isActive && !isSelected
+            const side = down ? 'down' : 'up'
+            return (
+              <button key={s.label} {...button(at)} style={{ top: `${Math.min(from, to)}%`, height: `${Math.abs(to - from)}%` }} className={look.stackPoint}>
+                <span
+                  data-part="mark"
+                  className={[
+                    look.stackPart[side],
+                    look.stackGap[isFirst ? 'base' : 'part'],
+                    look.ringOffset[isSelected ? 'selected' : grown ? 'grown' : 'rest'],
+                    isLast ? look.stackEnd[side] : '',
+                    isSelected || isActive ? look.stackHalo : '',
+                  ].join(' ')}
+                >
+                  {from === to ? null : <Fill slot={s.slot} id={id} projected={index >= projectedFrom} active={grown} down={down} thin={layout.thin} low={isLow(model, layout, j, index)} />}
+                  {isSelected ? <span data-part="selected-ring" className={look.selectedRing.bar} /> : null}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
+  })
+}
+
+/** A part with less than 4 px has no space for a pattern (chart/not-color). Its final height counts, not its height in the motion. */
+function isLow({ positions: { base, series } }: ChartModel, { height, low }: Layout, j: number, index: number): boolean {
+  return height > 0 && (Math.abs(series[j]![index]! - base) / 100) * height < low
+}
+
 /** The largest number of categories for which each point of a line shows its marker. */
 const FEW = 8
-
-/** The index of the last value of a series. With `before`, the last value before this index: the last actual value. */
-const lastOf = (values: readonly (number | null)[], before = values.length): number => values.findLastIndex((v, index) => v !== null && index < before)
 
 /**
  * The points of the lines. With more than eight categories, and when the points are too near to each other, a point shows
@@ -246,7 +306,7 @@ function Points({ model, positions, layout, button, active, selected }: LineProp
   const { series, categories, projectedFrom, x } = model
   const dense = categories.length > FEW || (layout.width > 0 && distanceOf(model, layout) < layout.step)
   // One series has its value and its category at the last actual point. This point is a ring (chart/projected).
-  const now = series.length === 1 && projectedFrom < categories.length ? lastOf(series[0]!.values, projectedFrom) : -1
+  const now = lastPointOf(model)
   const ends = series.map((s) => [lastOf(s.values), lastOf(s.values, projectedFrom)])
   return categories.map((_, index) => (
     <Fragment key={index}>
@@ -321,26 +381,14 @@ function Leaders(props: LineProps) {
   )
 }
 
-/**
- * The name of the goal with its value (chart/goal). The text is at the end side above the line. It goes below the
- * line when there is no space above it, and to the start side when the values at the end are too near to it.
- */
-function GoalText({ goal: { label, value, y }, model }: { goal: NonNullable<ChartModel['goal']>; model: ChartModel }) {
-  const above = y >= 10
-  // The center of the text, and the distance of the values from it, in percent of the plot.
-  const center = above ? y - 4 : y + 4
-  const count = model.categories.length
-  const third = Math.ceil(count / 3)
-  const distance = (from: number, to: number) =>
-    lowest(model.positions.series.flatMap((ys) => ys.slice(from, to).flatMap((v) => (v === null ? [] : [model.variant === 'bar' ? Math.max(v - center, 0) : Math.abs(v - center)]))))
-  const end = distance(count - third, count)
-  const side = end < 8 && distance(0, third) > end ? 'start' : 'end'
+/** The name of the goal with its value (chart/goal). Its place is on the side of the line with the space (chart/text-space). */
+function GoalText({ goal: { label, value, y }, place, bars = false }: { goal: NonNullable<ChartModel['goal']>; place: GoalPlace | null; bars?: boolean }) {
   return (
     <span
       data-part="goal-label"
       data-follows=""
       style={vars({ y })}
-      className={`${look.goalLabel[model.variant === 'bar' ? 'bars' : 'line']} ${look.goalPlace[above ? 'above' : 'below']} ${look.goalSide[side]}`}
+      className={`${look.goalLabel[bars ? 'bars' : 'line']} ${look.goalPlace[place?.above === false ? 'below' : 'above']} ${look.goalSide[place?.side ?? 'end']}`}
     >
       <bdi>
         {label} {value}
@@ -350,28 +398,22 @@ function GoalText({ goal: { label, value, y }, model }: { goal: NonNullable<Char
 }
 
 /**
- * The value and the category of the last actual point, before a projection of one series (chart/projected). The text goes to
- * the side of the point where the line does not go. It is not for assistive technology: the name of the point has the same.
+ * The value and the category of the last actual point, before a projection of one series (chart/projected). It is not for
+ * assistive technology: the name of the point has the same.
  */
-function LastValue({ model }: { model: ChartModel }) {
-  const { series, categories, projectedFrom, goal, x } = model
-  // The value of the last actual category can be missing.
-  const index = lastOf(series[0]?.values ?? [], projectedFrom)
-  const value = series[0]?.values[index]
-  if (series.length !== 1 || projectedFrom >= categories.length || value == null) return null
-  const ys = model.positions.series[0]!
-  const y = ys[index]!
-  const isHigher = (i: number) => (ys[i] ?? y) < y
-  const [before, after] = [isHigher(index - 1), isHigher(index + 1)]
-  const nearGoal = goal !== null && goal.y < y && y - goal.y < 14
-  const above = y >= 14 && !nearGoal && !(before && after)
-  // Above a line that goes up, the text ends at the point. Below it, the text starts at the point.
-  const side = before === after ? 'center' : after === above ? 'before' : 'after'
+function LastValue({ model, place }: { model: ChartModel; place: LastPlace | null }) {
+  const index = lastPointOf(model)
+  if (!place || index < 0) return null
   return (
-    <span aria-hidden="true" data-part="last-value" style={vars({ x: x(index), y })} className={`${look.lastValue} ${look.lastValuePlace[above ? 'above' : 'below']} ${look.lastValueSide[side]}`}>
-      <bdi>{model.value(value)}</bdi>
+    <span
+      aria-hidden="true"
+      data-part="last-value"
+      style={{ ...vars({ x: model.x(index), y: model.positions.series[0]![index]! }), ...(place.push ? { '--push': `${place.push}px` } : {}) } as CSSProperties}
+      className={`${look.lastValue} ${look.lastValuePlace[place.above ? 'above' : 'below']} ${look.lastValueSide[place.side]}`}
+    >
+      <bdi>{model.value(model.series[0]!.values[index]!)}</bdi>
       {SEPARATOR}
-      <bdi>{categories[index]!.axis}</bdi>
+      <bdi>{model.categories[index]!.axis}</bdi>
     </span>
   )
 }
@@ -384,7 +426,7 @@ function Projected({ model, label }: { model: ChartModel; label: string }) {
   return (
     <div aria-hidden="true" className={look.projectedRow}>
       <div className={look.track}>
-        <span data-part="projected" data-follows="" style={vars({ x: (start + 100) / 2, start })} className={look.projectedLabel[model.variant === 'bar' ? 'bars' : 'line']}>
+        <span data-part="projected" data-follows="" style={vars({ x: (start + 100) / 2, start })} className={look.projectedLabel[model.bars ? 'bars' : 'line']}>
           {label}
         </span>
       </div>
@@ -437,7 +479,7 @@ function Legend({ model, id, label }: { model: ChartModel; id: string; label: st
     <ul aria-label={label} data-part="legend" className={look.legend}>
       {model.series.map((s) => (
         <li key={s.label} className={look.legendItem}>
-          {model.variant === 'bar' ? (
+          {model.bars ? (
             <span aria-hidden="true" className={look.legendFill}>
               <Fill slot={s.slot} id={id} />
             </span>
@@ -455,18 +497,23 @@ function Legend({ model, id, label }: { model: ChartModel; id: string; label: st
 const SEPARATOR = ' \u00b7 '
 
 /**
- * The value label: the series, the category, the value, and the change (chart/value-label). Each text keeps its own
+ * The value label: the series, the category, the value, the change (chart/value-label), and the total of stacked bars. Each text keeps its own
  * direction: the sign of a number stays on its side in a right-to-left layout (chart/locale).
  */
-function ValueLabel({ id, model, at, edge }: { id: string; model: ChartModel; at: PointAt; edge: 'along' | 'frame' }) {
+function ValueLabel({ id, model, total, at, edge }: { id: string; model: ChartModel; total: string; at: PointAt; edge: 'along' | 'frame' }) {
   const value = model.series[at.series]!.values[at.index]!
   const change = model.change(at.series, at.index)
-  const { base, series } = model.positions
-  const end = series[at.series]![at.index]!
+  const sum = model.totals?.[at.index]
+  const { base } = model.positions
+  const end = model.ends[at.series]![at.index]!
   // The label goes to the side of the value where the plot has the space. Below zero, this is first the lower side. A long
   // bar below zero has its label above the baseline, thus the label does not hide the bar.
-  const above = value < 0 ? end > 70 : end >= 30
-  const y = model.variant === 'bar' && value < 0 && above && base >= 30 ? base : end
+  // The label of a part of a stacked bar is above or below the full bar. Thus it hides no part. When the two sides have no
+  // space, it is next to the bar. In a narrow plot, it can then be over a part of the bar.
+  const all = model.stacked ? [base, ...model.ends.flatMap((ys) => ys[at.index] ?? [])] : null
+  const above = all ? value >= 0 : value < 0 ? end > 70 : end >= 30
+  const y = model.bars && value < 0 && above && base >= 30 ? base : end
+  const [top, bottom] = all ? [lowest(all), highest(all)] : [y, y]
   // In a small width, the text has more lines. The label then goes to the side that has the space for all of them, or it
   // starts at the top edge. The edge is the frame, or the box that scrolls.
   const label = useRef<HTMLDivElement>(null)
@@ -475,21 +522,22 @@ function ValueLabel({ id, model, at, edge }: { id: string; model: ChartModel; at
     const node = label.current!
     const [plot, around] = ['plot', edge].map((part) => node.closest(`[data-part=${part}]`)?.getBoundingClientRect())
     if (!plot?.height || !around) return
-    const place = plot.top + (y / 100) * plot.height
+    const place = (at: number) => plot.top + (at / 100) * plot.height
     const need = node.offsetHeight + (Number.parseFloat(getComputedStyle(node).getPropertyValue('--mono-chart-value-label-offset')) || 0)
-    const next = { above: place - need >= around.top, below: place + need <= around.bottom, edge: around.top - plot.top }
+    const next = { above: place(top) - need >= around.top, below: place(bottom) + need <= around.bottom, edge: around.top - plot.top }
     setSpace((last) => (last.above === next.above && last.below === next.below && last.edge === next.edge ? last : next))
   })
   const [first, second] = above ? (['above', 'below'] as const) : (['below', 'above'] as const)
   const side = space[first] ? first : space[second] ? second : 'edge'
+  const x = model.x(at.index)
   return (
     <div
       ref={label}
       aria-hidden="true"
       data-part="value-label"
       data-follows=""
-      style={{ ...vars({ x: model.x(at.index), y }), '--edge': `${space.edge}px` } as CSSProperties}
-      className={`${look.valueLabel} ${look.valueLabelSide[side]}`}
+      style={{ ...vars({ x, y: side === 'above' ? top : bottom }), '--edge': `${space.edge}px` } as CSSProperties}
+      className={`${look.valueLabel} ${look.valueLabelSide[side]} ${all && side === 'edge' ? look.valueLabelBeside[x > 50 ? 'before' : 'after'] : ''}`}
     >
       <span className={look.valueLabelTitle}>
         <bdi>{model.series[at.series]!.label}</bdi>
@@ -501,10 +549,15 @@ function ValueLabel({ id, model, at, edge }: { id: string; model: ChartModel; at
         {change ? (
           <>
             {SEPARATOR}
-            <bdi id={id}>{change}</bdi>
+            <bdi id={`${id}-change`}>{change}</bdi>
           </>
         ) : null}
       </span>
+      {sum == null ? null : (
+        <span id={`${id}-total`} className={look.valueLabelText}>
+          <bdi>{total}</bdi> <bdi>{model.value(sum)}</bdi>
+        </span>
+      )}
     </div>
   )
 }

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { linesOf, MAX_SERIES } from './chart.data'
 import type { ChartModel } from './chart.model'
 import type { Positions } from './chart.motion'
-import { area, barDash, barFill, barFrom, barGrow, barPaint, drawing, line, marker, markerHole, markerShape, slotColor } from './chart.variants'
+import { area, barDash, barDashFlat, barFill, barFrom, barGrow, barPaint, drawing, line, marker, markerHole, markerShape, slotColor } from './chart.variants'
 import { cx } from '@monorithm/react/lib/cx'
 
 /** The shapes, on a grid of 14: circle, square, triangle, diamond, and cross. Other has a circle with a hole. */
@@ -73,22 +73,27 @@ interface FillProps {
   down?: boolean
   /** The bar has no space for an outline and a pattern: its color fills it, and a projected bar is a dashed line. */
   thin?: boolean
+  /** The same for a part of a stacked bar with little height (chart/stacked). */
+  low?: boolean
 }
 
 /**
  * The fill of a bar or of a key of the legend. A projected bar has a dashed outline and no fill (chart/projected). The
  * active bar becomes larger, as a marker does.
  */
-export function Fill({ slot, id, projected = false, active = false, down = false, thin = false }: FillProps) {
-  const pattern = slot in PATTERNS && !thin
-  const kind = thin ? 'solid' : projected ? 'projected' : pattern ? 'pattern' : 'solid'
+export function Fill({ slot, id, projected = false, active = false, down = false, thin = false, low = false }: FillProps) {
+  const small = thin || low
+  const pattern = slot in PATTERNS && !small
+  const kind = small ? 'solid' : projected ? 'projected' : pattern ? 'pattern' : 'solid'
   // The first dash is at the value, thus the end of the bar always shows.
   const [end, base] = down ? ['100%', '0'] : ['0', '100%']
   return (
     <span data-part="fill" data-fill={projected ? 'none' : slot} className={cx(barFill[kind], barFrom[down ? 'top' : 'bottom'], barGrow[active ? 'active' : 'rest'], slotColor[slot])}>
-      {projected && !thin ? null : (
+      {projected && !small ? null : (
         <svg aria-hidden="true" className={barPaint}>
-          {projected ? (
+          {projected && low ? (
+            <line x1="0" x2="100%" y1="50%" y2="50%" className={barDashFlat} />
+          ) : projected ? (
             <line x1="50%" x2="50%" y1={end} y2={base} className={barDash} />
           ) : (
             <rect width="100%" height="100%" fill={pattern ? `url(#${id}-${slot})` : 'currentColor'} />

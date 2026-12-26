@@ -16,10 +16,12 @@ import {
   positionOf,
   type Scale,
   scaleOf,
+  stackOf,
+  sumsOf,
   valueFormats,
 } from './chart.data'
 import type { Positions } from './chart.motion'
-import type { ChartMessages } from './chart.text'
+import type { ChartTexts } from './chart.text'
 import type { ChartVariant } from './chart.variants'
 
 export interface ModelOptions extends DateFormats {
@@ -33,13 +35,17 @@ export interface ModelOptions extends DateFormats {
   axisNumberFormat?: Intl.NumberFormatOptions
   axisStart: 'zero' | 'data'
   otherValue?: (values: readonly number[]) => number
-  text: ChartMessages
+  text: ChartTexts
   /** The Mobile layout: fewer labels at the axes (chart/axis-labels). */
   mobile: boolean
 }
 
 export interface ChartModel {
   variant: ChartVariant
+  /** Each category has its slot with bars: side by side, or stacked. */
+  bars: boolean
+  /** The bars are the parts of a total (chart/stacked). */
+  stacked: boolean
   categories: PlotCategory[]
   /** The series of the plot: five colored series or less, and Other (chart/series-limit). */
   series: PlotSeries[]
@@ -50,7 +56,12 @@ export interface ChartModel {
   /** The goal: its name, the text of its value, and its place on the plot (chart/goal). */
   goal: { label: string; value: string; y: number } | null
   scale: Scale
+  /** The position of each value alone. A missing value of stacked bars is at the baseline: its part has no height. */
   positions: Positions
+  /** The end of each mark. For stacked bars, this is the end of the part. */
+  ends: Positions['series']
+  /** The total of each category of stacked bars. null: the category has no value (chart/stacked-total). */
+  totals: (number | null)[] | null
   /** True when the points go from edge to edge, for a line on a time axis. False when each category has an equal slot. */
   edge: boolean
   /** The place of a category along the axis, in percent of the track. */
@@ -74,23 +85,33 @@ export function modelOf(options: ModelOptions): ChartModel {
   const { series, rest } = plotSeries(options.series, count, text.other, options.otherValue)
   const goal = clean(options.goal?.value)
   // chart/goal: the axis includes the goal.
-  const values = [...series.flatMap((s) => s.values.filter((v) => v !== null)), ...(goal === null ? [] : [goal])]
+  const stacked = variant === 'stacked-bar'
+  const bars = stacked || variant === 'bar'
+  // chart/stacked: the axis comes from the sums.
+  const sums = stacked ? sumsOf(series, count) : null
+  const values = [...(sums?.ends ?? series.flatMap((s) => s.values.filter((v) => v !== null))), ...(goal === null ? [] : [goal])]
   // chart/value-axis: bars and an area start at zero. Only the axis of a line can start at a different value.
   const zero = variant !== 'line' || options.axisStart === 'zero'
   const scale = scaleOf(values, zero, options.mobile ? LABELS_MOBILE : LABELS)
   const format = valueFormats(scale, locale, options.numberFormat, options.axisNumberFormat)
   const projectedFrom = Math.min(Math.max(options.projectedFrom ?? count, 0), count)
-  const edge = variant !== 'bar' && categories.every((c) => c.time)
+  const edge = !bars && categories.every((c) => c.time)
+  const base = baselineOf(scale)
+  const positions = { base, series: series.map((s) => s.values.map((v) => (v !== null ? positionOf(v, scale) : stacked ? base : null))) }
   const value = (v: number) => (unit ? text.value(format.value(v), unit) : format.value(v))
   return {
     variant,
+    bars,
+    stacked,
     categories,
     series,
     rest,
     projectedFrom,
     goal: options.goal && goal !== null ? { label: options.goal.label, value: value(goal), y: positionOf(goal, scale) } : null,
     scale,
-    positions: { base: baselineOf(scale), series: series.map((s) => s.values.map((v) => (v === null ? null : positionOf(v, scale)))) },
+    positions,
+    ends: stacked ? stackOf(positions).map((parts, s) => parts.map(({ to }, i) => (series[s]!.values[i] === null ? null : to))) : positions.series,
+    totals: sums?.totals ?? null,
     edge,
     x: (index) => (edge ? (count > 1 ? (index / (count - 1)) * 100 : 50) : ((index + 0.5) / count) * 100),
     axis: format.axis,

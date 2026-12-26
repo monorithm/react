@@ -1,6 +1,7 @@
-// The page of the Chart: lines, bars, areas, projected values, the group Other, missing and negative values, thin bars, small
-// values, long names, the table, and the states of the load.
-import { Chart, type ChartProps, ChartShare } from '@monorithm/react/components/chart'
+// The page of the Chart: lines, bars, stacked bars, areas, projected values, the group Other, missing and negative values, thin
+// bars, small values, long names, the table, the chart with its table, sparklines, and the states of the load.
+import { Chart, type ChartProps, ChartShare, ChartSparkline } from '@monorithm/react/components/chart'
+import { DataTable } from '@monorithm/react/components/data-table'
 import { useState } from 'react'
 import { Section } from '../section'
 
@@ -31,6 +32,33 @@ const many: ChartProps = {
   title: 'Trips by type and month, 2026',
   series: [...five, 'Ferry', 'Scooter', 'Taxi'].map((label, i) => ({ label, values: wave(10, 46000 - i * 6000, 4000, i * 2) })),
 }
+
+const storage: ChartProps = {
+  ...trips,
+  variant: 'stacked-bar',
+  title: 'Storage by file type and month',
+  categories: months(6),
+  valueLabel: 'Storage (GB)',
+  unit: 'GB',
+  series: [
+    { label: 'Photos', values: [18, 21, 24, 26, 31, 34] },
+    { label: 'Videos', values: [10, 13, 19, 28, 30, 38] },
+    { label: 'Music', values: [8, 8, 9, 9, 10, 10] },
+  ],
+}
+
+interface Line {
+  id: string
+  name: string
+  trips: number
+  trend: string
+  values: (number | null)[]
+}
+const lines: Line[] = [
+  { id: 'north', name: 'North', trips: 8200, trend: 'Trips increased from 6,100 to 8,200', values: [6100, 6400, 6000, 7000, 6900, 7600, 8200] },
+  { id: 'south', name: 'South', trips: 3900, trend: 'Trips decreased from 5,200 to 3,900', values: [5200, 5300, 4800, null, 4500, 4100, 3900] },
+  { id: 'east', name: 'East', trips: 4000, trend: 'Trips stayed at 4,000', values: [4000, 4000, 4000, 4000, 4000, 4000, 4000] },
+]
 
 function LiveChart() {
   const [step, setStep] = useState(0)
@@ -104,6 +132,54 @@ export default function ChartPage() {
           />
           <Chart {...trips} className="flex-[1_1_--spacing(75)]" variant="bar" title="Bus trips in three months" categories={months(3)} series={trips.series.slice(0, 1)} />
         </div>
+      </Section>
+      <Section title="A goal a little below the last value" column>
+        <Chart
+          {...trips}
+          variant="area"
+          title="Trips, with a near goal"
+          series={[{ label: 'Trips', values: [2100, 4300, 6100, 8900, 11200, 14100, 18400, 20100, 21600, 23200] }]}
+          projectedFrom={7}
+          goal={{ label: 'Goal', value: 17800 }}
+        />
+      </Section>
+      <Section title="Stacked bars: the parts of a total for each category" column>
+        <Chart {...storage} />
+        <Chart {...storage} title="A selected part, and a projection from May" projectedFrom={4} defaultSelected={{ series: 'Videos', index: 3 }} />
+        <Chart {...many} variant="stacked-bar" title="Eight types: five colors and Other" />
+        <Chart
+          {...storage}
+          title="Sales and refunds by month"
+          valueLabel="Amount (EUR)"
+          unit={undefined}
+          numberFormat={{ style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }}
+          series={[
+            { label: 'Shop', values: [1200, 1500, 900, 1700, null, 1900] },
+            { label: 'Services', values: [400, 0, 600, 500, null, 700] },
+            { label: 'Refunds', values: [-200, -450, -100, -300, null, -250] },
+          ]}
+        />
+      </Section>
+      <Section title="The chart and its table together">
+        <Chart {...trips} className="w-full" view="both" title="Trips by month, with the values" defaultSelected={{ series: 'Bus', index: 3 }} />
+        <div className="w-full max-w-90">
+          <Chart {...storage} view="both" title="The same form in a small width" />
+        </div>
+      </Section>
+      <Section title="Sparklines" column>
+        <DataTable<Line>
+          label="Trips by line, the last 7 days"
+          rows={lines}
+          rowId={(row) => row.id}
+          searchable={false}
+          empty={{ title: 'No lines' }}
+          columns={[
+            { id: 'name', header: 'Line', type: 'text', value: (row) => row.name },
+            { id: 'trips', header: 'Trips', type: 'number', value: (row) => row.trips },
+            { id: 'trend', header: 'Last 7 days', type: 'custom', cell: (row) => <ChartSparkline label={row.trend} values={row.values} /> },
+          ]}
+        />
+        <ChartSparkline label="Visits increased from 610 to 820" values={[610, 640, 600, 700, 690, 820]} className="h-16 w-full" />
       </Section>
       <Section title="The parts of one total" column>
         <div className="max-w-(--mono-size-form-max-width)">
