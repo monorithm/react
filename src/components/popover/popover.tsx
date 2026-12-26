@@ -11,6 +11,7 @@ import { media, useMediaQuery } from '@monorithm/react/hooks/use-media-query'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 import { offsetOf, useOverlayAxes } from '@monorithm/react/hooks/use-overlay-axes'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
+import { elementOf } from '@monorithm/react/lib/element-of'
 import { TriggerElement } from '@monorithm/react/lib/trigger-element'
 import { BottomSheet } from '../bottom-sheet/bottom-sheet'
 import { useAnchor } from './popover.anchor'
@@ -79,7 +80,7 @@ export interface PopoverProps {
 }
 
 export function Popover({
-  trigger,
+  trigger: control,
   title,
   titleHidden = false,
   description,
@@ -100,6 +101,7 @@ export function Popover({
   // The data attributes go to the surface.
   ...native
 }: PopoverProps) {
+  const trigger = elementOf(control)
   const emit = useMoment('popover')
   const small = useMediaQuery(media.belowTablet)
   const wanted = ownContainer ?? (small ? 'sheet' : 'popover')
