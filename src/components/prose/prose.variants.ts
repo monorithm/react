@@ -59,7 +59,7 @@ export const prose = [
   '[&_code:not(pre_*,.mono-prose-code-block)]:tracking-(--mono-letter-spacing-code)',
   // The line has the height of the text. If not, the font of the code makes it 1 px higher.
   '[&_code:not(pre_*,.mono-prose-code-block)]:leading-none [&_code:not(pre_*,.mono-prose-code-block)]:[box-decoration-break:clone]',
-  // prose/bold and the other text formats.
+  // prose/bold and the other text formats. prose/italic: tokens.css has a stronger rule for a script with no italic form.
   '[&_:is(strong,b,.mono-prose-bold)]:font-mono-bold',
   '[&_:is(em,i,.mono-prose-italic)]:italic',
   '[&_:is(s,del,.mono-prose-strike)]:line-through',

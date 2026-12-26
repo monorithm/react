@@ -27,7 +27,7 @@ SKU       CB-120-GRN-M
 Material  heavy cotton, polyester webbing, steel, and a lining with a pocket for keys and cards
 \`\`\``
 
-const arabic = `\u062d\u0642\u064a\u0628\u0629 \u0645\u0646 **\u0627\u0644\u0642\u0635\u0628**.
+const arabic = `\u062d\u0642\u064a\u0628\u0629 \u0645\u0646 **\u0627\u0644\u0642\u0635\u0628** \u0645\u0635\u0646\u0648\u0639\u0629 *\u0628\u0627\u0644\u064a\u062f*.
 
 - \u0645\u0635\u0646\u0648\u0639\u0629 \u0628\u0627\u0644\u064a\u062f
 - \u062e\u0641\u064a\u0641\u0629
@@ -64,6 +64,19 @@ export default function ProsePage() {
         <div lang="ar">
           <Prose markdown={arabic} />
         </div>
+      </Section>
+      <Section title="An italic word in a script with no italic form">
+        <Prose>
+          <p lang="ja">
+            <em>{'\u8efd\u3044'}</em>
+            {'\u5e03\u306e\u30d0\u30c3\u30b0\u3002'}
+            <em lang="en">Made by hand</em>
+            {'\u3002'}
+          </p>
+          <p>
+            The word <em lang="ja">{'\u8efd\u3044'}</em> tells that the bag is <em>light</em>.
+          </p>
+        </Prose>
       </Section>
       <Section title="Marks that are not one of the eight formats">
         <Prose markdown={unsafe} />

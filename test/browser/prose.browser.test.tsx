@@ -22,6 +22,7 @@ beforeAll(async () => {
       long: cell(),
       numbers: cell(),
       'numbers-touch': cell('data-density="touch"'),
+      italic: cell(),
     },
     `
 import { Prose } from '@monorithm/react/components/prose/prose'
@@ -35,7 +36,21 @@ const numbers = (
     <Prose><ol>{Array.from({ length: 100 }, (_, i) => <li key={i}>Step</li>)}</ol></Prose>
   </>
 )
+const word = { ar: '\u062d\u0642\u064a\u0628\u0629', he: '\u05ea\u05d9\u05e7', 'zh-Hans': '\u8f7b', 'zh-TW': '\u8f15', ja: '\u8efd\u3044', ko: '\uac00\ubc29', hi: '\u092c\u0948\u0917', en: 'bag' }
+const italic = (
+  <>
+    {Object.entries(word).map(([lang, w]) => (
+      <div key={lang} lang={lang} id={'in-' + lang}>
+        <Prose markdown={w + ' *' + w + '* **' + w + '** ***' + w + '***'} />
+      </div>
+    ))}
+    <div lang="ar" id="part-ar"><Prose><p>{word.ar} <em lang="en">bag</em> <i>{word.ar} <span lang="en">bag</span></i> <strong><i>{word.ar}</i></strong></p></Prose></div>
+    <div lang="ar" id="part-class"><Prose><p><em lang="en">a <span lang="fr" className="not-italic">b</span></em> <i>{word.ar} <span lang="en" className="not-italic">bag</span></i></p></Prose></div>
+    <div lang="en" id="part-en"><Prose><p>A <em lang="ja">{word.ja}</em> <i>small <span lang="ar">{word.ar}</span></i> <b><i>one <span lang="ar">{word.ar}</span></i></b></p></Prose></div>
+  </>
+)
 const cells = {
+  italic,
   pointer: <Prose markdown={text} />, touch: <Prose markdown={text} />, light: <Prose markdown={text} />, rtl: <Prose markdown={arabic} />,
   elements: <Prose><p>One <b>bold</b></p><ul><li>a</li><li>b<ul><li>c</li></ul></li></ul><pre><code>code</code></pre></Prose>,
   numbers: numbers, 'numbers-touch': numbers,
@@ -194,6 +209,31 @@ describe.concurrent('Prose in Chrome', () => {
   it('prose/bold: the weight is 600, and the other text is 400', async () => {
     const page = await client.open()
     expect([await style(page, '#pointer strong', 'font-weight'), await style(page, '#elements b', 'font-weight'), await style(page, '#pointer p', 'font-weight')]).toEqual(['600', '600', '400'])
+  })
+
+  it('prose/italic: a script with no italic form stays upright with the weight 500, and the language of each part decides', async () => {
+    const page = await client.open()
+    /** The form and the weight of each element, in the sequence of the page. */
+    const look = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((el) => [getComputedStyle(el).fontStyle, getComputedStyle(el).fontWeight].join(' ')))
+    for (const lang of ['ar', 'he', 'zh-Hans', 'zh-TW', 'ja', 'ko']) {
+      expect(await look(`#in-${lang} em`), lang).toEqual(['normal 500', 'normal 600'])
+      expect(await look(`#in-${lang} p`), lang).toEqual(['normal 400'])
+    }
+    for (const lang of ['en', 'hi']) expect(await look(`#in-${lang} em`), lang).toEqual(['italic 400', 'italic 600'])
+    // An English part in an Arabic text, an English part in an Arabic emphasis, and an Arabic emphasis that is also bold.
+    expect([await look('#part-ar em'), await look('#part-ar i'), await look('#part-ar i span')]).toEqual([['italic 400'], ['normal 500', 'normal 600'], ['italic 500']])
+    // A Japanese emphasis in an English text, and an Arabic part in an English emphasis.
+    expect([await look('#part-en em'), await look('#part-en i'), await look('#part-en i span')]).toEqual([['normal 500'], ['italic 400', 'italic 600'], ['normal 500', 'normal 600']])
+    // A class of the app on a part is stronger.
+    expect(await look('#part-class span')).toEqual(['normal 400', 'normal 500'])
+  })
+
+  it('prose/italic: with an app that makes each class important, a script with no italic form also stays upright', async () => {
+    const page = await client.open()
+    const look = () => page.locator(':is(#in-ja, #in-en) em').evaluateAll((all) => all.map((el) => getComputedStyle(el).fontStyle))
+    // The option important of Tailwind.
+    await page.addStyleTag({ content: '@layer utilities { [data-mono="prose"] em { font-style: italic !important } }' })
+    expect(await look()).toEqual(['normal', 'normal', 'italic', 'italic'])
   })
 
   it('prose/wrap: a long word breaks at the end of the line', async () => {
