@@ -1,8 +1,10 @@
 // The shell of the playground: the pages in groups, the switches of the axes, and the last moments of the components.
 // A page of the group Screens is a full screen of a product: it shows alone in the window, with no part of the shell.
-import { Component, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Button } from '@monorithm/react/components/button'
 import { SegmentedControl, type SegmentedControlSegments } from '@monorithm/react/components/segmented-control'
 import { MomentProvider } from '@monorithm/react/contexts/moment-context'
+import { cx } from '@monorithm/react/lib/cx'
 import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { groups, loadPages, type Page } from './pages'
 import { axes, type Settings, useSettings } from './settings'
@@ -39,11 +41,27 @@ function useHash(): string {
   return hash
 }
 
+/**
+ * The bar at the top gives its height as --playground-top. A part that stays at the top of the window goes below it, for example
+ * the bulk bar of a table. On a phone, the bar scrolls with the page.
+ */
+function measureBar(bar: HTMLElement | null) {
+  if (!bar || typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--playground-top', getComputedStyle(bar).position === 'sticky' ? `${bar.offsetHeight}px` : '0px')
+  })
+  observer.observe(bar)
+  return () => observer.disconnect()
+}
+
 export function App() {
   const [pages, setPages] = useState<Page[]>([])
   const [settings, set] = useSettings()
   const [moments, setMoments] = useState<(MomentEvent & { id: number })[]>([])
   const hash = useHash()
+  // On a phone, the page shows first, and the list of the pages is closed.
+  const [open, setOpen] = useState(false)
+  const list = useId()
   useEffect(() => {
     void loadPages().then(setPages)
   }, [])
@@ -64,6 +82,7 @@ export function App() {
     <li key={page.id}>
       <a
         href={`#${page.id}`}
+        onClick={() => setOpen(false)}
         aria-current={page === current ? 'page' : undefined}
         className="block rounded-mono-md px-(--mono-space-3) py-(--mono-space-1-5) text-mono-fg-2 hover:bg-mono-hover aria-[current]:bg-mono-selected aria-[current]:text-mono-fg-strong"
       >
@@ -92,15 +111,20 @@ export function App() {
   return (
     <div className="grid min-h-dvh grid-cols-1 md:grid-cols-[var(--mono-size-sidebar)_minmax(0,1fr)]">
       <nav aria-label="Components" className="border-e border-mono-line-subtle p-(--mono-space-4) max-md:border-b md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
-        {[...sorted, ...(broken.length ? [{ group: 'Not loaded', items: broken }] : [])].map(({ group, items }) => (
-          <section key={group} className="mb-(--mono-space-4)">
-            <h2 className="px-(--mono-space-3) pb-(--mono-space-1) text-mono-caption text-mono-fg-muted">{group}</h2>
-            <ul>{items.map(link)}</ul>
-          </section>
-        ))}
+        <Button aria-expanded={open} aria-controls={list} onClick={() => setOpen(!open)} className="md:hidden">
+          All components
+        </Button>
+        <div id={list} className={cx('max-md:pt-(--mono-space-4)', !open && 'max-md:hidden')}>
+          {[...sorted, ...(broken.length ? [{ group: 'Not loaded', items: broken }] : [])].map(({ group, items }) => (
+            <section key={group} className="mb-(--mono-space-4)">
+              <h2 className="px-(--mono-space-3) pb-(--mono-space-1) text-mono-caption text-mono-fg-muted">{group}</h2>
+              <ul>{items.map(link)}</ul>
+            </section>
+          ))}
+        </div>
       </nav>
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-(--mono-space-4) border-b border-mono-line-subtle bg-mono-bg p-(--mono-space-4)">
+        <header ref={measureBar} className="z-10 flex flex-wrap items-center gap-(--mono-space-4) border-b border-mono-line-subtle bg-mono-bg p-(--mono-space-4) md:sticky md:top-0">
           {(Object.keys(axes) as (keyof Settings)[]).map((axis) => (
             <SegmentedControl
               key={axis}
