@@ -1,17 +1,19 @@
 // The table of the Chart (contract: ir/contracts/chart.json, chart/table): the same data in the same order, as exact
 // values. It also shows each series that is in Other (chart/series-limit).
 import { useRef } from 'react'
+import { usePlainCopy } from '@monorithm/react/hooks/use-plain-copy'
 import { useOverflow } from './chart.layout'
 import type { ChartModel } from './chart.model'
 import type { PointAt } from './chart.points'
-import type { ChartMessages } from './chart.text'
+import type { ChartTexts } from './chart.text'
 import * as look from './chart.variants'
 
 export interface ChartTableProps {
   model: ChartModel
-  text: ChartMessages
+  text: ChartTexts
   titleId: string
-  summaryId: string
+  /** The summary describes the table. The plot next to the table already has it (chart/both). */
+  summaryId?: string
   categoryLabel: string
   axisTitle?: string
   selected: PointAt | null
@@ -22,7 +24,14 @@ export function ChartTable({ model, text, titleId, summaryId, categoryLabel, axi
   // A table that is wider than its frame scrolls. The keyboard then needs a Tab stop. When the table has sufficient space
   // again, the region can keep the focus that it has (chart/focus-stays).
   const overflow = useOverflow(scroller)
-  const columns = [...model.series.map((s) => ({ ...s, head: s.label })), ...model.rest.map((s) => ({ ...s, head: text.part(s.label, text.other) }))]
+  // chart/minus: a program that gets a copy of the table reads each negative number.
+  usePlainCopy(scroller)
+  const columns = [
+    ...model.series.map((s) => ({ values: s.values, head: s.label })),
+    ...model.rest.map((s) => ({ values: s.values, head: text.part(s.label, text.other) })),
+    // chart/stacked-total: the total is the last column.
+    ...(model.totals ? [{ values: model.totals, head: text.total }] : []),
+  ]
   const region = overflow ? ({ role: 'region', tabIndex: 0, 'aria-labelledby': titleId } as const) : { tabIndex: -1 }
   return (
     <div ref={scroller} {...region} className={look.scroller}>
@@ -33,8 +42,8 @@ export function ChartTable({ model, text, titleId, summaryId, categoryLabel, axi
             <th scope="col" className={look.tableHead.start}>
               {categoryLabel}
             </th>
-            {columns.map((c) => (
-              <th key={c.head} scope="col" className={look.tableHead.end}>
+            {columns.map((c, i) => (
+              <th key={i} scope="col" className={look.tableHead.end}>
                 {c.head}
               </th>
             ))}
@@ -52,10 +61,10 @@ export function ChartTable({ model, text, titleId, summaryId, categoryLabel, axi
                   </>
                 ) : null}
               </th>
-              {columns.map((c) => {
+              {columns.map((c, i) => {
                 const value = c.values[index]
                 return (
-                  <td key={c.head} className={look.tableCell}>
+                  <td key={i} className={look.tableCell}>
                     {value == null ? (
                       <>
                         <span aria-hidden="true">{'\u2013'}</span>

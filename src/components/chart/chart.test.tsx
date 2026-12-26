@@ -11,9 +11,13 @@ import type { MomentEvent } from '@monorithm/react/lib/moments'
 import { violations } from '@monorithm/react/test/axe'
 import { type Clause, contract as loadContract } from '@monorithm/react/test/contract'
 import { watchFeedback } from '@monorithm/react/test/watch-feedback'
-import { Chart, type ChartProps, ChartShare } from '.'
-import { linesOf, plotSeries, scaleOf, spread } from './chart.data'
+import { Chart, type ChartProps, ChartShare, ChartSparkline, type ChartView } from '.'
+import { clean, linesOf, plotSeries, scaleOf, spread, stackOf, sum } from './chart.data'
+import type { Layout } from './chart.layout'
+import { modelOf } from './chart.model'
 import { easeOut, travelOf } from './chart.motion'
+import { placesOf } from './chart.place'
+import { chartMessages } from './chart.text'
 
 const contract = loadContract('chart')
 const sources = ['src/components/chart/chart.test.tsx', 'test/browser/chart.browser.test.tsx'].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
@@ -65,7 +69,7 @@ describe('Chart', () => {
     }
   })
 
-  it('chart/summary: the text above the chart tells the trend, the highest value, and the lowest value', () => {
+  it('chart/summary: the text above the chart tells the highest value and the lowest value, and for dates also the trend', () => {
     const { rerender } = render(<Chart {...base} />)
     const text = () => part('summary')[0]?.textContent
     expect(text()).toBe(
@@ -99,6 +103,18 @@ describe('Chart', () => {
     // The app can also control the view.
     rerender(<Chart {...base} view="chart" />)
     expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('chart/table: an app names the views of the switch with their type, and both is only a value of the props', () => {
+    // The type check fails when a third view is in the type: the names are then not complete.
+    const names: Record<ChartView, string> = { chart: 'Diagram', table: 'Values' }
+    const views: ChartView[] = []
+    const onViewChange = (view: ChartView) => void views.push(view)
+    const { rerender } = render(<Chart {...base} onViewChange={onViewChange} />)
+    for (const view of ['Table', 'Chart']) fireEvent.click(screen.getByRole('button', { name: view }))
+    expect(views.map((view) => names[view])).toEqual(['Values', 'Diagram'])
+    rerender(<Chart {...base} key="both" defaultView="both" onViewChange={onViewChange} />)
+    expect([points().length, screen.queryAllByRole('table').length, views.length]).toEqual([8, 1, 2])
   })
 
   it('chart/table: small values keep their digits, and the digits of the app have priority', () => {
@@ -211,7 +227,7 @@ describe('Chart', () => {
     expect(outer).toHaveBeenCalledOnce()
     document.body.removeEventListener('keydown', outer)
     press('ArrowLeft')
-    expect(label()).toContain('-1,000 from February 2026')
+    expect(label()).toContain('\u22121,000 from February 2026')
     act(() => (document.activeElement as HTMLElement).blur())
     expect(label()).toBeNull()
     // Categories with names have no previous value.
@@ -377,6 +393,216 @@ describe('Chart', () => {
     expect([part('mark').length, screen.queryAllByRole('listitem').length]).toEqual([0, 0])
   })
 
+  /** The parts of a stacked bar, from the first series: their start and their end in percent of the plot, from the baseline side. */
+  const parts = (index: number) =>
+    points()
+      .filter((p) => p.dataset.point?.endsWith(`-${index}`))
+      .map((p) => [Number(p.dataset.point![0]), Math.round(Number.parseFloat(p.style.top) * 100) / 100, Math.round(Number.parseFloat(p.style.height) * 100) / 100])
+  const stacked: ChartProps = {
+    ...base,
+    variant: 'stacked-bar',
+    series: [
+      { label: 'Bus', values: [10, 20, 30, 40] },
+      { label: 'Train', values: [20, null, 0, 10] },
+      { label: 'Tram', values: [10, 20, 10, 30] },
+    ],
+  }
+
+  it('chart/stacked: the parts are on top of each other from the baseline up, and the axis comes from the sums', async () => {
+    const { container, rerender } = render(<Chart {...stacked} />)
+    // The highest sum is 80. The highest value is 40.
+    expect([...part('value-axis')[0]!.children].map((t) => t.textContent)).toEqual(['0', '20', '40', '60', '80'])
+    expect(parts(0)).toEqual([[0, 87.5, 12.5], [1, 62.5, 25], [2, 50, 12.5]])
+    // A missing value has no part, and the next part takes its place. A zero has a point with no height.
+    expect(parts(1)).toEqual([[0, 75, 25], [2, 50, 25]])
+    expect(parts(2)).toEqual([[0, 62.5, 37.5], [1, 62.5, 0], [2, 50, 12.5]])
+    expect(part('fill', points()[6])).toHaveLength(0)
+    expect(point('Train, March 2026, 0 trips')).toBeTruthy()
+    // The legend tells the names, and each series has its own fill.
+    expect(within(screen.getByRole('list', { name: 'Series' })).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Bus', 'Train', 'Tram'])
+    expect(part('fill', part('plot')[0]).slice(0, 3).map((f) => f.dataset.fill)).toEqual(['0', '1', '2'])
+    expect(await violations(container)).toEqual([])
+    // The sixth and later series are one part.
+    rerender(<Chart {...stacked} series={['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((name) => ({ label: name, values: [1, 1, 1, 1] }))} />)
+    expect(points().slice(0, 6).map((p) => p.getAttribute('aria-label'))).toEqual(['A', 'B', 'C', 'D', 'E', 'Other'].map((name) => `${name}, January 2026, ${name === 'Other' ? 2 : 1} trips`))
+    // A projected part has no fill, as a projected bar has.
+    rerender(<Chart {...stacked} projectedFrom={3} />)
+    expect(part('fill', part('plot')[0]).slice(-3).map((f) => f.dataset.fill)).toEqual(['none', 'none', 'none'])
+  })
+
+  it('chart/stacked-total: the value label, the table, and the summary tell the total of the category', async () => {
+    const { container, rerender } = render(<Chart {...stacked} />)
+    expect(part('summary')[0]?.textContent).toBe('The total increased from 40 trips (January 2026) to 80 trips (April 2026). The highest total is 80 trips: April 2026. The lowest total is 40 trips: January 2026.')
+    act(() => point('Tram, April 2026, 30 trips').focus())
+    expect(label()).toBe('Tram \u00b7 April 202630 trips \u00b7 +20 from March 2026Total 80 trips')
+    const about = document.activeElement!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent)
+    expect(about).toEqual(['+20 from March 2026', 'Total 80 trips'])
+    // The first value has no change, and it has a total.
+    press('Home')
+    expect(document.getElementById(document.activeElement!.getAttribute('aria-describedby')!)?.textContent).toBe('Total 40 trips')
+    rerender(<Chart {...stacked} view="table" messages={{ total: 'Sum' }} series={stacked.series.map((s) => ({ ...s, values: [...s.values.slice(0, 3), null] }))} />)
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Month', 'Bus', 'Train', 'Tram', 'Sum'])
+    expect(screen.getAllByRole('row').slice(1).map((row) => cells(row).at(-1))).toEqual(['40', '40', '40', '\u2013No value'])
+    expect(await violations(container)).toEqual([])
+    // Only dates have a trend.
+    rerender(<Chart {...stacked} categories={['Accra', 'Lagos', 'Dakar', 'Lome']} />)
+    expect(part('summary')[0]?.textContent).toBe('The highest total is 80 trips: Lome. The lowest total is 40 trips: Accra.')
+    // Bars side by side have no total.
+    rerender(<Chart {...stacked} variant="bar" view="table" />)
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Month', 'Bus', 'Train', 'Tram'])
+  })
+
+  it('chart/stacked-total: equal sums are equal totals, and a sum of zero has no minus sign', () => {
+    const money: ChartProps = { ...stacked, categories: months(2), unit: undefined, numberFormat: { style: 'currency', currency: 'EUR' } }
+    const totals = () => screen.getAllByRole('row').slice(1).map((row) => cells(row).at(-1))
+    // In the numbers of the computer, 10.1 + 20.2 is 30.299999999999997, and 0.3 - 0.1 - 0.2 is less than zero.
+    const equal = [{ label: 'Shop', values: [10.1, 30.3] }, { label: 'Online', values: [20.2, 0] }]
+    const balanced = [{ label: 'Sales', values: [0.3, 5] }, { label: 'Refunds', values: [-0.1, -1] }, { label: 'Fees', values: [-0.2, -1] }]
+    const { rerender } = render(<Chart {...money} view="table" series={equal} />)
+    expect([totals(), part('summary')[0]?.textContent]).toEqual([['\u20ac30.30', '\u20ac30.30'], 'Each total is \u20ac30.30.'])
+    rerender(<Chart {...money} view="table" series={balanced} />)
+    expect([totals(), part('summary')[0]?.textContent?.includes('\u2212')]).toEqual([['\u20ac0.00', '\u20ac3.00'], false])
+    rerender(<Chart {...money} series={balanced} />)
+    act(() => points()[0]!.focus())
+    expect(label()).toContain('Total \u20ac0.00')
+    // Other is also a sum.
+    const five = ['A', 'B', 'C', 'D', 'E'].map((name) => ({ label: name, values: [1, 1] }))
+    expect(plotSeries([...five, ...balanced], 2, 'Other').series.at(-1)?.values).toEqual([0, 3])
+    // Shares of one, values with noise, one value only, and large and small values.
+    const sums: [number[], number][] = [
+      [[1 / 7, 2 / 7, 4 / 7], 1],
+      [[0.1 * 3, -0.1, -0.2], 0],
+      [[], 0],
+      [[-0], 0],
+      [[123456789012.34, 0.01], 123456789012.35],
+      [[2 ** 53 - 2, 1], 2 ** 53 - 1],
+      [[1e-120, 1e-120], 2e-120],
+      [[1e22, 1], 1e22],
+    ]
+    for (const [values, expected] of sums) expect(sum(values), String(values)).toBe(expected)
+  })
+
+  it('chart/stacked-negative: a negative value goes down from the baseline, and the total has the sign of each value', () => {
+    const series = [
+      { label: 'Sales', values: [30, 20, null, -10] },
+      { label: 'Refunds', values: [-10, -5, null, -10] },
+      { label: 'Services', values: [30, null, null, null] },
+      { label: 'Fees', values: [-10, -5, null, null] },
+    ]
+    const { rerender } = render(<Chart {...stacked} series={series} />)
+    expect([...part('value-axis')[0]!.children].map((t) => t.textContent)).toEqual(['\u221220', '0', '20', '40', '60'])
+    // The baseline is at 75 %. The two parts below zero start there, and no part is on top of a different one.
+    expect(parts(0)).toEqual([[0, 37.5, 37.5], [1, 75, 12.5], [2, 0, 37.5], [3, 87.5, 12.5]])
+    expect(parts(3)).toEqual([[0, 75, 12.5], [1, 87.5, 12.5]])
+    rerender(<Chart {...stacked} series={series} view="table" />)
+    expect(screen.getAllByRole('row').slice(1).map((row) => cells(row).at(-1))).toEqual(['40', '10', '\u2013No value', '\u221220'])
+  })
+
+  it('chart/minus: a negative value, change, and label of the axis have the true minus sign, with the marks of the locale', () => {
+    const { rerender } = render(<Chart {...stacked} series={[{ label: 'Sales', values: [30, -10, null, 5] }]} />)
+    const axis = () => [...part('value-axis')[0]!.children].map((t) => t.textContent)
+    expect(axis().filter((t) => t?.includes('-'))).toEqual([])
+    expect(axis()).toContain('\u221210')
+    rerender(<Chart {...stacked} series={[{ label: 'Sales', values: [30, -10, null, 5] }]} view="table" />)
+    expect(screen.getAllByRole('row').slice(1).map((row) => cells(row).at(-1))).toEqual(['30', '\u221210', '\u2013No value', '5'])
+    rerender(<Chart {...stacked} locale="he" series={[{ label: 'Sales', values: [30, -10, null, 5] }]} view="table" />)
+    expect(cells(screen.getAllByRole('row')[2]!).at(-1)).toBe('\u200e\u221210')
+  })
+
+  it('chart/keyboard: in stacked bars, the up and down arrow keys go to the part above and below', () => {
+    render(<Chart {...stacked} series={[...stacked.series, { label: 'Refunds', values: [-5, -5, -5, -5] }, { label: 'Fees', values: [-5, -5, -5, -5] }]} />)
+    act(() => points()[0]!.focus())
+    const name = () => document.activeElement?.getAttribute('aria-label')?.split(',').slice(0, 2).join()
+    const moves: [string, string][] = [
+      ['ArrowUp', 'Train, January 2026'],
+      ['ArrowUp', 'Tram, January 2026'],
+      ['ArrowUp', 'Tram, January 2026'],
+      ['ArrowRight', 'Tram, February 2026'],
+      // The value of Train is missing in February.
+      ['ArrowDown', 'Bus, February 2026'],
+      ['ArrowDown', 'Refunds, February 2026'],
+      ['ArrowDown', 'Fees, February 2026'],
+      ['ArrowDown', 'Fees, February 2026'],
+      ['End', 'Fees, April 2026'],
+      ['ArrowUp', 'Refunds, April 2026'],
+    ]
+    for (const [i, [key, expected]] of moves.entries()) {
+      press(key)
+      expect(name(), `${i} ${key}`).toBe(expected)
+    }
+  })
+
+  it('chart/both: the chart and its table show with one title, one summary, and no view switch, and the selected row is marked', async () => {
+    const onViewChange = vi.fn()
+    const { container, rerender } = render(<Chart {...base} view="both" onViewChange={onViewChange} />)
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+    expect(part('summary')).toHaveLength(1)
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull()
+    const table = screen.getByRole('table', { name: 'Trips by month' })
+    // The plot has the summary as its description. The table does not repeat it.
+    expect([screen.getByRole('group', { name: 'Trips by month' }).hasAttribute('aria-describedby'), table.hasAttribute('aria-describedby')]).toEqual([true, false])
+    const rows = () => screen.getAllByRole('row').map((r) => r.dataset.selected)
+    await userEvent.click(point('Train, March 2026, 24,000 trips'))
+    expect(rows()).toEqual([undefined, undefined, undefined, '', undefined])
+    expect(await violations(container)).toEqual([])
+    // The row stays marked after new data. A second selection of the point removes the mark.
+    rerender(<Chart {...base} view="both" series={[base.series[0]!, { label: 'Train', values: [1, 2, 3, 4] }]} />)
+    expect(rows()).toEqual([undefined, undefined, undefined, '', undefined])
+    await userEvent.click(point('Train, March 2026, 3 trips'))
+    expect(rows().filter((row) => row === '')).toEqual([])
+    // With no data, there is no plot and no table. The app can go back to one view.
+    rerender(<Chart {...base} view="both" series={[]} />)
+    expect([part('message').length, screen.queryByRole('table')]).toEqual([1, null])
+    rerender(<Chart {...base} />)
+    expect([screen.queryByRole('table'), screen.getByRole('group', { name: 'View' }) !== null]).toEqual([null, true])
+    expect(onViewChange).not.toHaveBeenCalled()
+  })
+
+  it('chart/sparkline: the line goes from the lowest to the highest value, with gaps, and with a point at the last value', () => {
+    const { rerender } = render(<ChartSparkline label="Trend" values={[10, 20, 15, 30]} />)
+    const drawing = () => [...document.querySelectorAll('path')].map((p) => [p.dataset.part, p.getAttribute('d')])
+    const show = (values: (number | null)[]) => {
+      rerender(<ChartSparkline label="Trend" values={values} />)
+      return drawing()
+    }
+    expect(drawing()).toEqual([['mark', 'M0 100L33.33 50L66.67 75L100 0'], ['last', 'M100 0h0']])
+    // A missing value, and a value that is not a number. The point is at the last value, not at the end.
+    expect(show([1, 3, null, 2, Number.NaN, 1, 2, null])).toEqual([['mark', 'M0 100L14.29 0'], ['mark', 'M42.86 50h0'], ['mark', 'M71.43 100L85.71 50'], ['last', 'M85.71 50h0']])
+    // Equal values are at the center. One value is the point, at the end of the time.
+    expect(show([4, 4, 4])).toEqual([['mark', 'M0 50L50 50L100 50'], ['last', 'M100 50h0']])
+    expect(show([4])).toEqual([['mark', 'M100 50h0'], ['last', 'M100 50h0']])
+    for (const values of [[], [null, null]]) expect(show(values)).toEqual([])
+    expect(renderToStaticMarkup(<ChartSparkline label="Trend" values={[0, 1]} />)).toContain('M0 100L100 0')
+  })
+
+  it('chart/sparkline-name: assistive technology reads one image with the summary of the trend, and it has no focus stop', async () => {
+    const { container } = render(<ChartSparkline label="Visits increased from 10 to 30" values={[10, 20, null, 30]} />)
+    const image = screen.getByRole('img', { name: 'Visits increased from 10 to 30' })
+    expect([...image.children].map((child) => child.getAttribute('aria-hidden'))).toEqual(['true'])
+    expect(container.querySelectorAll('button, a, [tabindex]')).toHaveLength(0)
+    await userEvent.tab()
+    expect(document.activeElement).toBe(document.body)
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('chart/text-space: a text moves only when it has no space, and then to the free side or away from its point', () => {
+    const places = (goal: number, sizes: Parameters<typeof placesOf>[2], values = [20, 40, 60, 80]) =>
+      placesOf(
+        modelOf({ variant: 'line', categories: months(4), series: [{ label: 'Bus', values }], projectedFrom: 3, goal: { label: 'Goal', value: goal }, axisStart: 'zero', text: chartMessages, mobile: false }),
+        { width: 300, height: 300, inset: 16, near: 4, reach: 11 } as Layout,
+        sizes,
+      )
+    const usual = { goal: { above: true, side: 'start' }, last: { above: true, side: 'before', push: 0 } }
+    // Small texts, and a page from the server, have the usual places.
+    expect(places(58, { goal: null, last: null })).toEqual(usual)
+    expect(places(58, { goal: [40, 14], last: [40, 14] })).toEqual(usual)
+    // The two texts are wide: the text of the goal goes below its line.
+    expect(places(58, { goal: [120, 30], last: [200, 30] })).toEqual({ ...usual, goal: { above: false, side: 'start' } })
+    // At the bottom of the plot, there is no space below the line. The text of the last value moves up.
+    const low = places(1, { goal: [260, 30], last: [260, 30] }, [2, 3, 2, 80])
+    expect([low.goal?.above, low.last?.above, low.last!.push > 0]).toEqual([true, true, true])
+  })
+
   it('chart/labels: the names are at the lines, and a legend shows for two or more series of bars', () => {
     const { rerender } = render(<Chart {...base} />)
     expect(part('names')[0]?.dataset.shown).toBe('')
@@ -506,6 +732,24 @@ describe('Chart', () => {
     expect(point('Bus, January 2026, 0 trips')).toBeTruthy()
   })
 
+  it('chart/missing: a value that is too large for a calculation is a missing value, and a sum of large values does not stop the chart', () => {
+    const large = (value: number) => ['Bus', 'Train', 'Tram'].map((name) => ({ label: name, values: [value, 1, 2, -value] }))
+    // This is first: with an infinite sum, the search for the step of the axis has no end.
+    expect([1.7e308, -1.7e308, Number.POSITIVE_INFINITY, Number.NaN, 1e300, -1e300].map(clean)).toEqual([null, null, null, null, 1e300, -1e300])
+    const numbers = () => [...document.querySelectorAll('[style], [d]')].map((e) => `${e.getAttribute('style')} ${e.getAttribute('d')}`).join()
+    const { rerender } = render(<Chart {...base} variant="stacked-bar" series={large(1.7e308)} />)
+    expect(points().map((p) => p.dataset.point)).toEqual(['0-1', '1-1', '2-1', '0-2', '1-2', '2-2'])
+    // This value is not too large, and its sum has a place on the axis.
+    for (const variant of ['stacked-bar', 'line'] as const) {
+      rerender(<Chart {...base} variant={variant} series={large(1e300)} />)
+      expect(points()).toHaveLength(12)
+      expect(numbers()).not.toMatch(/NaN|Infinity/)
+    }
+    rerender(<ChartSparkline label="Trend" values={[1.7e308, 1, -1.7e308, 2]} />)
+    expect(numbers()).toContain('M33.33 100h0')
+    expect(numbers()).not.toMatch(/NaN|Infinity/)
+  })
+
   it('chart/area-fill: the fill is below the first line only, and not below the projected values', () => {
     const { rerender } = render(<Chart {...base} variant="area" projectedFrom={2} />)
     expect(part('area')).toHaveLength(1)
@@ -536,6 +780,14 @@ describe('Chart', () => {
     // A long list of values. A spread of the list into Math.max stops with a RangeError.
     const many = (y: number) => ({ base: 100, series: [Array.from({ length: 300_000 }, () => y)] })
     expect(travelOf(many(100), many(40))).toBe(60)
+  })
+
+  it('chart/motion: in each frame, the parts of a stacked bar are on top of each other, also when a value starts or changes its sign', () => {
+    // The baseline is at 80 %. The second part has no height, then 10, and then 10 below the baseline.
+    const at = (y: number) => stackOf({ base: 80, series: [[50], [y], [60]] }).map(([place]) => [place!.from, place!.to])
+    expect(at(80)).toEqual([[80, 50], [50, 50], [50, 30]])
+    expect(at(70)).toEqual([[80, 50], [50, 40], [40, 20]])
+    expect(at(90)).toEqual([[80, 50], [80, 90], [50, 30]])
   })
 
   it('chart/states: the frame is busy during the load, and it tells that there is no data or that the load failed', () => {
