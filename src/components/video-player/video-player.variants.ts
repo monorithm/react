@@ -75,8 +75,9 @@ export const sizes = [
 export const centerButton = [
   circle,
   '[pointer-events:var(--player-events,auto)] cursor-pointer border-0 p-0 hover:bg-mono-media-shade',
-  // video-player/captions: in a small player, the caption is more important. The bar has the same control.
-  '@max-[480px]:group-has-[[data-part=captions]]/player:hidden',
+  // video-player/captions: in a small player, the caption is more important. The bar has the same control. A larger text
+  // needs more space: the limit is 480 px at the normal text size, and it follows the text size of the user.
+  '@max-[max(480px,30rem)]:group-has-[[data-part=captions]]/player:hidden',
   fade,
   press,
 ].join(' ')
@@ -171,5 +172,9 @@ export const captionPlace = [
 export const captionPanel = [
   'max-w-4/5 shrink-0 text-center [white-space:var(--caption-lines,pre-line)] @max-[480px]:[--caption-lines:normal]',
   'rounded-mono-sm bg-mono-media-caption px-(--mono-video-player-captions-padding-inline) py-(--mono-video-player-captions-padding-block)',
-  'text-(length:--mono-video-player-captions-size)/(--mono-video-player-captions-line-height)',
+  // video-player/captions-size: the text follows the text size of the user. It stops at 20 px in a player of 480 px, and this
+  // maximum grows with a wider player (20 of 480 is 1 of 24). The line height stops at 28 of 20. A test compares the two
+  // numbers with the geometry.
+  'text-[length:min(var(--mono-video-player-captions-size),max(var(--mono-video-player-captions-compact-max-size),100cqi/24))]',
+  'leading-[min(var(--mono-video-player-captions-line-height),1.4em)]',
 ].join(' ')
