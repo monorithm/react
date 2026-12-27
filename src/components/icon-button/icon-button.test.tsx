@@ -187,6 +187,8 @@ describe('IconButton', () => {
     const remove = screen.getByRole('button', { name: 'Delete the photo' })
     expect(remove.className).toContain('[--btn-fill:var(--mono-color-role-danger-soft)]')
     expect(remove.className).toContain('[--btn-label:var(--mono-color-role-danger-text)]')
+    // Only the label of a Button gets the strong text color at hover and pressed.
+    expect(remove.className).not.toContain('fg-strong')
     expect(remove.className).toContain('rounded-mono-md')
   })
 
