@@ -24,6 +24,7 @@ Some parts have their own entry point, thus an app loads only the parts that it 
 | `@monorithm/react/rich-text` | `Prose` shows a rich text. The functions `parseProse`, `cleanProse`, `writeProse`, and `proseLength` read, clean, and write one |
 | `@monorithm/react/rich-text-editor` | `RichTextEditor`, on Lexical |
 | `@monorithm/react/media` | `ImageFrame`, `Gallery`, `VideoPlayer`, `FeedVideo` and `VideoFeed`, `AudioPlayer`, `AudioRecorder`, `FileUpload`, `DocumentRow` and `DocumentList`, `DocumentViewer` |
+| `@monorithm/react/preroute` | No components. An app with a router imports it one time, before the router starts: see step 7 below |
 
 The editor is the only part that needs Lexical. Install these packages if you use it: `lexical`, `@lexical/code`, `@lexical/history`, `@lexical/list`, `@lexical/markdown`, `@lexical/rich-text`, and `@lexical/selection`.
 
@@ -85,6 +86,15 @@ import { Button, FeedbackProvider, Switch } from '@monorithm/react'
   <Button variant="primary">Save</Button>
 </FeedbackProvider>
 ```
+
+7. If the app has a router, the package must start before it: the Back button closes an open `BottomSheet`, and the router must not get this step. Import `@monorithm/react/preroute` in the first line of the file that starts the app in the browser. With Next.js 15.3 or later, this file is `instrumentation-client.ts`, next to the folder `app`. If your app does not have this file, make it. With React Router or TanStack Router, the file is usually `main.tsx`:
+
+```tsx
+import '@monorithm/react/preroute'
+import { createBrowserRouter } from 'react-router'
+```
+
+   Chrome and the browsers with its engine need this import. If the router starts first there, a guard asks the user one time more when a sheet closes. In Next.js and React Router, a button that closes a sheet then does not open a page that loads for more than 500 ms. `FeedbackProvider` at the root is not always sufficient: with `cacheComponents`, the router of Next.js starts before it.
 
 The build has one file for each module. A module that uses a hook or a handler starts with `'use client'`, thus a server component of React can import the package. The helpers with no state, for example `formatMinor` and `dataTableView`, and the icons also run on the server.
 

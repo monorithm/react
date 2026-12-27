@@ -108,10 +108,10 @@ export interface BottomSheetModalProps extends CommonProps {
    * Use false for a sheet that asks the question of a guard, for example of useBlocker in React Router: "Leave the form?". The router
    * is in the middle of a step then. A new entry stops this step, and it removes the page of the form from the history.
    *
-   * The router does not get the step back that closes a sheet. In Chrome, this is true only if a component of this package loads
-   * before the router starts, for example FeedbackProvider around the app. If the router starts first, a guard asks the user one
-   * time more. In Next.js and React Router, a button that closes the sheet and opens a page then does not open the page if it loads
-   * for more than 500 ms. With `cacheComponents`, the router of Next.js always starts first.
+   * The router does not get the step back that closes a sheet. In Chrome, this is true only if this package starts before the router.
+   * Thus import '@monorithm/react/preroute' in the first line of the file that starts the app. In Next.js, this file is
+   * instrumentation-client.ts. If the router starts first, a guard asks the user one time more. In Next.js and React Router, a button
+   * that closes the sheet and opens a page then does not open the page if it loads for more than 500 ms.
    */
   history?: boolean
   /** The element of the portal. The default is the body. */
