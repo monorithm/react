@@ -4,16 +4,12 @@
 // and the theme. Each test name starts with the id of a clause of ir/contracts/switch.json.
 //
 // It uses the Chrome of the computer (playwright-core, channel "chrome"): no browser download.
-import { execFileSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Switch } from '@monorithm/react/components/switch/switch'
+import { buildCss } from './harness'
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
 let browser: Browser
 let page: Page
 
@@ -22,9 +18,7 @@ const cell = (id: string, attrs: string, checked: boolean): string =>
   `<div id="${id}" ${attrs} style="width:320px;padding:8px">${renderToStaticMarkup(<Switch label={id} defaultChecked={checked} />)}</div>`
 
 beforeAll(async () => {
-  const out = path.join(os.tmpdir(), `mono-switch-${process.pid}.css`)
-  execFileSync(path.join(ROOT, 'node_modules/.bin/tailwindcss'), ['-i', path.join(ROOT, 'test/browser/fixture.css'), '-o', out], { stdio: 'pipe' })
-  const css = fs.readFileSync(out, 'utf8')
+  const css = buildCss()
   const html = [
     cell('pointer-off', 'data-density="pointer" dir="ltr"', false),
     cell('pointer-on', 'data-density="pointer" dir="ltr"', true),

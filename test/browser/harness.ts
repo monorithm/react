@@ -1,18 +1,18 @@
 // The harness of the browser tests: it builds the real CSS (Tailwind 4 with the tokens and the geometry of the
 // contracts) and opens one page in the Chrome of the computer (playwright-core, channel "chrome"). No browser download.
 import { execFileSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright-core'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
 
-/** The CSS of the fixture, built one time for each test file. The screens use the CSS of the playground (screen.ts). */
+/**
+ * The CSS of the fixture. The screens use the CSS of the playground (screen.ts). Tailwind writes it to the standard
+ * output, thus a run leaves no file on the disk, also when it stops early.
+ */
 export function buildCss(input = 'test/browser/fixture.css'): string {
-  const out = path.join(os.tmpdir(), `mono-browser-${process.pid}-${Date.now()}.css`)
-  execFileSync(path.join(ROOT, 'node_modules/.bin/tailwindcss'), ['-i', path.join(ROOT, input), '-o', out], { stdio: 'pipe' })
-  return fs.readFileSync(out, 'utf8')
+  const tailwind = path.join(ROOT, 'node_modules/.bin/tailwindcss')
+  return execFileSync(tailwind, ['-i', path.join(ROOT, input)], { encoding: 'utf8', stdio: 'pipe', maxBuffer: 64 * 1024 * 1024 })
 }
 
 /** One cell: a context of the axes with an id, so that a test can find the component in it. */
