@@ -11,6 +11,7 @@
 - Put the context of one component in its folder: `<component>.context.ts`. Put a context from outside one component in `src/contexts/`.
 - Put shared code in `src/hooks/` and `src/lib/`.
 - Use a relative import only with `./` or `../`. For a path that goes up two folders or more, use `@monorithm/react/...`.
+- The work is on the board [Monorithm Experience Language](https://github.com/orgs/monorithm/projects/3). Before you start, find the issue of the work, or make one. Write `Closes #<number>` in the text of the pull request. `CONTRIBUTING.md` of `monorithm/design` tells the lifecycle.
 - The repository is public. Do not add these items:
   - A private name
   - The ID of a decision or of a private process
