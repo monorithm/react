@@ -539,7 +539,6 @@ describe('AudioRecorder', () => {
     await press(300)
     slide(252)
     expect(root().style.getPropertyValue('--recorder-slide')).toBe('-48px')
-    expect(root().style.getPropertyValue('--recorder-slide-part')).toBe('0.5')
     slide(340)
     expect(root().style.getPropertyValue('--recorder-slide')).toBe('0px')
     expect(slideText).toContain('translate-x-[var(--recorder-slide,0px)]')

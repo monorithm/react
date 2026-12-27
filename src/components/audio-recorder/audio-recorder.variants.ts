@@ -83,11 +83,8 @@ export const timeText = 'shrink-0 font-mono-code text-mono-code tabular-nums tex
 
 /** The place between the time and the microphone. The text of the slide goes out of view at its edge. */
 export const slideArea = 'flex min-w-0 flex-1 justify-center overflow-x-clip text-mono-small text-mono-fg-muted wrap-anywhere'
-/** audio-recorder/motion: the text follows the finger 1 : 1, and it goes out while the finger comes near the point. */
-export const slideText = [
-  'inline-flex min-w-0 items-center gap-(--mono-audio-recorder-slide-gap)',
-  'translate-x-[var(--recorder-slide,0px)] opacity-[calc(1-var(--recorder-slide-part,0))]',
-].join(' ')
+/** audio-recorder/motion: the text follows the finger 1 : 1. */
+export const slideText = 'inline-flex min-w-0 items-center gap-(--mono-audio-recorder-slide-gap) translate-x-[var(--recorder-slide,0px)]'
 /** The arrow points to the start side: the icon points to the end side, thus it turns. */
 export const slideIcon = 'size-(--mono-audio-recorder-slide-icon) shrink-0 rotate-180'
 export const slideArmed = 'min-w-0 text-mono-danger-text'
