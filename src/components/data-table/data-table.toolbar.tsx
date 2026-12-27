@@ -101,9 +101,8 @@ interface BulkBarProps {
 export function BulkBar({ text, selected, actions, onClear, layout }: BulkBarProps): ReactNode {
   const bar = useRef<HTMLDivElement>(null)
   useCover(bar, layout === 'list')
-  useBarHeight(bar, layout === 'list')
   const row = useRef<HTMLDivElement>(null)
-  const fit = useFitting(row, actions.length)
+  const fit = useFitting(row, actions.length, useBarHeight(bar, layout === 'list'))
   const rest = actions.slice(fit)
   // data-table/focus-stays: with less space, an action goes into the menu, and with more space, the menu goes away. If the
   // control that goes away has the focus, the control at the end of the row gets it.
