@@ -17,6 +17,7 @@ export const popoverPositioner = 'outline-none'
 export const popoverTrigger = [
   '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar],[data-mono=chip])]:bg-[color:var(--btn-fill-hover,var(--btn-fill,transparent))]',
   '[&[aria-expanded=true]:is([data-mono$=button],[data-mono=avatar],[data-mono=chip])]:border-[color:var(--btn-border-hover,var(--btn-border,transparent))]',
+  '[&[aria-expanded=true][data-mono=button][data-variant=destructive]]:[--btn-label:var(--mono-color-role-fg-strong)]',
   '[&[aria-expanded=true][data-mono=list-row]]:[--row-over:var(--mono-color-role-hover)]',
 ].join(' ')
 
