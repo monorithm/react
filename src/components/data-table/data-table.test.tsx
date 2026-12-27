@@ -872,6 +872,16 @@ describe('DataTable', () => {
     expect(onViewChange.mock.lastCall?.[0]).toMatchObject({ page: 2, sort: { column: 'date', direction: 'descending' } })
   })
 
+  it('data-table/bulk: with no app shell, a change of an element around the table calculates no styles', async () => {
+    render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} selected={['INV-101']} />)
+    expect(screen.getByRole('region', { name: 'Bulk actions' })).toBeTruthy()
+    const styles = vi.spyOn(window, 'getComputedStyle')
+    document.body.setAttribute('data-change', '')
+    await new Promise((next) => setTimeout(next))
+    document.body.removeAttribute('data-change')
+    expect(styles.mock.calls.length).toBe(0)
+  })
+
   it('data-table/long-press: a press of 500 ms on an item selects it, and the Select button also starts the selection', async () => {
     vi.useFakeTimers()
     const { unmount } = render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)

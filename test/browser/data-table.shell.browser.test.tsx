@@ -9,19 +9,30 @@ import { type Client, openClient } from './bundle'
 interface Options {
   /**
    * `narrow` is a box that scrolls only in a window of less than 500 px, and not when the root element has `data-free`. `own` is a box
-   * that has a state of its own. `fixed` is a box above the app bar. With `main`, the app gives an overflow to the main element. The
-   * others with one word have this overflow.
+   * that has a state of its own. `fixed` is a box above the app bar. `busy` takes no pointer, and `over` is wider than the window. With
+   * `main`, the app gives an overflow to the main element. The others with one word have this overflow.
    */
-  place?: 'page' | 'auto' | 'scroll' | 'hidden' | 'clip' | 'narrow' | 'own' | 'fixed' | 'main' | 'accordion' | 'sheet'
+  place?: 'page' | 'auto' | 'scroll' | 'hidden' | 'clip' | 'narrow' | 'own' | 'fixed' | 'busy' | 'over' | 'main' | 'accordion' | 'sheet'
   /** The shell is in a box that scrolls, or the body scrolls below a root element that does not. The document does not scroll. */
   around?: 'box' | 'body'
+  /** With false, the page has no app shell. */
+  shell?: false
+  /**
+   * A control of the app in a cell of each row: a checkbox, the option of an open menu that is above the next row, a button that is
+   * wider than the window, or a button of 220 px.
+   */
+  control?: 'checkbox' | 'option' | 'wide' | 'button'
   /** An app bar of two rows, or no app bar. */
   bar?: 'high' | 'none'
   topInset?: string
+  /** The labels of the actions. */
+  actions?: string[]
 }
 declare global {
   interface Window {
     place: (options: Options) => void
+    /** The app selects these rows. */
+    select: (rows: string[]) => void
     /** The box with a state of its own scrolls. */
     scrolls: () => void
   }
@@ -37,6 +48,7 @@ import { Accordion } from '@monorithm/react/components/accordion'
 import { AppBar } from '@monorithm/react/components/app-bar'
 import { AppShell } from '@monorithm/react/components/app-shell'
 import { BottomSheet } from '@monorithm/react/components/bottom-sheet'
+import { Checkbox } from '@monorithm/react/components/checkbox'
 import { DataTable } from '@monorithm/react/components/data-table'
 import { IconBox } from '@monorithm/react/icons'
 
@@ -63,6 +75,8 @@ const places = {
   narrow: (table) => <div className="narrow">{table}</div>,
   own: (table) => <Own>{table}</Own>,
   fixed: (table) => <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'Canvas' }}>{table}</div>,
+  busy: (table) => <div style={{ pointerEvents: 'none' }}>{table}</div>,
+  over: (table) => <div style={{ width: 700 }}>{table}</div>,
   main: (table) => <><style>{'main{overflow-x:hidden}'}</style>{table}</>,
   accordion: (table) => (
     <div onFocus={stop} onBlur={stop} onKeyDown={stop}>
@@ -71,17 +85,28 @@ const places = {
   ),
   sheet: (table) => <BottomSheet title="Invoices" history={false} open>{table}</BottomSheet>,
 }
+const controls = {
+  checkbox: (row) => <Checkbox label={'Paid ' + row.id} />,
+  option: () => <span>Menu<button data-part="own" style={{ position: 'absolute', top: 60, left: 0, height: 36, width: 160 }}>Archive</button></span>,
+  wide: () => <button data-part="own" style={{ width: 900, height: 24 }}>Note</button>,
+  button: () => <button data-part="own" style={{ width: 220, height: 24 }}>Note</button>,
+}
+const cell = (control) => ({ id: 'own', header: 'Own', type: 'custom', cell: (row) => <span style={{ position: 'relative', zIndex: 2 }}>{controls[control](row)}</span> })
 const phoneBar = <AppBar variant="primary" title="Orders" />
 const bars = { none: null, high: <div>{phoneBar}<div style={{ height: 40, background: 'Canvas' }}>Filters</div></div> }
 function Sample() {
-  const [{ place = 'page', around, bar, topInset }, set] = useState({})
+  const [{ place = 'page', around, shell: isShell, control, bar, topInset, actions = ['Export selected'] }, set] = useState({})
+  const [selected, select] = useState([])
   window.place = (options) => flushSync(() => set(options))
+  window.select = (rows) => flushSync(() => select(rows))
+  const table = places[place](
+    <DataTable label="Invoices" rows={rows} rowId={(r) => r.id} columns={control ? [...columns, cell(control)] : columns} locale="en-GB" empty={{ title: 'No invoices yet' }}
+      topInset={topInset} selected={selected} onSelectedChange={select} bulkActions={actions.map((label) => ({ label, onSelect() {} }))} />
+  )
+  if (isShell === false) return table
   const shell = (
     <AppShell label="Main" current="orders" groups={groups} header={bar === 'none' ? null : <AppBar title="Orders" />} phoneHeader={bar ? bars[bar] : phoneBar}>
-      {places[place](
-        <DataTable label="Invoices" rows={rows} rowId={(r) => r.id} columns={columns} locale="en-GB" empty={{ title: 'No invoices yet' }}
-          topInset={topInset} bulkActions={[{ label: 'Export selected', onSelect() {} }]} />
-      )}
+      {table}
     </AppShell>
   )
   if (around === 'body') return <><style>{'html{overflow:clip}body{height:100dvh;overflow-y:auto}'}</style>{shell}</>
@@ -109,6 +134,18 @@ const open = async (options: Options = {}): Promise<Page> => {
 const touch = async (page: Page, row: string) => {
   const text = await page.getByText(row, { exact: true }).evaluate((element) => element.getBoundingClientRect().toJSON())
   await page.touchscreen.tap(text.x + text.width / 2, text.y + text.height / 2)
+}
+/** Scrolls the page until the checkbox of a row is at this place, and gives its box. */
+const toPlace = (page: Page, row: string, to: number) =>
+  page.locator(`[data-row="${row}"] [role="checkbox"]`).evaluate((checkbox, next) => {
+    scrollBy(0, checkbox.getBoundingClientRect().top - next)
+    return checkbox.getBoundingClientRect().toJSON() as DOMRect
+  }, to)
+/** With the keys, the checkbox of a row, or a control of the app in this row, gets the focus and shows its ring. */
+const byKeys = async (page: Page, row: string, control = '[role="checkbox"]') => {
+  await page.locator(`[data-row="${row}"] ${control}`).focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
 }
 /** Starts the selection with the button, and selects one row. */
 const selectOne = async (page: Page) => {
@@ -274,6 +311,44 @@ describe('Data table in an App shell in Chrome', () => {
     expect(await state(), 'long press').toEqual(cuts)
   })
 
+  it('data-table/focus: in an Accordion, a key shows the ring of the checkbox that the user pressed. The bar comes on it, and the page scrolls', async () => {
+    for (const [options, edge] of [[{}, 52], [{ shell: false }, 0]] as const) {
+      for (const key of ['ArrowRight', 'Shift']) {
+        const page = await open({ place: 'accordion', ...options })
+        await page.getByRole('button', { name: 'Select', exact: true }).tap()
+        const { x, y } = await toPlace(page, 'INV-110', edge + 30)
+        await page.touchscreen.tap(x + 10, y + 10)
+        await page.waitForSelector(BAR)
+        // The section cuts its content: the bar is at the start of the section, above the window.
+        expect([(await top(page, BAR)) < 0, (await focus(page))[1]]).toEqual([true, edge + 30])
+        await page.keyboard.press(key)
+        const [space] = await focus(page)
+        expect([await top(page, BAR), space >= 0], `${edge} ${key}`).toEqual([edge, true])
+        // This occurs one time. The user can then scroll the control below the bar, and a key does not bring it back.
+        await page.evaluate((to) => scrollBy(0, document.activeElement!.getBoundingClientRect().top - to), edge + 8)
+        await page.keyboard.press('Shift')
+        expect((await focus(page))[1], `${edge} ${key}`).toBe(edge + 8)
+        await page.close()
+      }
+    }
+  })
+
+  it('data-table/focus: in an Accordion, Tab goes from the checkbox that the user pressed to the next one, and the page does not move', async () => {
+    const page = await open({ place: 'accordion' })
+    await page.getByRole('button', { name: 'Select', exact: true }).tap()
+    const { x, y } = await toPlace(page, 'INV-110', 82)
+    await page.touchscreen.tap(x + 10, y + 10)
+    await page.waitForSelector(BAR)
+    const places = () => page.evaluate(() => [scrollY, document.querySelector('[data-row="INV-111"] [role="checkbox"]')!.getBoundingClientRect().top])
+    const before = await places()
+    await page.keyboard.press('Tab')
+    const [space, own] = await focus(page)
+    // The bar is now below the app bar, and the next checkbox is below the bar.
+    expect([await top(page, BAR), space >= 0, own]).toEqual([52, true, before[1]])
+    expect(await places()).toEqual(before)
+    await page.close()
+  })
+
   it('data-table/bulk: the bar keeps its place when the app or the width of the window changes the box around the table', async () => {
     const page = await open({ place: 'clip' })
     await selectOne(page)
@@ -375,6 +450,8 @@ describe('Data table in an App shell in Chrome', () => {
     for (const [row, place, change, moves] of [
       ['INV-113', 80, 'height', true],
       ['INV-113', -100, 'height', false],
+      // The app bar is on the control, and the bar with the count starts below it.
+      ['INV-113', 20, 'height', false],
       ['INV-113', 900, 'height', false],
       ['INV-113', 80, 'width', false],
       // After a touch, the checkbox has no ring.
@@ -386,11 +463,7 @@ describe('Data table in an App shell in Chrome', () => {
       const page = await open()
       await page.locator('main').evaluate((main) => void (main.style.paddingBottom = '3000px'))
       await selectOne(page)
-      if (row !== 'INV-102') {
-        await page.locator(`[data-row="${row}"] [role="checkbox"]`).focus()
-        await page.keyboard.press('Shift+Tab')
-        await page.keyboard.press('Tab')
-      }
+      if (row !== 'INV-102') await byKeys(page, row)
       // The page first scrolls to the control that gets the focus.
       await focus(page)
       await page.evaluate((next) => scrollBy(0, document.activeElement!.getBoundingClientRect().top - next), place)
@@ -402,6 +475,128 @@ describe('Data table in an App shell in Chrome', () => {
       expect(await page.evaluate(() => document.activeElement!.closest<HTMLElement>('[data-row]')?.dataset.row)).toBe(row)
       await page.close()
     }
+  })
+
+  it('data-table/bulk: when the bar becomes higher on a control that is out of the window or out of its box, nothing scrolls. A control that shows a part comes into view', async () => {
+    for (const [options, row, place, moves] of [
+      // The table is below the window.
+      [{}, 'INV-100', 1200, false],
+      // The table is above the top edge of its box, which is at 300 px. The box cuts the bar and the control.
+      [{ place: 'auto' }, 'INV-124', 250, false],
+      // The box cuts the top of the control only.
+      [{ place: 'auto' }, 'INV-113', 284, true],
+    ] as const) {
+      const page = await open(options)
+      await page.evaluate(() => {
+        document.querySelector('main')!.style.paddingBlock = '2000px'
+        document.querySelector('[data-part="box"]')?.insertAdjacentHTML('beforeend', '<div style="height:1600px"></div>')
+        window.select(['INV-101'])
+      })
+      await byKeys(page, row)
+      await focus(page)
+      const places = () => page.evaluate(() => [scrollY, document.querySelector('[data-part="box"]')?.scrollTop, document.activeElement!.getBoundingClientRect().top])
+      await page.evaluate((next) => {
+        const box = document.querySelector('[data-part="box"]')
+        if (box) scrollBy(0, box.getBoundingClientRect().top - 300)
+        ;(box ?? window).scrollBy(0, document.activeElement!.getBoundingClientRect().top - next)
+      }, place)
+      await focus(page)
+      const before = await places()
+      expect(before[2]).toBe(place)
+      const bar = page.locator(BAR)
+      await bar.evaluate((own: HTMLElement) => void (own.style.minHeight = '240px'))
+      const [space] = await focus(page)
+      if (moves) {
+        expect(space, row).toBeGreaterThanOrEqual(0)
+        await page.close()
+        continue
+      }
+      expect(await places(), row).toEqual(before)
+      // The bar is on the control.
+      const over = await bar.evaluate((own) => own.getBoundingClientRect().toJSON())
+      expect([over.top < place, over.bottom > place], row).toEqual([true, true])
+      await page.close()
+    }
+  })
+
+  it('data-table/bulk: in a window that becomes narrower, the page does not scroll for a bar that is too high for one picture', async () => {
+    for (const [size, from, to] of [['100%', 390, 320], ['150%', 667, 375]] as const) {
+      const page = await open({ actions: ['Export selected', 'Archive', 'Delete'] })
+      await page.setViewportSize({ width: from, height: 700 })
+      await page.evaluate((next) => {
+        document.documentElement.style.fontSize = next
+        window.select(['INV-110'])
+      }, size)
+      await byKeys(page, 'INV-110')
+      await focus(page)
+      // The ring is 1 px below the bar.
+      await page.evaluate((bar) => scrollBy(0, document.activeElement!.getBoundingClientRect().top - document.querySelector(bar)!.getBoundingClientRect().bottom - 5), BAR)
+      const before = await focus(page)
+      await page.setViewportSize({ width: to, height: 700 })
+      await page.getByRole('button', { name: 'More actions' }).waitFor()
+      expect(await focus(page), size).toEqual(before)
+      await page.close()
+    }
+  })
+
+  it('data-table/focus: the bar does not show on an option of a menu that is above the next row, or on a button that the window cuts', async () => {
+    for (const [options, to, isCut] of [
+      [{ control: 'option' }, 72, false],
+      [{ control: 'wide' }, 72, false],
+      // The app takes the pointer from the table, for example while it saves.
+      [{ control: 'button', place: 'busy' }, 72, false],
+      // The table is wider than the window. The window shows only the last part of the button.
+      [{ control: 'button', place: 'over', shell: false }, 20, true],
+    ] as const) {
+      const page = await open(options)
+      await byKeys(page, 'INV-110', '[data-part="own"]')
+      await focus(page)
+      const right = await page.evaluate(
+        ([top, cut]) => {
+          const own = document.activeElement!
+          const box = own.getBoundingClientRect()
+          scrollBy(cut ? box.right - 66 : 0, box.top - top)
+          return Math.round(own.getBoundingClientRect().right)
+        },
+        [to, isCut] as const,
+      )
+      // Safari can scroll only by full pixels.
+      expect([Math.floor((await focus(page))[1]), right === 66], JSON.stringify(options)).toEqual([to, isCut])
+      await page.evaluate(() => window.select(['INV-101']))
+      expect((await focus(page))[0], JSON.stringify(options)).toBeGreaterThanOrEqual(0)
+      await page.close()
+    }
+  })
+
+  it('data-table/focus: the bar does not show on a checkbox of the app that the user pressed in a cell, when the app then selects this row', async () => {
+    const page = await open({ control: 'checkbox' })
+    const paid = page.locator('[data-row="INV-110"]').getByRole('checkbox', { name: 'Paid INV-110' })
+    const { x, y } = await paid.evaluate((own) => {
+      scrollBy(0, own.getBoundingClientRect().top - 82)
+      return own.getBoundingClientRect().toJSON() as DOMRect
+    })
+    await page.touchscreen.tap(x + 10, y + 10)
+    await page.evaluate(() => window.select(['INV-110']))
+    await page.waitForSelector(BAR)
+    expect(await paid.evaluate((element) => element === document.activeElement)).toBe(true)
+    expect((await focus(page))[0]).toBeGreaterThanOrEqual(0)
+    await page.close()
+  })
+
+  it('data-table/focus: when the app selects a row, the page does not scroll to a different checkbox that has the focus and no ring', async () => {
+    const page = await open()
+    await page.getByRole('button', { name: 'Select', exact: true }).tap()
+    // The user presses a checkbox on and off.
+    for (const state of ['attached', 'detached'] as const) {
+      const { x, y } = await toPlace(page, 'INV-110', 300)
+      await page.touchscreen.tap(x + 10, y + 10)
+      await page.waitForSelector(BAR, { state })
+    }
+    await toPlace(page, 'INV-110', 77)
+    await page.evaluate(() => window.select(['INV-103']))
+    await page.waitForSelector(BAR)
+    expect((await focus(page))[1]).toBe(77)
+    expect(await page.evaluate(() => document.activeElement!.closest<HTMLElement>('[data-row]')?.dataset.row)).toBe('INV-110')
   })
 
   it('data-table/long-press: the finger that selects a row does not press the bar that shows below it, and the next touch selects a row', async () => {

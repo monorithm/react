@@ -98,6 +98,31 @@ export function useScrolls(box: RefObject<HTMLElement | null>, enabled: boolean)
 }
 
 /**
+ * The page scrolls to the control that shows the focus when the bulk bar is on it, or on its focus ring (data-table/focus). At the start,
+ * when the bar shows, the page also scrolls to the checkbox of a selected row that the user pressed. A press shows no focus ring.
+ *
+ * The user can scroll this control out of the window or out of a box around the table, with the bar on it. Then the page does not move:
+ * the control is not at its place on the screen.
+ */
+function keepInView(bar: HTMLElement, isStart = false): void {
+  const control = bar.parentElement?.querySelector(`[data-row] :focus-visible${isStart ? ', [data-selected] [role="checkbox"]:focus' : ''}`)
+  if (!control) return
+  const own = control.getBoundingClientRect()
+  const over = bar.getBoundingClientRect()
+  if (own.top - 4 >= over.bottom || own.bottom <= over.top) return
+  // The last part of the control that the user sees: the bar is above the rows. The window can cut a wide control, or a wide table.
+  const { clientWidth } = bar.ownerDocument.documentElement
+  const x = (Math.max(own.left, over.left, 0) + Math.min(own.right, over.right, clientWidth)) / 2
+  const y = Math.max(own.top + 1, Math.min(own.bottom, over.bottom) - 1)
+  // The control, or a part of its row that holds it. An option of a menu in a cell can be above a different row.
+  const row = control.closest('[data-row]')
+  if (!row) return
+  const shows = (control.getRootNode() as Document | ShadowRoot).elementsFromPoint(x, y).some((element) => row.contains(element) && element.contains(control))
+  // While the app takes the pointer from the table, for example to save, the browser finds no part of the row.
+  if (shows || getComputedStyle(row).pointerEvents === 'none') control.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+}
+
+/**
  * In the list layout, the bulk bar stays below the app bar of an app shell (--app-shell-cover). In a box in the content of the shell,
  * the bar stays at the top of the box. Such a box scrolls or cuts its content, or it has a fixed place. When a box around the shell
  * scrolls, the scroll padding of the document does nothing, and the rows also keep the space of the app bar (--dt-above).
@@ -105,14 +130,16 @@ export function useScrolls(box: RefObject<HTMLElement | null>, enabled: boolean)
  * A box can change while the bar shows. The app changes its attributes, or the window its width. A section of an Accordion cuts its
  * content only while no control in it shows the focus. In Chrome, a key shows the focus of a control that the user pressed, with no
  * event of the focus. The values change in the event. With a change in the next render, a button of the bar can move during a press.
+ *
+ * With no app shell, there are no values. But the bar also moves with the box, and it can come on the control that shows the focus.
  */
 export function useCover(bar: RefObject<HTMLElement | null>, enabled: boolean): void {
   // The effects of the bar run before those of the table. Thus the events also come when the table moves the focus out of its toolbar.
   useLayoutEffect(() => {
     const element = bar.current
     const table = element?.parentElement
-    const content = element?.closest('[data-mono="app-shell"] > * > main')
-    if (!enabled || !element || !table || !content) return
+    if (!enabled || !element || !table) return
+    const content = element.closest('[data-mono="app-shell"] > * > main')
     const { body, documentElement: root, defaultView: view } = element.ownerDocument
     const holds = (box: Element) => {
       const { overflowY, position } = getComputedStyle(box)
@@ -120,19 +147,30 @@ export function useCover(bar: RefObject<HTMLElement | null>, enabled: boolean): 
     }
     const boxes: HTMLElement[] = []
     for (let box: HTMLElement | null = table; box && box !== root; box = box.parentElement) boxes.push(box)
-    const look = () => {
+    const place = () => {
       // The window takes the overflow of the body when the root element has none.
       const box = boxes.find((one) => holds(one) && (one !== body || getComputedStyle(root).overflow !== 'visible'))
+      if (!content) return box
       const inside = box !== undefined && content.contains(box)
       // An empty value removes the property. In a long list, a new value on the table takes time: it calculates the style of each row.
       element.style.setProperty('--app-shell-cover', inside ? '0px' : '')
       table.style.setProperty('--dt-above', box && !inside ? 'var(--app-shell-cover)' : '')
+      return box
     }
-    look()
+    let last = place()
+    const look = (event?: Event) => {
+      const box = place()
+      // Tab moves the focus. The event of the new focus comes next.
+      if (event && (event as KeyboardEvent).key === 'Tab') return
+      // In a different box, the bar has a different place, and it can now be on the control that shows the focus.
+      if (box !== last) keepInView(element)
+      last = box
+    }
     const end = new AbortController()
     for (const type of ['focusin', 'focusout', 'keydown', 'resize']) view?.addEventListener(type, look, { capture: true, signal: end.signal })
-    const observer = new MutationObserver(look)
-    for (const box of [root, ...boxes]) observer.observe(box, { attributes: true })
+    const observer = new MutationObserver(() => look())
+    // Each look calculates the styles, and an app can change an element many times in one picture. Without values, the events are sufficient.
+    if (content) for (const box of [root, ...boxes]) observer.observe(box, { attributes: true })
     return () => {
       end.abort()
       observer.disconnect()
@@ -145,38 +183,34 @@ export function useCover(bar: RefObject<HTMLElement | null>, enabled: boolean): 
  * lines. A control that gets the focus is not under the bar (data-table/focus). The rows always keep the space of a bar with one row
  * (data-table.variants.ts). It is a control and 28 px: 24 px, and 4 px for the focus ring.
  *
- * The bar can also show, or become higher, on the control that shows the focus, or on its focus ring. Then the page scrolls to this
- * control. When the bar shows, the page also scrolls to the checkbox that the user pressed. In all other cases, the rows do not move
- * (data-table/bulk): for example when only the width of the bar changes, or when the user reads a part of the page below the table.
+ * The result is the function that reads the height. useFitting calls it when the bar has its final actions. When the bar shows, or
+ * becomes higher, on the control that shows the focus, the page scrolls to this control (keepInView). In all other cases, the rows do
+ * not move (data-table/bulk): for example when only the width of the bar changes, or when the user reads a different part of the page.
  */
-export function useBarHeight(bar: RefObject<HTMLElement | null>, enabled: boolean): void {
-  useLayoutEffect(() => {
+export function useBarHeight(bar: RefObject<HTMLElement | null>, enabled: boolean): () => void {
+  const last = useRef(0)
+  return () => {
     const element = bar.current
     const table = element?.parentElement
-    if (!enabled || !element || !table || typeof ResizeObserver === 'undefined') return
-    let last = 0
-    const observer = new ResizeObserver(() => {
-      const height = element.offsetHeight
-      const control = (element.lastElementChild as HTMLElement).offsetHeight
-      table.style.setProperty('--dt-bar', height > control + 24 ? `${height}px` : '')
-      const focused = height > last && table.querySelector(`[data-row] :focus-visible${last ? '' : ', [data-row] [role="checkbox"]:focus'}`)
-      last = height
-      if (!focused) return
-      const own = focused.getBoundingClientRect()
-      const over = element.getBoundingClientRect()
-      if (over.bottom > 0 && own.top - 4 < over.bottom && own.bottom > over.top) focused.scrollIntoView({ block: 'nearest', behavior: 'instant' })
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [bar, enabled])
+    if (!enabled || !element || !table) return void (last.current = 0)
+    const before = last.current
+    const height = element.offsetHeight
+    const control = (element.lastElementChild as HTMLElement).offsetHeight
+    last.current = height
+    table.style.setProperty('--dt-bar', height > control + 24 ? `${height}px` : '')
+    if (height > before) keepInView(element, before === 0)
+  }
 }
 
 /**
  * The number of the first items of a row that have space in it. The others go into a menu at the end of the row
  * (data-table/bulk). The items are the first children of the row. An item with no space stays in the row, but it is not
  * visible and takes no space. Thus each item always has its width: a new text, density, or font needs no other render.
+ *
+ * onFit runs at a new size of the row or of its parent, when the row has the correct number of items. In a window that becomes narrower,
+ * the row has too many items for one picture, and its parent can then be too high.
  */
-export function useFitting(row: RefObject<HTMLElement | null>, count: number): number {
+export function useFitting(row: RefObject<HTMLElement | null>, count: number, onFit: () => void): number {
   const [fit, setFit] = useState(count)
   useLayoutEffect(() => {
     const element = row.current
@@ -196,12 +230,15 @@ export function useFitting(row: RefObject<HTMLElement | null>, count: number): n
         while (next > 0 && width(next) + menu > element.clientWidth) next--
       }
       setFit(next)
+      return next
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
-    // A new density, font, or text size also changes the count and Clear selection. Thus the row has a new width too.
-    const observer = new ResizeObserver(measure)
+    // A new density, font, or text size also changes the count and Clear selection. Thus the row has a new width too. With a new number,
+    // the next render starts a new observer, and its first call comes in the same picture.
+    const observer = new ResizeObserver(() => measure() === fit && onFit())
     observer.observe(element)
+    if (element.parentElement) observer.observe(element.parentElement)
     return () => observer.disconnect()
   })
   return Math.min(fit, count)
