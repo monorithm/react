@@ -45,8 +45,10 @@ export const area = [
 ].join(' ')
 export const areaIcon = 'block size-(--mono-file-upload-area-icon) text-mono-fg-2 [&>svg]:size-full'
 export const areaTitle = 'font-mono-strong text-mono-body text-mono-fg-strong'
-export const areaHint = 'text-mono-small text-mono-fg-muted'
-export const areaPaste = 'text-mono-caption text-mono-fg-muted'
+/** On the accent fill of the area, while the user holds files above it, the muted text has a low contrast. */
+const areaText = 'text-mono-fg-muted [[data-over]_&]:text-mono-fg-2'
+export const areaHint = `text-mono-small ${areaText}`
+export const areaPaste = `text-mono-caption ${areaText}`
 /** A touch screen has no drop and no paste: the title and the texts are different. */
 export const onlyPointer = '[display:var(--upload-pointer)]'
 export const onlyTouch = '[display:var(--upload-touch)]'
@@ -83,7 +85,7 @@ export const tileRefused = `relative grid shrink-0 rounded-mono-lg bg-mono-dange
 
 /** The picture fills the tile. A picture has no mirror in right-to-left. */
 export const picture = 'pointer-events-none absolute inset-0 block size-full rounded-mono-lg object-cover'
-/** A dark shade between the picture and the amount, thus the text is visible on each picture. */
+/** A dark shade below the text of the tile, thus the text is visible on each picture. */
 export const shade = 'pointer-events-none absolute inset-0 rounded-mono-lg bg-mono-media-scrim'
 
 /** file-upload/forced-colors: a border shows the edge of a tile. The focus ring is an outline, thus the two can show together. */
@@ -108,7 +110,20 @@ export const content = [
   'gap-[var(--upload-gap,var(--mono-file-upload-tile-content-gap))] px-(--mono-file-upload-tile-padding) pt-[var(--upload-top,var(--mono-file-upload-tile-padding))]',
   'pb-[var(--upload-bottom,var(--mono-file-upload-tile-padding))] text-mono-caption [&>button]:pointer-events-auto',
 ].join(' ')
-export const contentMuted = 'text-mono-fg-muted'
+export const contentMuted = 'text-[color:var(--upload-text,var(--mono-color-role-fg-muted))]'
+/**
+ * On the shade, the sign, the type, and the name have the color of the percentage. An empty item above them and one below them keep them at
+ * the center of the tile. The one below keeps the place of the percentage free: with a larger text, the name goes up, and the tile is higher.
+ * It is 1 px smaller than this place. Thus, with the usual text size, Latin text stays exactly at the center. A script with higher lines goes
+ * up by some pixels.
+ */
+export const contentShaded = [
+  '[--upload-text:var(--mono-color-media-fg)] before:flex-1 after:flex-1 after:text-mono-small',
+  'after:min-h-[calc(1lh+var(--mono-file-upload-bar-gap)+var(--mono-file-upload-bar-height)+var(--mono-file-upload-bar-inset)-var(--mono-file-upload-tile-padding)-var(--mono-file-upload-tile-content-gap)-1px)]',
+].join(' ')
+/** The label of the cover and the remove button are in the first row of the tile. With this class, the row stays free too. */
+export const contentShadedTop =
+  'before:text-mono-micro before:min-h-[calc(max(1lh,var(--mono-file-upload-remove-size))+var(--mono-file-upload-label-inset)-var(--mono-file-upload-tile-padding)-var(--mono-file-upload-tile-content-gap))]'
 export const contentProblem = 'font-mono-strong text-mono-danger-text'
 /**
  * A failed file has the most content: a text of one or two lines, the name, and the action. The content is at the bottom of
@@ -126,8 +141,8 @@ export const spinner = 'inline-flex [--mono-size-icon:var(--mono-file-upload-til
 /** The name of a file that has no picture. */
 export const namePlace = 'w-full shrink-0'
 export const nameCenter = 'flex justify-center'
-export const fileName = 'font-mono-regular text-mono-fg'
-export const fileType = 'font-mono-code font-mono-strong text-mono-small text-mono-fg-2'
+export const fileName = 'font-mono-regular text-[color:var(--upload-text,var(--mono-color-role-fg))]'
+export const fileType = 'font-mono-code font-mono-strong text-mono-small text-[color:var(--upload-text,var(--mono-color-role-fg-2))]'
 
 /** file-upload/progress: the percentage and the bar, at the bottom of the tile. */
 export const amount =

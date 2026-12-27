@@ -3,6 +3,7 @@
 // test name starts with the id of a clause of ir/contracts/file-upload.json.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { lowTexts, pixelContrast } from './contrast'
 import { misfits } from './fits'
 import { axeFindings, giveImage, live, type Live, type LiveOptions, ROOT, SHOW, textSize } from './media.live'
 
@@ -294,6 +295,84 @@ describe('FileUpload in Chrome', () => {
     const [bar, value] = [await page.locator('[data-part="bar"]').boundingBox(), page.locator('[data-part="bar"] > *')]
     expect([bar?.width, bar?.height]).toEqual([100, 4])
     await expect.poll(async () => Math.round((await value.boundingBox())?.width ?? 0)).toBe(64)
+  })
+
+  it('file-upload/add: the texts of the area have a contrast of 4.5 to 1 or more, also while a file is above it', async () => {
+    for (const theme of ['light', 'dark']) {
+      await open({}, { 'data-theme': theme }, 0)
+      // The accent fill of the area lets the page show through.
+      await page.addStyleTag({ content: '[data-theme]{background:var(--mono-color-role-bg)}' })
+      const area = page.locator('[data-part="area"]')
+      // The title, the hint, the label of the button, and the line about an image that the user pastes.
+      expect(await lowTexts(area), theme).toEqual({ texts: 4, low: [] })
+      await page.evaluate(() => {
+        const data = new DataTransfer()
+        data.items.add(new File(['x'], 'a.png', { type: 'image/png' }))
+        document.querySelector('[data-part="area"]')?.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: data }))
+      })
+      await page.waitForSelector('[data-over]')
+      expect(await lowTexts(area), `${theme}: a file is above the area`).toEqual({ texts: 4, low: [] })
+    }
+  })
+
+  it('file-upload/progress: during the upload, the type, the name, and the percentage of a file with no picture have a contrast of 4.5 to 1 or more', async () => {
+    const files = [
+      { id: 'p', name: 'contract.pdf', kind: 'file' },
+      { id: 'h', name: 'photo.heic', kind: 'image' },
+      { id: 'v', name: 'tour.mov', kind: 'video' },
+    ].map((file) => ({ ...file, state: 'uploading', progress: 0.4 }))
+    for (const theme of ['light', 'dark']) {
+      await open({}, { 'data-theme': theme }, 0, { defaultValue: files })
+      const measured: Record<string, boolean> = {}
+      for (const { id } of files) {
+        const texts = { name: tile(id).locator('[data-part="name"]'), amount: tile(id).getByText('40%') }
+        for (const [part, text] of Object.entries(texts)) measured[`${id} ${part}`] = (await pixelContrast(page, text)) >= 4.5
+      }
+      measured['p type'] = (await pixelContrast(page, tile('p').getByText('PDF', { exact: true }))) >= 4.5
+      expect(measured, theme).toEqual({ 'p name': true, 'p amount': true, 'p type': true, 'h name': true, 'h amount': true, 'v name': true, 'v amount': true })
+    }
+  })
+
+  it('file-upload/progress: with a larger text, the name of a file with no picture is not below its percentage, and the tile is higher', async () => {
+    // The first photo also has the label Cover. In a narrow window, a long type, or a name with no type, can go below the remove button.
+    const files = [
+      { id: 'h', name: 'IMG-2026-holiday-picture.heic', kind: 'image' },
+      { id: 'p', name: 'insurance-certificate-2026.pdf', kind: 'file' },
+      { id: 'r', name: 'README', kind: 'file' },
+      { id: 'l', name: 'LICENSE', kind: 'file' },
+      { id: 'm', name: 'notes.markdown', kind: 'file' },
+    ].map((file) => ({ ...file, state: 'uploading', progress: 0.35 }))
+    await open({ viewport: { width: 390, height: 900 } }, { 'data-density': 'touch' }, 0, { defaultValue: files })
+    for (const [size, width] of [[100, 390], [150, 390], [200, 390], [175, 320], [250, 320]] as const) {
+      await page.evaluate((next) => ((document.getElementById('app') as HTMLElement).style.width = `${next}px`), width)
+      await textSize(page, size)
+      // With the usual text size, a long name is cut in the middle.
+      if (size > 100) expect(await misfits(page, '[data-mono="file-upload"]'), `${size} %`).toEqual([])
+      for (const { id } of files) {
+        const found = await tile(id).evaluate((el) => {
+          const box = (part: string) => [...el.querySelectorAll(part)].map((own) => own.getBoundingClientRect())
+          const lines = (part: string) => {
+            const range = document.createRange()
+            range.selectNodeContents(el.querySelector(part) as Element)
+            return [...range.getClientRects()].filter((line) => line.width > 1)
+          }
+          const marks = [...lines('[data-part="amount"] > span'), ...box('[data-part="bar"], [data-part="cover"], [data-part="remove"]')]
+          const over = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1
+          const content = box('[data-part="page"] > *') as [DOMRect, DOMRect]
+          const { top, bottom, width, height } = el.getBoundingClientRect()
+          return {
+            marks: marks.length,
+            covered: [...lines('[data-part="page"] > :first-child'), ...lines('[data-part="name"]')].filter((part) => marks.some((mark) => over(part, mark))).length,
+            center: Math.abs(content[0].top - top - (bottom - content[1].bottom)) < 1,
+            square: Math.abs(width - height) < 1,
+          }
+        })
+        expect([found.marks, found.covered], `${id} at ${size} %`).toEqual([id === 'h' ? 4 : 3, 0])
+        // With the usual text size, the content is at the center of a square. With a larger text, a long name makes the tile higher.
+        if (size === 100) expect([found.center, found.square], id).toEqual([true, true])
+        else if ('hp'.includes(id)) expect(found.square, `${id} at ${size} %`).toBe(false)
+      }
+    }
   })
 
   it('file-upload/failed: a failed file with long texts keeps its name and its action, and a long word breaks', async () => {
