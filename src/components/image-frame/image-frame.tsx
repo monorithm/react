@@ -51,7 +51,10 @@ export interface ImageFrameProps {
   onError?: () => void
   /** Called at Try again, before the image loads again. */
   onRetry?: () => void
-  /** Content on the image, for example a counter. Give each item its position in the frame. */
+  /**
+   * Content on the image, for example a counter. Give each item its position in the frame. The colors of a link or a button follow
+   * the theme, and not the image. Thus give the item data-theme="dark" on a dark image, and data-theme="light" on a light image.
+   */
   children?: ReactNode
   id?: string
   className?: string

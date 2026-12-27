@@ -82,8 +82,16 @@ export const textLines = {
 /** text/link-sign: when pressed, the opacity of a link. text/lines: an address can be longer than its line. */
 export const textLink = `cursor-pointer rounded-mono-xs ${textWrap} underline-offset-(--mono-text-link-underline-offset) active:opacity-(--mono-opacity-link-pressed)`
 
+/**
+ * With the opacity of a press, the color of a link has a low contrast. Thus a pressed link has the strong text color. The color is in a
+ * property of the link: a color class of the app stays, and a link with its own data-theme has the strong color of that theme.
+ */
+const linkColor = 'text-(color:--text-link) active:[--text-link:var(--mono-color-role-fg-strong)]'
 /** text/link-sign: the accent text color. A link in a bar can have the secondary text color. */
-export const textLinkColors = { accent: 'text-mono-accent-text', secondary: 'text-mono-fg-2' } as const
+export const textLinkColors = {
+  accent: `[--text-link:var(--mono-color-role-accent-text)] ${linkColor}`,
+  secondary: `[--text-link:var(--mono-color-role-fg-2)] ${linkColor}`,
+} as const
 
 export const textLinkPlaces = {
   // text/link-sign: the underline shows at all times. text/link-target: the link does not change the line height.
