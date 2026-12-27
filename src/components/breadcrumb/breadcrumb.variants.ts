@@ -27,7 +27,7 @@ const crumb = [
 export const level = [
   crumb,
   'min-h-(--mono-size-target-min) cursor-pointer select-none border-0 bg-transparent text-start no-underline',
-  'text-mono-fg-muted hover:bg-mono-hover hover:text-mono-fg active:bg-mono-pressed',
+  'text-mono-fg-muted hover:bg-mono-hover hover:text-mono-fg active:bg-mono-pressed active:text-mono-fg',
   'transition-[background-color,color] duration-(--mono-duration-fast) ease-(--mono-easing-standard)',
 ].join(' ')
 
