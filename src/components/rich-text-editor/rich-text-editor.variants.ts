@@ -153,6 +153,7 @@ const action = [
   FOCUS,
 ].join(' ')
 export const cancel = `${action} justify-self-start text-mono-fg-2`
-export const done = `${action} justify-self-end font-mono-strong text-mono-accent-text`
+/** On the pressed fill, the accent text has a low contrast. */
+export const done = `${action} justify-self-end font-mono-strong text-mono-accent-text active:text-mono-fg-strong`
 /** The area of the full-screen editor that scrolls: the text, and the formats with the count below it. */
 export const scroller = 'relative flex min-h-0 grow flex-col overflow-y-auto overscroll-y-contain'
