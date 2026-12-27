@@ -599,6 +599,30 @@ describe('Data table in an App shell in Chrome', () => {
     expect(await page.evaluate(() => document.activeElement!.closest<HTMLElement>('[data-row]')?.dataset.row)).toBe('INV-110')
   })
 
+  it('data-table/long-press: immediately after a long press of a pen, Space selects a row, and the click of a script does not', async () => {
+    for (const by of ['Space', 'script'] as const) {
+      const page = await open()
+      const pen = (type: 'pointerdown' | 'pointerup') =>
+        page.locator('[data-row="INV-101"]').evaluate((row, name) => void row.dispatchEvent(new PointerEvent(name, { pointerType: 'pen', isPrimary: true, bubbles: true })), type)
+      await pen('pointerdown')
+      await page.waitForSelector(BAR)
+      const other = page.locator('[data-row="INV-103"] [role="checkbox"]')
+      await other.focus()
+      if (by === 'Space') {
+        await pen('pointerup')
+        await page.keyboard.press('Space')
+      } else
+        // Some buttons make their own click after a long touch.
+        await other.evaluate((checkbox: HTMLElement) => {
+          document.querySelector('[data-row="INV-101"]')!.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'pen', isPrimary: true, bubbles: true }))
+          checkbox.click()
+        })
+      await focus(page)
+      expect(await other.getAttribute('aria-checked'), by).toBe(String(by === 'Space'))
+      await page.close()
+    }
+  })
+
   it('data-table/long-press: the finger that selects a row does not press the bar that shows below it, and the next touch selects a row', async () => {
     for (const options of [{}, { bar: 'none' }] as const) {
       const page = await open(options)
