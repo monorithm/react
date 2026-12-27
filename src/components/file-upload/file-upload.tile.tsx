@@ -19,27 +19,43 @@ const Name = ({ children }: { children: string }) => (
   </TextScale>
 )
 
-/** The picture of the file. A browser cannot show each type of image, thus an icon takes its place at an error. */
-function Picture({ item: { kind, name, preview } }: { item: FileUploadItem }) {
+/**
+ * The picture of the file. A browser cannot show each type of image, thus an icon takes its place at an error. During the upload, the
+ * shade is above the picture. A file with no picture has the shade below its sign and its name: their text is then visible.
+ */
+function Picture({ item: { kind, name, preview, state }, cover }: { item: FileUploadItem; cover: boolean }) {
   const [broken, setBroken] = useState({ address: '', times: 0 })
   const times = broken.address === preview ? broken.times : 0
   // A local video shows its first frame. The app can give the picture of a video or the video.
   const ways = !preview || kind === 'file' ? [] : kind === 'image' ? ['picture'] : preview.startsWith('blob:') ? ['video'] : ['picture', 'video']
   const way = ways[times]
+  const shade = state === 'uploading' ? <span aria-hidden="true" data-part="shade" className={look.shade} /> : null
   if (preview && way) {
     const props = { className: look.picture, onError: () => setBroken({ address: preview, times: times + 1 }) }
-    return way === 'picture' ? (
-      <img src={preview} alt="" draggable={false} data-part="picture" {...props} />
-    ) : (
-      // The first frame of the video. A time of 0 shows no frame in some browsers.
-      <video src={`${preview}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" tabIndex={-1} data-part="picture" {...props} />
+    return (
+      <>
+        {way === 'picture' ? (
+          <img src={preview} alt="" draggable={false} data-part="picture" {...props} />
+        ) : (
+          // The first frame of the video. A time of 0 shows no frame in some browsers.
+          <video src={`${preview}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" tabIndex={-1} data-part="picture" {...props} />
+        )}
+        {shade}
+      </>
     )
   }
+  const type = kind === 'file' ? typeOf(name) : undefined
+  // With a larger text, the content can go up to the first row of the tile. There, the remove button is on a long type, for example
+  // NUMBERS, and on the name of a file with no type.
+  const isBelow = cover || type === '' || (type?.length ?? 0) > 4
   return (
-    <span aria-hidden="true" data-part="page" className={cx(look.content, look.contentMuted)}>
-      {kind === 'file' ? <span className={look.fileType}>{typeOf(name)}</span> : <span className={look.sign}>{kind === 'image' ? <IconImage /> : <IconVideo />}</span>}
-      <Name>{name}</Name>
-    </span>
+    <>
+      {shade}
+      <span aria-hidden="true" data-part="page" className={cx(look.content, look.contentMuted, shade && look.contentShaded, shade && isBelow && look.contentShadedTop)}>
+        {type !== undefined ? <span className={look.fileType}>{type}</span> : <span className={look.sign}>{kind === 'image' ? <IconImage /> : <IconVideo />}</span>}
+        <Name>{name}</Name>
+      </span>
+    </>
   )
 }
 
@@ -71,8 +87,7 @@ export function Tile({ item, messages, position, count, cover, held, lifted, dis
   return (
     // The title shows the full name to the pointer: the name in the tile can be cut, and it takes no pointer.
     <li title={name} data-part="tile" data-tile={id} data-state={state} data-held={held || undefined} data-lifted={lifted || undefined} className={look.tile}>
-      {state === 'ready' || state === 'uploading' ? <Picture item={item} /> : null}
-      {state === 'uploading' ? <span aria-hidden="true" className={look.shade} /> : null}
+      {state === 'ready' || state === 'uploading' ? <Picture item={item} cover={cover} /> : null}
       {count > 1 && !disabled ? (
         // file-upload/tap: the tile is a button, thus a pointer, a keyboard, and a switch can select it.
         <button
