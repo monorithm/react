@@ -917,6 +917,45 @@ describe('DataTable', () => {
     expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
   })
 
+  it('data-table/long-press: the bar with the count takes no pointer from the selection to the end of the press', () => {
+    vi.useFakeTimers()
+    for (const [type, element, end] of [
+      ['touch', 'item', 'touchEnd'],
+      ['touch', 'item', 'touchCancel'],
+      ['pen', 'window', 'pointerUp'],
+      ['pen', 'window', 'pointerCancel'],
+    ] as const) {
+      const { container, unmount } = render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
+      const root = container.querySelector('[data-mono="data-table"]') as HTMLElement
+      const item = container.querySelector('[data-row="INV-101"]') as HTMLElement
+      fireEvent.pointerDown(item, { pointerType: type, isPrimary: true, clientX: 10, clientY: 10 })
+      act(() => void vi.advanceTimersByTime(499))
+      expect(root.hasAttribute('data-held')).toBe(false)
+      act(() => void vi.advanceTimersByTime(1))
+      expect([root.hasAttribute('data-held'), screen.getByRole('region', { name: 'Bulk actions' }).className.includes('in-data-[held]:pointer-events-none')]).toEqual([true, true])
+      fireEvent[end](element === 'item' ? item : window)
+      expect(root.hasAttribute('data-held'), `${type} ${end}`).toBe(false)
+      unmount()
+    }
+  })
+
+  it('data-table/long-press: when the app replaces the list during the press, the end of the touch makes no click on the part that is below the finger now', () => {
+    vi.useFakeTimers()
+    for (const next of [null, <Invoices key="new" layout="list" />, <Invoices rows={invoices(3)} layout="table" bulkActions={bulkActions} />]) {
+      const { container, rerender, unmount } = render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
+      const root = container.querySelector('[data-mono="data-table"]') as HTMLElement
+      const item = container.querySelector('[data-row="INV-101"]') as HTMLElement
+      fireEvent.pointerDown(item, { pointerType: 'touch', isPrimary: true, clientX: 10, clientY: 10 })
+      act(() => void vi.advanceTimersByTime(500))
+      rerender(next)
+      expect([item.isConnected, root.hasAttribute('data-held')]).toEqual([false, true])
+      // The end of a touch goes to the element of its start.
+      fireEvent.pointerUp(window)
+      expect([fireEvent.touchEnd(item), root.hasAttribute('data-held')]).toEqual([false, false])
+      unmount()
+    }
+  })
+
   it('data-table/long-press: while the user selects, the Select button shows Done and ends the selection', () => {
     render(<Invoices rows={invoices(3)} layout="list" bulkActions={bulkActions} />)
     const state = () => [screen.queryAllByRole('checkbox').length, ...screen.queryAllByRole('button', { name: /^(Select|Done)$/ }).map((b) => b.textContent && b.getAttribute('aria-pressed'))]

@@ -57,10 +57,11 @@ const belowBar =
 export const bulkBar = {
   // Only with a very large text in a narrow table, Clear selection goes to a second row. If not, the bar would cut it.
   table: cx(bar, 'flex-wrap z-4 row-start-1 col-start-1 bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]'),
-  // In the list layout, the page scrolls. The bar stays at the top until the end of the list, below the app bar of an app shell.
+  // In the list layout, the page scrolls. The bar stays at the top until the end of the list, below the app bar of an app shell. During
+  // a long press, it takes no pointer (useLongPress).
   list: cx(
     bar,
-    'z-4 row-start-1 row-end-[-1] col-start-1 self-start sticky top-[var(--dt-top,var(--app-shell-cover,0px))]',
+    'z-4 row-start-1 row-end-[-1] col-start-1 self-start sticky top-[var(--dt-top,var(--app-shell-cover,0px))] in-data-[held]:pointer-events-none',
     'bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]',
   ),
 } as const
