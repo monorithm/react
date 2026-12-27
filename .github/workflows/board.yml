@@ -1,5 +1,5 @@
 # The board bot. It keeps the issues of this repository in agreement with the lifecycle (CONTRIBUTING.md of monorithm/design):
-#   a sub-issue that starts also starts its parent, and an epic with only closed stories goes to In review
+#   a sub-issue that starts also starts its parent, and a parent with only closed sub-issues goes to In review
 #   the labels "needs triage" and "blocked", and a comment when nothing blocks an issue any more
 #   the progress comment of each epic, in story points
 # Each run reads all issues and corrects what does not agree. Thus the next run also does the work of a run that failed.
@@ -15,22 +15,25 @@ on:
 
 permissions: {}
 
-# The runs go one after the other. A run does nothing when a newer one waits, because the newer one reads all issues.
-# "queue: max" keeps the runs that wait. Without it, GitHub cancels them, and a canceled run can send an email.
-concurrency:
-  group: board
-  queue: max
-
 jobs:
   issues:
     name: Follow the lifecycle
+    # The close of a sub-task can wait for the next run, if the sub-task blocked no other issue.
+    if: >-
+      github.event_name != 'issues' || github.event.issue.state == 'open' || github.event.issue.type.name != 'Sub-task' ||
+      github.event.issue.issue_dependencies_summary.total_blocking > 0
+    # The runs go one after the other. The first one does the work of all events that wait, because it reads all issues.
+    # "queue: max" keeps the runs that wait. Without it, GitHub cancels them, and a canceled run can send an email.
+    concurrency:
+      group: board
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read
       issues: write
+      pull-requests: read
     steps:
       - name: Correct the statuses, the labels, and the progress of the epics
-        uses: monorithm/design/.github/actions/board@ce9c81ae1cd96d0bd5daf5e0c60de6b05362fcc9 # main, 27 December 2026
+        uses: monorithm/design/.github/actions/board@0b61cbb7be57506b5fe954542ae372b554bff411 # main, 27 December 2026
         with:
           task: issues
