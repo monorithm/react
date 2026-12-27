@@ -47,7 +47,8 @@ export const formSummaryList = 'm-0 list-none p-0 text-mono-small text-mono-fg-2
 const row = 'block min-h-(--mono-size-target-min) py-[calc((var(--mono-size-target-min)-1lh)/2)]'
 export const formError = [
   `group/error w-full cursor-pointer rounded-mono-sm border-0 bg-transparent px-0 text-start ${row}`,
-  '[-webkit-tap-highlight-color:transparent] active:opacity-(--mono-opacity-link-pressed)',
+  // With this opacity, the second text color has a low contrast on the fill of the summary.
+  '[-webkit-tap-highlight-color:transparent] active:opacity-(--mono-opacity-link-pressed) active:text-mono-fg-strong',
   FOCUS,
 ].join(' ')
 /** An error with no field: the same height, and no action. */
