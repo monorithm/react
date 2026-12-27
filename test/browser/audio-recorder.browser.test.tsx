@@ -4,6 +4,7 @@
 // clause of ir/contracts/audio-recorder.json.
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { lowTexts } from './contrast'
 import { box, style } from './harness'
 import { misfits } from './fits'
 import { axeFindings, type Live, live, type LiveOptions, longWord, ROOT, SHOW, textSize } from './media.live'
@@ -154,6 +155,22 @@ describe('AudioRecorder in Chrome', () => {
       await touch('touchEnd')
       await state('a', 'idle')
       expect(await log()).toEqual(['ask', 'start', 'cancel'])
+    }
+  })
+
+  it('audio-recorder/slide-cancel: the text has a contrast of 4.5 to 1 or more at each distance of the finger', async () => {
+    for (const theme of ['light', 'dark']) {
+      await open([['a', { 'data-density': 'touch', 'data-theme': theme }]], PHONE)
+      await page.addStyleTag({ content: '[data-theme]{background:var(--mono-color-role-bg)}' })
+      const [x, y] = await center('a')
+      await touch('touchStart', x, y)
+      await state('a', 'recording')
+      for (const distance of [0, 40, 80, 95, 100]) {
+        await touch('touchMove', x - distance, y)
+        expect(await lowTexts(page.locator('#a [data-part="slide"]')), `${theme} ${distance}`).toEqual({ texts: 1, low: [] })
+      }
+      await touch('touchEnd')
+      await state('a', 'idle')
     }
   })
 

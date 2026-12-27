@@ -14,7 +14,7 @@ interface Gesture {
 }
 
 export interface HoldOptions {
-  /** The row. It gets the travel (--recorder-slide) and its part of the distance, from 0 to 1 (--recorder-slide-part). */
+  /** The row. It gets the travel (--recorder-slide). */
   row: RefObject<HTMLElement | null>
   recording: boolean
   onHold: () => void
@@ -44,10 +44,7 @@ export function useHold({ row, recording, onHold, onArm, onRelease, onInterrupt 
   const gesture = useRef<Gesture | null>(null)
   const [armed, setArmed] = useState(false)
 
-  const paint = (travel: number, part: number) => {
-    row.current?.style.setProperty('--recorder-slide', `${travel}px`)
-    row.current?.style.setProperty('--recorder-slide-part', String(part))
-  }
+  const paint = (travel: number) => row.current?.style.setProperty('--recorder-slide', `${travel}px`)
 
   /** Ends the gesture of this pointer, and gives it. */
   const finish = (event: PointerEvent): Gesture | null => {
@@ -55,7 +52,7 @@ export function useHold({ row, recording, onHold, onArm, onRelease, onInterrupt 
     if (!mine || mine.id !== event.pointerId) return null
     gesture.current = null
     setArmed(false)
-    paint(0, 0)
+    paint(0)
     return mine
   }
 
@@ -74,7 +71,7 @@ export function useHold({ row, recording, onHold, onArm, onRelease, onInterrupt 
         const mine = gesture.current
         if (!mine || mine.id !== event.pointerId) return
         const travel = Math.max(0, (event.clientX - mine.from) * mine.side)
-        paint(travel * mine.side, Math.min(travel / mine.distance, 1))
+        paint(travel * mine.side)
         const next = recording && travel >= mine.distance
         if (next === mine.armed) return
         mine.armed = next
