@@ -5,12 +5,19 @@ import { cx } from '@monorithm/react/lib/cx'
 import { FOCUS } from '@monorithm/react/lib/row'
 
 /**
+ * A destructive button in a row or in the bulk bar has its soft fill on the surface, and not on the tint of the row or of the bar. If
+ * not, the two fills together give its label a low contrast.
+ */
+const dangerGround = '[&_[data-variant=destructive]]:[--btn-fill:var(--mono-danger-soft-on-surface)]'
+
+/**
  * The fill of a row at hover and when it is selected. A selected row keeps its fill at hover (data-table/row). A soft badge
- * has the surface below its own fill. If not, the two fills together give its text a low contrast.
+ * has the surface below its own fill, as a destructive button has.
  */
 const rowFill = [
   '[--dt-fill:transparent] not-data-[selected]:hover:[--dt-fill:var(--mono-color-role-hover)]',
   'data-[selected]:[--dt-fill:var(--mono-color-role-accent-soft)] [--badge-ground:var(--mono-color-role-surface)]',
+  dangerGround,
 ].join(' ')
 
 /** data-table/motion: the fill changes in dur-fast. Reduced motion keeps the change of color. */
@@ -56,11 +63,12 @@ const belowBar =
  */
 export const bulkBar = {
   // Only with a very large text in a narrow table, Clear selection goes to a second row. If not, the bar would cut it.
-  table: cx(bar, 'flex-wrap z-4 row-start-1 col-start-1 bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]'),
+  table: cx(bar, dangerGround, 'flex-wrap z-4 row-start-1 col-start-1 bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]'),
   // In the list layout, the page scrolls. The bar stays at the top until the end of the list, below the app bar of an app shell. During
   // a long press, it takes no pointer (useLongPress).
   list: cx(
     bar,
+    dangerGround,
     'z-4 row-start-1 row-end-[-1] col-start-1 self-start sticky top-[var(--dt-top,var(--app-shell-cover,0px))] in-data-[held]:pointer-events-none',
     'bg-mono-surface bg-[linear-gradient(var(--mono-color-role-accent-soft),var(--mono-color-role-accent-soft))]',
   ),

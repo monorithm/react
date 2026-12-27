@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { emit, IR_DIR, iconName, numberName, type Scripts, scaledLine, springAt, springLinear, verifyIr } from './emit.ts'
+import { emit, IR_DIR, iconName, numberName, onColor, type Scripts, scaledLine, springAt, springLinear, verifyIr } from './emit.ts'
 
 const file = (name: string): string => emit().get(name) as string
 
@@ -201,6 +201,13 @@ describe('the emitter', () => {
     expect(names).toContain('fg-muted')
     for (const name of names) expect(block).toContain(`--mono-color-role-${name}: var(--mono-color-contrast-${name});`)
     expect(file('src/tokens/theme.css')).not.toContain('contrast')
+  })
+
+  it('the soft danger fill on the surface is one opaque color in each theme', () => {
+    expect(onColor({ srgb: [1, 0, 0], alpha: 0.25 }, { srgb: [0, 1, 1] })).toBe('#40bfbf')
+    // The dark theme, the light theme, and the light theme from the option of the system.
+    const colors = [...file('src/tokens/tokens.css').matchAll(/--mono-danger-soft-on-surface: (#[0-9a-f]{6});/g)].map(([, color]) => color)
+    expect([colors.length, new Set(colors).size, colors[1] === colors[2]]).toEqual([3, 2, true])
   })
 
   it('the utility mono-grid has the columns and the gutter of each window width', () => {

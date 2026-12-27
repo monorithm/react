@@ -188,6 +188,10 @@ function css(p: string, e: Entry, value: Json): [string, string][] {
   }
 }
 
+/** A color with an alpha on an opaque color, as one opaque color. */
+export const onColor = (top: { srgb: number[]; alpha: number }, ground: { srgb: number[] }): string =>
+  `#${top.srgb.map((x, i) => Math.round((x * top.alpha + (ground.srgb[i] as number) * (1 - top.alpha)) * 255).toString(16).padStart(2, '0')).join('')}`
+
 const block = (selector: string, decls: [string, string][], indent = ''): string =>
   decls.length ? `${indent}${selector} {\n${decls.map(([k, v]) => `${indent}  ${k}: ${v};`).join('\n')}\n${indent}}\n` : ''
 
@@ -213,6 +217,7 @@ const scriptSelectors = ({ codes, languages, tags = [] }: { codes: string[]; lan
 ]
 
 const TOUCH = '--mono-density-touch'
+const SOFT_ON_SURFACE = '--mono-danger-soft-on-surface'
 /** The px of a text: one px at the usual text size. A size of text in the geometry of a contract is a multiple of it. In a bar, it stops. */
 const TEXT_UNIT = '--mono-text-unit'
 
@@ -354,6 +359,11 @@ export function emit(): Map<string, string> {
     }
   }
   for (const [ctx, decls] of Object.entries(byAxis.density ?? {})) decls.push([TOUCH, ctx === 'touch' ? '1' : '0'])
+  // The soft danger fill on the surface, as one opaque color. A destructive button has it where the area below it has a tint of its
+  // own, for example a selected row. There, the two fills together give the label a low contrast.
+  type Color = { srgb: number[]; alpha: number }
+  const [soft, surface] = ['color.role.danger-soft', 'color.role.surface'].map((p) => (canonical[p] as Entry).values as unknown as Record<string, Color>) as [Record<string, Color>, Record<string, Color>]
+  for (const [ctx, decls] of Object.entries(byAxis.theme ?? {})) decls.push([SOFT_ON_SURFACE, onColor(soft[`theme=${ctx}`] as Color, surface[`theme=${ctx}`] as Color)])
   let tokens = head('The custom properties of the tokens.')
   tokens += block(':root', [...fixed, [TEXT_UNIT, `${round6(1 / 16)}rem`]])
   for (const [axis, { contexts: ctxs, default: def }] of Object.entries(axes)) {
