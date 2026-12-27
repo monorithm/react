@@ -901,6 +901,8 @@ describe('DataTable', () => {
     // The end of the touch makes no click: the bar with the count can be below the finger now.
     fireEvent.pointerUp(checkbox('Select INV-101'), touch)
     expect(fireEvent.touchEnd(item())).toBe(false)
+    // The next touch of the same item makes its click. The table gets no event of its start when the app stops the selection.
+    expect(fireEvent.touchEnd(item())).toBe(true)
     // The release of a pen sends a click to the checkbox that is now below it. That click changes nothing, the next one does.
     fireEvent.click(checkbox('Select INV-101'))
     expect(checkbox('Select INV-101').getAttribute('aria-checked')).toBe('true')
