@@ -18,10 +18,6 @@ permissions: {}
 jobs:
   issues:
     name: Follow the lifecycle
-    # The close of a sub-task can wait for the next run, if the sub-task blocked no other issue.
-    if: >-
-      github.event_name != 'issues' || github.event.issue.state == 'open' || github.event.issue.type.name != 'Sub-task' ||
-      github.event.issue.issue_dependencies_summary.total_blocking > 0
     # The runs go one after the other. The first one does the work of all events that wait, because it reads all issues.
     # "queue: max" keeps the runs that wait. Without it, GitHub cancels them, and a canceled run can send an email.
     concurrency:
@@ -34,6 +30,6 @@ jobs:
       pull-requests: read
     steps:
       - name: Correct the statuses, the labels, and the progress of the epics
-        uses: monorithm/design/.github/actions/board@0b61cbb7be57506b5fe954542ae372b554bff411 # main, 27 December 2026
+        uses: monorithm/design/.github/actions/board@8dc6c6bdfe6b93eb98e6885f488d833a55a23405 # main, 27 December 2026
         with:
           task: issues
