@@ -23,7 +23,8 @@ export const name = 'max-w-full wrap-break-word text-mono-small font-mono-strong
 export const nameShrink: Record<IdentityLineVariant, string> = { inline: 'min-w-0 shrink', stacked: '' }
 /** identity-line/link: at hover, the name has an underline. Tailwind puts hover: in @media (hover: hover). */
 export const nameLink = 'underline-offset-3 group-hover/identity:underline'
-export const handle = 'max-w-full truncate text-mono-caption text-mono-fg-muted'
+/** identity-line/style: the muted text color. A pressed List row gives its texts a stronger color (list-row/fill). */
+export const handle = 'max-w-full truncate text-mono-caption text-[color:var(--row-muted,var(--mono-color-role-fg-muted))]'
 export const handleShrink: Record<IdentityLineVariant, string> = { inline: 'min-w-0 shrink-[9999]', stacked: '' }
 
 /**
