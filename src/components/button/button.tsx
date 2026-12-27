@@ -3,7 +3,7 @@
 import { Button as Base } from '@base-ui/react/button'
 import { type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type Ref, useId } from 'react'
 import { ButtonSpinner } from './button.spinner'
-import { buttonBase, buttonHeights, buttonIcon, buttonLabel, buttonLayer, buttonPaddings, buttonVariants, type Size } from './button.variants'
+import { buttonBase, buttonHeights, buttonIcon, buttonLabel, buttonLayer, buttonPaddings, buttonVariants, destructiveLabel, type Size } from './button.variants'
 import { cx, describedBy } from '@monorithm/react/lib/cx'
 import { useMoment } from '@monorithm/react/hooks/use-moment'
 
@@ -100,6 +100,7 @@ export function Button(props: ButtonProps) {
       className={cx(
         buttonBase,
         buttonVariants[variant],
+        variant === 'destructive' && destructiveLabel,
         buttonHeights[size],
         variant === 'link' ? 'px-(--mono-button-link-padding)' : buttonPaddings[size],
         // button/press: the link has no scale.

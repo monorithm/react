@@ -18,12 +18,22 @@ export const buttonVariants = {
   destructive:
     'font-mono-strong [--btn-fill:var(--mono-color-role-danger-soft)] [--btn-fill-hover:var(--mono-color-role-danger-soft-strong)] [--btn-label:var(--mono-color-role-danger-text)]',
   // The link: no fill, the accent text, and an underline at hover. It has no --btn-press, thus no scale. Its opacity goes
-  // to 0.8 when pressed.
-  link: '[--btn-label:var(--mono-color-role-accent-text)] hover:underline underline-offset-3 not-data-[disabled]:active:opacity-(--mono-opacity-link-pressed)',
+  // to 0.8 when pressed. With this opacity, the accent text has a low contrast, and the strong text color has not.
+  link: [
+    '[--btn-label:var(--mono-color-role-accent-text)] hover:underline underline-offset-3',
+    'not-data-[disabled]:active:opacity-(--mono-opacity-link-pressed) not-data-[disabled]:active:[--btn-label:var(--mono-color-role-fg-strong)]',
+  ].join(' '),
   // The round icon button: the raised fill and the second text color (icon-button/round).
   round:
     '[--btn-fill:var(--mono-color-role-raised)] [--btn-fill-hover:var(--mono-color-role-selected)] [--btn-fill-pressed:var(--mono-color-role-pressed)] [--btn-label:var(--mono-color-role-fg-2)]',
 } as const
+
+/**
+ * At hover and pressed, the label of a destructive button has the strong text color: on the stronger fill, the danger text has a low
+ * contrast. An icon needs less contrast, thus the icon button keeps the danger color (icon-button/destructive).
+ */
+export const destructiveLabel =
+  'not-data-[disabled]:hover:[--btn-label:var(--mono-color-role-fg-strong)] not-data-[disabled]:active:[--btn-label:var(--mono-color-role-fg-strong)]'
 
 /** The height of each size, from the density (button/size, icon-button/square). It grows with the text (button/wrap). */
 export const buttonHeights: Record<Size, string> = {
