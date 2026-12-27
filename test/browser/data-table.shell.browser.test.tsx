@@ -12,7 +12,7 @@ interface Options {
    * that has a state of its own. `fixed` is a box above the app bar. `busy` takes no pointer, and `over` is wider than the window. With
    * `main`, the app gives an overflow to the main element. The others with one word have this overflow.
    */
-  place?: 'page' | 'auto' | 'scroll' | 'hidden' | 'clip' | 'narrow' | 'own' | 'fixed' | 'busy' | 'over' | 'main' | 'accordion' | 'sheet'
+  place?: 'page' | 'auto' | 'scroll' | 'hidden' | 'clip' | 'narrow' | 'own' | 'fixed' | 'busy' | 'over' | 'main' | 'accordion' | 'sheet' | 'frame'
   /** The shell is in a box that scrolls, or the body scrolls below a root element that does not. The document does not scroll. */
   around?: 'box' | 'body'
   /** With false, the page has no app shell. */
@@ -44,6 +44,7 @@ beforeAll(async () => {
     { root: 'data-density="touch"' },
     `
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Accordion } from '@monorithm/react/components/accordion'
 import { AppBar } from '@monorithm/react/components/app-bar'
 import { AppShell } from '@monorithm/react/components/app-shell'
@@ -62,6 +63,11 @@ function Own({ children }) {
   const [style, set] = useState({})
   window.scrolls = () => flushSync(() => set({ height: 360, overflowY: 'auto' }))
   return <div data-part="box" style={style}>{children}</div>
+}
+/** The app renders into the document of a frame. */
+function Framed({ children }) {
+  const [body, set] = useState(null)
+  return <><iframe title="Invoices" ref={(frame) => set(frame && frame.contentDocument.body)} />{body && createPortal(children, body)}</>
 }
 /** An app can stop the events of a section. */
 const stop = (event) => event.stopPropagation()
@@ -84,6 +90,7 @@ const places = {
     </div>
   ),
   sheet: (table) => <BottomSheet title="Invoices" history={false} open>{table}</BottomSheet>,
+  frame: (table) => <Framed>{table}</Framed>,
 }
 const controls = {
   checkbox: (row) => <Checkbox label={'Paid ' + row.id} />,
@@ -308,6 +315,7 @@ describe('Data table in an App shell in Chrome', () => {
       text.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerType: 'touch', clientX: x + 4, clientY: y + 4 }))
     })
     await page.waitForSelector(BAR)
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { isPrimary: true, pointerType: 'touch' })))
     expect(await state(), 'long press').toEqual(cuts)
   })
 
@@ -599,6 +607,46 @@ describe('Data table in an App shell in Chrome', () => {
     expect(await page.evaluate(() => document.activeElement!.closest<HTMLElement>('[data-row]')?.dataset.row)).toBe('INV-110')
   })
 
+  it('data-table/long-press: the long press of the browser can come after the selection. It finds the row, and not the bar below the finger', async () => {
+    // The places of the count, and of Clear selection.
+    for (const x of [60, 390 - 16 - 32]) {
+      const page = await open()
+      await page.evaluate(() => {
+        scrollTo(0, 600)
+        window.addEventListener('contextmenu', (event) => {
+          document.body.dataset.menu = [(event.target as Element).closest('[data-row]') ? 'row' : 'other', event.defaultPrevented].join(' ')
+        })
+      })
+      // Touch events from the mouse go to the gesture recognizer of Chrome. The protocol gives no answer to them, thus nothing waits for it.
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' })
+      const y = (await appBar(page)) + 32
+      const mouse = (type: 'mousePressed' | 'mouseReleased') => void cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 }).catch(() => {})
+      mouse('mousePressed')
+      await page.waitForSelector(BAR)
+      await page.waitForSelector('[data-menu]')
+      expect(await page.locator('body').getAttribute('data-menu'), String(x)).toBe('row true')
+      mouse('mouseReleased')
+      await page.waitForSelector('[data-held]', { state: 'detached' })
+      expect(await page.evaluate((bar) => [String(getSelection()), document.activeElement!.closest(bar) === null], BAR)).toEqual(['', true])
+      expect(await seen(page)).toEqual([true, true])
+      expect(await page.locator(BAR).locator('bdi').first().textContent()).toBe('1 selected')
+      await page.close()
+    }
+  })
+
+  it('data-table/long-press: in a frame that the app renders into, the bar takes the pointer again when a pen goes up', async () => {
+    const page = await open({ place: 'frame' })
+    const frame = page.frames()[1]!
+    const pen = (type: 'pointerdown' | 'pointerup') =>
+      frame.locator('[data-row="INV-101"]').evaluate((row, name) => void row.dispatchEvent(new PointerEvent(name, { pointerType: 'pen', isPrimary: true, bubbles: true })), type)
+    await pen('pointerdown')
+    await frame.waitForSelector('[data-held]')
+    await pen('pointerup')
+    expect(await frame.locator('[data-held]').count()).toBe(0)
+    await page.close()
+  })
+
   it('data-table/long-press: immediately after a long press of a pen, Space selects a row, and the click of a script does not', async () => {
     for (const by of ['Space', 'script'] as const) {
       const page = await open()
@@ -632,8 +680,10 @@ describe('Data table in an App shell in Chrome', () => {
       const point = { x: 390 - 16 - 32, y: ('bar' in options ? 0 : await appBar(page)) + 32 }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
       await page.waitForSelector(BAR)
-      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.matches('[data-part="bulk-bar"] *'), point)).toBe(true)
+      const below = () => page.evaluate(({ x, y }) => (document.elementFromPoint(x, y)?.closest('[data-part="bulk-bar"] button') ? 'bar' : 'row'), point)
+      expect(await below()).toBe('row')
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      expect(await below()).toBe('bar')
       await touch(page, 'INV-114')
       await page.waitForSelector('[data-row="INV-114"][data-selected]')
       const count = () => page.locator(BAR).locator('bdi').first().textContent()
@@ -651,6 +701,25 @@ describe('Data table in an App shell in Chrome', () => {
       expect([(await page.evaluate(() => scrollY)) > from + 50, await count(), messages]).toEqual([true, '1 selected', []])
       await page.close()
     }
+  })
+
+  it('data-table/long-press: after the release of a pen, no listener of the press stays on the window', async () => {
+    const page = await open()
+    const cdp = await page.context().newCDPSession(page)
+    const { result } = await cdp.send('Runtime.evaluate', { expression: 'window' })
+    const count = async () => (await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId! })).listeners.filter(({ type }) => type.startsWith('pointer')).length
+    const { x, y } = await page.getByText('INV-101', { exact: true }).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect)
+    const pen = (type: 'mousePressed' | 'mouseReleased') =>
+      cdp.send('Input.dispatchMouseEvent', { type, x: x + 4, y: y + 4, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen' })
+    const before = await count()
+    await pen('mousePressed')
+    await page.waitForSelector(BAR)
+    expect(await count()).toBeGreaterThan(before)
+    await pen('mouseReleased')
+    await focus(page)
+    // The bar listens to the focus, and not to a pointer.
+    expect(await count()).toBe(before)
+    await page.close()
   })
 
   it('data-table/focus: on a phone, a control that gets the focus is not under the app bar or the bar with the count', async () => {

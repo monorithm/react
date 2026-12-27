@@ -257,6 +257,9 @@ const CLICK_AFTER = 400
  * Without the default action of touchend, the browser makes no click. The pressed element gets this event, also when it is no longer in
  * the page: the app can replace the list at the selection. A pen can have no such event: for it, the list ignores the click. Thus the
  * handlers stay while the user selects (choosing), but no new press starts.
+ *
+ * Until the finger goes up, the table has the attribute data-held, and the bar takes no pointer. The long press of the browser can come
+ * after this one: it finds the row, and not a button or the text of the bar.
  */
 export function useLongPress(onPress: (row: string) => void, enabled: boolean, choosing: boolean) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -280,6 +283,7 @@ export function useLongPress(onPress: (row: string) => void, enabled: boolean, c
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       const target = event.target as HTMLElement
       const row = target.closest<HTMLElement>('[data-row]')?.dataset.row
+      const table = event.currentTarget.closest('[data-mono="data-table"]')
       // A click after this event belongs to the new press.
       fired.current = false
       ignoreUntil.current = 0
@@ -292,6 +296,17 @@ export function useLongPress(onPress: (row: string) => void, enabled: boolean, c
         fired.current = true
         const touch = (held.current = new AbortController())
         const { signal } = touch
+        // A pen can have no touchend. Thus these two listeners go away at its release.
+        const pointer = new AbortController()
+        const release = () => {
+          pointer.abort()
+          table?.removeAttribute('data-held')
+        }
+        table?.setAttribute('data-held', '')
+        signal.addEventListener('abort', release)
+        // An app can render the table into a frame: that document has its own window.
+        const view = target.ownerDocument.defaultView ?? window
+        for (const type of ['pointerup', 'pointercancel']) view.addEventListener(type, release, { capture: true, signal: pointer.signal })
         for (const type of ['touchend', 'touchcancel'])
           target.addEventListener(
             type,
