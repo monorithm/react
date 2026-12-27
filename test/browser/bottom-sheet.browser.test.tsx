@@ -14,7 +14,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { build, type Rolldown } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { BottomSheet, type BottomSheetProps } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
-import { type Client, openClient } from './bundle'
+import { bundle as scriptOf, type Client, openClient } from './bundle'
 import type { EarlyRouter } from './early-router'
 import { buildCss } from './harness'
 
@@ -460,6 +460,11 @@ it('bottom-sheet/web-back: each component and each provider loads the first list
   expect(entries.filter((o) => !codeOf(o.fileName).includes('"popstate"')).map((o) => o.name)).toEqual([])
 })
 
+it('bottom-sheet/web-back: a bundler keeps the entry preroute, which an app imports with no name', async () => {
+  // It drops the import if sideEffects in package.json does not name the entry. The first part of the app then has no listener.
+  expect(await scriptOf("import '@monorithm/react/preroute'")).toContain('addEventListener("popstate"')
+})
+
 /** Sheets with contents of different heights. Each test opens one sheet with its trigger, in its own page. */
 const CONTENTS = `
 import { early } from './early-router'
@@ -503,6 +508,13 @@ const cells = {
   brief: <Brief />,
   pile: <Pile />,
 }
+`
+/** An app that imports the entry preroute, starts its router, and then loads its first component of the package: the sheet. */
+const PREROUTE = `
+import { early } from './preroute-router'
+import { BottomSheet } from '@monorithm/react/components/bottom-sheet/bottom-sheet'
+Object.assign(window, { early })
+const cells = { side: <BottomSheet title="Side" trigger={<button>Side</button>}>In stock</BottomSheet> }
 `
 /** Chrome with no screen has no keyboard. The page gives the change of the visual viewport that a phone gives. */
 const KEYBOARD = `<script>
@@ -727,10 +739,11 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
   /**
    * A page with a side sheet, and an app with more pages: each one is an entry of the history with its own scroll position. The
    * page has an address: a page with no address cannot load again, and it has no history in WebKit. A browser before 2026 can have
-   * no Navigation API. With isOldRouter, the router starts before the first component of the package loads.
+   * no Navigation API. With isOldRouter, the router starts before the first component of the package loads. The last argument is the
+   * client of a different app.
    */
-  async function sideApp(only?: string[], hasNavigation = true, isOldRouter = false) {
-    const first = await client.open()
+  async function sideApp(only?: string[], hasNavigation = true, isOldRouter = false, from = client) {
+    const first = await from.open()
     const script = await first.evaluate(() => {
       // The app is the largest script. It must not run in the head, where the body is not there.
       const app = [...document.scripts].reduce((a, b) => (b.text.length > a.text.length ? b : a))
@@ -739,7 +752,7 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     })
     const html = await first.content()
     await first.close()
-    const page = await client.browser.newPage({ viewport: { width: 1024, height: 600 } })
+    const page = await from.browser.newPage({ viewport: { width: 1024, height: 600 } })
     if (!hasNavigation) await page.addInitScript(() => void Object.defineProperty(window, 'navigation', { value: undefined }))
     await page.route('http://sheet.test/**', (route) => route.fulfill({ contentType: 'text/html', body: html }))
     const start = async () => {
@@ -1102,6 +1115,28 @@ describe('Bottom sheet in Chrome: the height of the content', () => {
     await goBack(page)
     expect(await look(page)).toMatchObject({ page: 'form', asks: true })
     expect(await page.evaluate(() => (history.state as { page: string }).page)).toBe('form')
+  })
+
+  describe('an app that imports the entry preroute', () => {
+    let app: Client
+    beforeAll(async () => {
+      app = await openClient({ side: '' }, PREROUTE)
+    }, 60_000)
+    afterAll(() => app?.browser.close())
+
+    it.each(['Back', 'the button'])('bottom-sheet/web-back: the entry preroute is before the router, and a sheet closes with %s: the router does not get this step, and its guard asks only at the next Back', async (way) => {
+      const { page, openSide } = await sideApp(undefined, true, false, app)
+      await addGuard(page, true)
+      await page.evaluate(() => (window as unknown as { app: App }).app.go('form'))
+      await openSide()
+      if (way === 'Back') await page.goBack({ waitUntil: 'commit' })
+      else await close(page)
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await page.waitForTimeout(900)
+      expect(await look(page)).toEqual({ page: 'form', asks: false, steps: 0 })
+      await goBack(page)
+      expect(await look(page)).toMatchObject({ page: 'form', asks: true })
+    })
   })
 
   it('bottom-sheet/web-back: a router with a guard starts before the package, and the user leaves at the close of a sheet: the document does not load again, and the next Back asks', async () => {

@@ -90,6 +90,10 @@
       "types": "./dist/media.d.ts",
       "import": "./dist/media.js"
     },
+    "./preroute": {
+      "types": "./dist/preroute.d.ts",
+      "import": "./dist/preroute.js"
+    },
     "./tokens.css": "./dist/tokens.css",
     "./components.css": "./dist/components.css",
     "./theme.css": "./dist/theme.css",
@@ -102,7 +106,8 @@
   ],
   "sideEffects": [
     "*.css",
-    "first-popstate.*"
+    "first-popstate.*",
+    "preroute.*"
   ],
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
